@@ -69,24 +69,24 @@ void FilesWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bool 
     cv.fill_rect(px, cy, pw, bar_h, g_theme.header_bg());
     cv.fill_rect(px, cy + bar_h, pw, 1, g_theme.border_col());
 
-    /* Up button */
-    cv.fill_round_rect(px + 8, cy + 6, 30, 26, 6, g_theme.hover_bg());
-    cos_font::draw_text_centered(cv, px + 23, cy + 11, "^", txt_pri, true);
+    /* Up vector button (smooth chevron) */
+    cv.draw_vector_button(px + 8, cy + 6, 30, 26, 7, g_theme.hover_bg(), g_theme.border_col());
+    cv.draw_capsule_16((px + 18) * 16, (cy + 21) * 16, (px + 23) * 16, (cy + 16) * 16, 12, txt_pri);
+    cv.draw_capsule_16((px + 23) * 16, (cy + 16) * 16, (px + 28) * 16, (cy + 21) * 16, 12, txt_pri);
 
     /* Path bar */
     char path_str[128];
     vfs_get_path(current_dir, path_str, sizeof(path_str));
-    cv.fill_round_rect(px + 44, cy + 6, pw - 196, 26, 6, g_theme.card_bg());
-    cv.stroke_round_rect(px + 44, cy + 6, pw - 196, 26, 6, g_theme.border_col());
+    cv.draw_vector_panel(px + 44, cy + 6, pw - 196, 26, 7, g_theme.card_bg(), g_theme.card_bg(), g_theme.border_col(), 16);
     cos_font::draw_text_clipped(cv, px + 52, cy + 11, pw - 212, path_str, txt_pri);
 
-    /* +Folder button */
-    cv.fill_round_rect(px + pw - 144, cy + 6, 66, 26, 6, g_theme.hover_bg());
-    cos_font::draw_text_centered(cv, px + pw - 111, cy + 11, "+Folder", txt_pri);
+    /* +Folder vector button */
+    cv.draw_vector_button(px + pw - 144, cy + 6, 66, 26, 7, g_theme.hover_bg(), g_theme.border_col());
+    cos_font::draw_text_centered(cv, px + pw - 111, cy + 11, "+Folder", txt_pri, true, 13);
 
-    /* +File button */
-    cv.fill_round_rect(px + pw - 72, cy + 6, 64, 26, 6, accent);
-    cos_font::draw_text_centered(cv, px + pw - 40, cy + 11, "+File", 0xFFFFFFFFU);
+    /* +File vector button */
+    cv.draw_vector_button(px + pw - 72, cy + 6, 64, 26, 7, accent, 0);
+    cos_font::draw_text_centered(cv, px + pw - 40, cy + 11, "+File", 0xFFFFFFFFU, true, 13);
 
     /* Directory Grid */
     int children[64];

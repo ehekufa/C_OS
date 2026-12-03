@@ -70,15 +70,29 @@ public:
     void fill_rect(int x, int y, int w, int h, uint32_t color);
     void fill_rect_alpha(int x, int y, int w, int h, uint32_t color, uint8_t alpha);
     void stroke_rect(int x, int y, int w, int h, uint32_t color);
+
+    /* Exact 16x Subpixel Signed-Distance-Field (SDF) Vector Primitives */
     void fill_round_rect(int x, int y, int w, int h, int radius, uint32_t color, uint8_t alpha = 255);
     void fill_top_round_rect(int x, int y, int w, int h, int radius, uint32_t color);
     void stroke_round_rect(int x, int y, int w, int h, int radius, uint32_t color, uint8_t alpha = 255);
+    void stroke_round_rect_w(int x, int y, int w, int h, int radius, int width16, uint32_t color, uint8_t alpha = 255);
+
+    /* Single-pass vector panel / button (gradient fill + anti-aliased border + smooth outer SDF) */
+    void draw_vector_panel(int x, int y, int w, int h, int radius,
+                           uint32_t fill_top, uint32_t fill_bot,
+                           uint32_t border_col, int border_w16 = 16, uint8_t alpha = 255);
+    void draw_vector_button(int x, int y, int w, int h, int radius,
+                            uint32_t base_col, uint32_t border_col, bool subtle_bevel = true);
+    void draw_toggle_switch(int x, int y, bool on, uint32_t accent_col, uint32_t off_col);
+
     void draw_shadow(int x, int y, int w, int h, int radius, int spread, uint8_t max_alpha);
 
     void fill_circle(int cx, int cy, int r, uint32_t color, uint8_t alpha = 255);
     void stroke_circle(int cx, int cy, int r, int thickness, uint32_t color, uint8_t alpha = 255);
     void draw_line(int x0, int y0, int x1, int y1, uint32_t color, uint8_t alpha = 255);
     void draw_thick_line(int x0, int y0, int x1, int y1, int radius, uint32_t color, uint8_t alpha = 255);
+    void draw_capsule_16(int x0_16, int y0_16, int x1_16, int y1_16, int radius16, uint32_t color, uint8_t alpha = 255);
+
     void fill_gradient_v(int x, int y, int w, int h, uint32_t top_col, uint32_t bot_col);
     void fill_gradient_h(int x, int y, int w, int h, uint32_t left_col, uint32_t right_col);
     void blit_from(const uint32_t* src, int src_w, int src_h, int dst_x, int dst_y);

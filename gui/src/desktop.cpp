@@ -262,44 +262,39 @@ static void draw_window_frame(Canvas& cv, Window* win, bool focused) {
     int ww = win->w;
     int wh = win->h;
 
-    /* Soft drop shadow */
-    cv.draw_shadow(wx, wy, ww, wh, 12, focused ? 10 : 6, focused ? 115 : 70);
+    /* Smooth quadratic-falloff SDF drop shadow */
+    cv.draw_shadow(wx, wy, ww, wh, 12, focused ? 14 : 9, focused ? 105 : 65);
 
     if (win->custom_header) {
         win->draw_content(cv, wx, wy, ww, wh, focused);
-        cv.stroke_round_rect(wx, wy, ww, wh, 12, g_theme.border_col());
+        cv.stroke_round_rect(wx, wy, ww, wh, 12, g_theme.border_col(), 210);
         return;
     }
 
     int hdr_h = 38;
-    cv.fill_round_rect(wx, wy, ww, wh, 12, g_theme.win_bg());
-    cv.fill_top_round_rect(wx, wy, ww, hdr_h, 12, g_theme.header_bg());
-    cv.fill_rect(wx, wy + hdr_h, ww, 1, g_theme.border_col());
+    /* Render header and body into separate vertical clips so rounded corners never double-blend */
+    cv.set_clip(wx, wy, ww, hdr_h);
+    cv.fill_round_rect(wx, wy, ww, hdr_h + 16, 12, g_theme.header_bg());
 
-    cos_font::draw_text_centered(cv, wx + ww / 2 - 20, wy + 11, win->title, g_theme.text_primary(), true);
+    cv.set_clip(wx, wy + hdr_h, ww, wh - hdr_h);
+    cv.fill_round_rect(wx, wy + hdr_h - 16, ww, wh - hdr_h + 16, 12, g_theme.win_bg());
 
-    /* Minimize, Maximize, Close circular Libadwaita buttons */
-    int min_x = wx + ww - 72;
-    int max_x = wx + ww - 45;
-    int cls_x = wx + ww - 18;
-    int bcy   = wy + 19;
+    cv.reset_clip();
+    cv.fill_rect(wx + 1, wy + hdr_h, ww - 2, 1, g_theme.border_col());
+
+    cos_font::draw_text_centered(cv, wx + ww / 2 - 24, wy + 11, win->title, g_theme.text_primary(), true, 14);
+
+    /* Smooth Vector Circular Libadwaita Window Buttons */
     uint32_t tcol = g_theme.text_primary();
+    cos_icons::draw_window_button(cv, wx + ww - 74, wy + 19, WINBTN_MINIMIZE, g_theme.hover_bg(), tcol);
+    cos_icons::draw_window_button(cv, wx + ww - 46, wy + 19, WINBTN_MAXIMIZE, g_theme.hover_bg(), tcol);
+    cos_icons::draw_window_button(cv, wx + ww - 18, wy + 19, WINBTN_CLOSE,    g_theme.hover_bg(), tcol);
 
-    cv.fill_circle(min_x, bcy, 10, g_theme.hover_bg());
-    cv.fill_rect(min_x - 4, bcy + 2, 8, 1, tcol);
-
-    cv.fill_circle(max_x, bcy, 10, g_theme.hover_bg());
-    cv.stroke_rect(max_x - 4, bcy - 4, 8, 8, tcol);
-
-    cv.fill_circle(cls_x, bcy, 10, g_theme.hover_bg());
-    cv.draw_line(cls_x - 3, bcy - 3, cls_x + 3, bcy + 3, tcol);
-    cv.draw_line(cls_x + 3, bcy - 3, cls_x - 3, bcy + 3, tcol);
-
-    cv.set_clip(wx + 1, wy + hdr_h + 1, ww - 2, wh - hdr_h - 2);
+    cv.set_clip(wx + 1, wy + hdr_h + 1, ww - 2, wh - hdr_h - 3);
     win->draw_content(cv, wx + 1, wy + hdr_h + 1, ww - 2, wh - hdr_h - 2, focused);
     cv.reset_clip();
 
-    cv.stroke_round_rect(wx, wy, ww, wh, 12, g_theme.border_col());
+    cv.stroke_round_rect(wx, wy, ww, wh, 12, g_theme.border_col(), 210);
 }
 
 static void draw_dock(Canvas& cv) {
@@ -388,49 +383,44 @@ static void draw_quick_settings_popover(Canvas& cv) {
     int px = scr_w - pw - 10;
     int py = TOPBAR_H + 6;
 
-    cv.draw_shadow(px, py, pw, ph, 14, 8, 130);
-    cv.fill_round_rect(px, py, pw, ph, 14, 0xFF26262CU);
-    cv.stroke_round_rect(px, py, pw, ph, 14, 0xFF42424CU);
+    cv.draw_shadow(px, py, pw, ph, 14, 12, 115);
+    cv.draw_vector_panel(px, py, pw, ph, 14, 0xFF2B2B32U, 0xFF232329U, 0xFF454550U, 16);
 
     uint32_t accent = g_theme.accent_color();
 
     /* Top header row: Settings gear, Reboot, Power Off */
     cos_font::draw_text(cv, px + 16, py + 14, "Quick Settings", 0xFFFFFFFFU, true);
-    cv.fill_round_rect(px + pw - 132, py + 10, 56, 24, 12, 0xFF383842U);
-    cos_font::draw_text_centered(cv, px + pw - 104, py + 14, "Reboot", 0xFFEAEAEFU);
+    cv.draw_vector_button(px + pw - 132, py + 10, 56, 24, 12, 0xFF3A3A44U, 0xFF4E4E5AU);
+    cos_font::draw_text_centered(cv, px + pw - 104, py + 14, "Reboot", 0xFFEAEAEFU, false, 13);
 
-    cv.fill_round_rect(px + pw - 68, py + 10, 54, 24, 12, 0xFFE01B24U);
-    cos_font::draw_text_centered(cv, px + pw - 41, py + 14, "Off", 0xFFFFFFFFU, true);
+    cv.draw_vector_button(px + pw - 68, py + 10, 54, 24, 12, 0xFFE01B24U, 0);
+    cos_font::draw_text_centered(cv, px + pw - 41, py + 14, "Off", 0xFFFFFFFFU, true, 13);
 
     /* Volume slider */
-    cos_font::draw_text(cv, px + 16, py + 48, "Sound", 0xFFB8B8C4U);
+    cos_font::draw_text(cv, px + 16, py + 48, "Sound", 0xFFB8B8C4U, false, false, 13);
     int bx = px + 68, bw = pw - 86, by = py + 54;
     cv.fill_round_rect(bx, by, bw, 6, 3, 0xFF3E3E48U);
     int fw = (bw * speaker_get_volume()) / 100;
-    cv.fill_round_rect(bx, by, fw, 6, 3, accent);
+    if (fw > 0) cv.fill_round_rect(bx, by, fw, 6, 3, accent);
     cv.fill_circle(bx + fw, by + 3, 7, 0xFFFFFFFFU);
 
-    /* 2x2 Quick Toggle Pills */
+    /* 2x2 Smooth Vector Quick Toggle Pills */
     int tw = (pw - 40) / 2;
-    /* [0] Wired Network */
-    cv.fill_round_rect(px + 14, py + 84, tw, 42, 12, accent);
-    cos_font::draw_text_centered(cv, px + 14 + tw / 2, py + 97, "Wired PCI ON", 0xFFFFFFFFU, true);
+    cv.draw_vector_button(px + 14, py + 84, tw, 42, 14, accent, 0);
+    cos_font::draw_text_centered(cv, px + 14 + tw / 2, py + 97, "Wired PCI ON", 0xFFFFFFFFU, true, 13);
 
-    /* [1] Dark Style */
-    cv.fill_round_rect(px + 26 + tw, py + 84, tw, 42, 12, g_theme.dark_mode ? accent : 0xFF383842U);
-    cos_font::draw_text_centered(cv, px + 26 + tw + tw / 2, py + 97, "Dark Style", 0xFFFFFFFFU, true);
+    cv.draw_vector_button(px + 26 + tw, py + 84, tw, 42, 14, g_theme.dark_mode ? accent : 0xFF383842U, 0);
+    cos_font::draw_text_centered(cv, px + 26 + tw + tw / 2, py + 97, "Dark Style", 0xFFFFFFFFU, true, 13);
 
-    /* [2] Night Light */
-    cv.fill_round_rect(px + 14, py + 136, tw, 42, 12, g_theme.night_light ? accent : 0xFF383842U);
-    cos_font::draw_text_centered(cv, px + 14 + tw / 2, py + 149, "Night Light", 0xFFFFFFFFU, true);
+    cv.draw_vector_button(px + 14, py + 136, tw, 42, 14, g_theme.night_light ? accent : 0xFF383842U, 0);
+    cos_font::draw_text_centered(cv, px + 14 + tw / 2, py + 149, "Night Light", 0xFFFFFFFFU, true, 13);
 
-    /* [3] Open Settings */
-    cv.fill_round_rect(px + 26 + tw, py + 136, tw, 42, 12, 0xFF383842U);
-    cos_font::draw_text_centered(cv, px + 26 + tw + tw / 2, py + 149, "All Settings", 0xFFFFFFFFU);
+    cv.draw_vector_button(px + 26 + tw, py + 136, tw, 42, 14, 0xFF383842U, 0xFF4C4C58U);
+    cos_font::draw_text_centered(cv, px + 26 + tw + tw / 2, py + 149, "All Settings", 0xFFFFFFFFU, false, 13);
 
     char stat[48];
-    ksnprintf(stat, sizeof(stat), "C_OS Bare-Metal  |  Uptime %us", pit_get_seconds());
-    cos_font::draw_text_centered(cv, px + pw / 2, py + ph - 28, stat, 0xFF9A9AA6U);
+    ksnprintf(stat, sizeof(stat), "C_OS Bare-Metal  •  Uptime %us", pit_get_seconds());
+    cos_font::draw_text_centered(cv, px + pw / 2, py + ph - 28, stat, 0xFF9A9AA6U, false, 13);
 }
 
 static void draw_calendar_popover(Canvas& cv) {
@@ -438,9 +428,8 @@ static void draw_calendar_popover(Canvas& cv) {
     int px = scr_w / 2 - pw / 2;
     int py = TOPBAR_H + 6;
 
-    cv.draw_shadow(px, py, pw, ph, 14, 8, 130);
-    cv.fill_round_rect(px, py, pw, ph, 14, 0xFF26262CU);
-    cv.stroke_round_rect(px, py, pw, ph, 14, 0xFF42424CU);
+    cv.draw_shadow(px, py, pw, ph, 14, 12, 115);
+    cv.draw_vector_panel(px, py, pw, ph, 14, 0xFF2B2B32U, 0xFF232329U, 0xFF454550U, 16);
 
     rtc_time_t rt;
     rtc_read(&rt);
@@ -777,6 +766,7 @@ void init(int screen_w, int screen_h) {
     scene_cv.init(scene_buf, scr_w, scr_h);
     frame_cv.init(frame_buf, scr_w, scr_h);
 
+    cos_font::init();
     cos_wallpaper::init(scr_w, scr_h);
 
     /* Open GNOME Settings -> Appearance on boot, matching Ubuntu 25.10 Questing Quokka! */
@@ -922,11 +912,11 @@ void run_loop() {
             prev_mx = ms.x;
             prev_my = ms.y;
         } else if (ms.x != prev_mx || ms.y != prev_my) {
-            /* Restore previous cursor patch from scene_buf */
-            for (int r = 0; r < 20; r++) {
+            /* Restore previous 24x24 vector cursor patch from scene_buf */
+            for (int r = 0; r < 24; r++) {
                 int py = prev_my + r;
                 if (py < 0 || py >= scr_h) continue;
-                for (int c = 0; c < 18; c++) {
+                for (int c = 0; c < 24; c++) {
                     int px = prev_mx + c;
                     if (px >= 0 && px < scr_w) {
                         frame_buf[py * scr_w + px] = scene_buf[py * scr_w + px];
@@ -934,8 +924,8 @@ void run_loop() {
                 }
             }
             cos_icons::draw_cursor(frame_cv, ms.x, ms.y);
-            vbe_blit_rect(frame_buf, scr_w, prev_mx, prev_my, 18, 20);
-            vbe_blit_rect(frame_buf, scr_w, ms.x, ms.y, 18, 20);
+            vbe_blit_rect(frame_buf, scr_w, prev_mx, prev_my, 24, 24);
+            vbe_blit_rect(frame_buf, scr_w, ms.x, ms.y, 24, 24);
             prev_mx = ms.x;
             prev_my = ms.y;
         } else {

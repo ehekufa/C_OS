@@ -1,4 +1,5 @@
 #include "wallpaper.hpp"
+#include "vector2d.hpp"
 #include "math_util.hpp"
 #include "pmm.h"
 #include "string.h"
@@ -139,36 +140,29 @@ static void render_quokka_emblem(Canvas& cv, int cx, int cy, int radius,
         }
     }
 
-    /* Optional solid silhouette fill */
+    /* Smooth subpixel VectorPath silhouette fill */
     if (fill_alpha > 0) {
-        int y_min = (-480 * radius) / 1000;
-        int y_max = ( 495 * radius) / 1000;
-        int x_min = (-270 * radius) / 1000;
-        int x_max = ( 630 * radius) / 1000;
-        for (int dy = y_min; dy <= y_max; dy++) {
-            int ny = (dy * 1000) / radius;
-            for (int dx = x_min; dx <= x_max; dx++) {
-                int nx = (dx * 1000) / radius;
-                if (point_in_quokka(nx, ny)) {
-                    cv.blend_pixel(cx + dx, cy + dy, quokka_fill, fill_alpha);
-                }
-            }
+        VectorPath qp;
+        for (int i = 0; i < QUOKKA_PTS; i++) {
+            int px256 = cx * 256 + (quokka_poly[i].x * radius * 256) / 1000;
+            int py256 = cy * 256 + (quokka_poly[i].y * radius * 256) / 1000;
+            if (i == 0) qp.move_to_fp8(px256, py256);
+            else        qp.line_to_fp8(px256, py256);
         }
+        qp.close_contour();
+        qp.fill_to_canvas(cv, quokka_fill, fill_alpha, false);
     }
 
-    /* Crisp Quokka outline */
+    /* Smooth subpixel anti-aliased Quokka vector outline */
     if (outline_alpha > 0) {
+        int stroke_r16 = (radius >= 100) ? 14 : 9;
         for (int i = 0; i < QUOKKA_PTS; i++) {
             int j = (i + 1) % QUOKKA_PTS;
-            int x0 = cx + (quokka_poly[i].x * radius) / 1000;
-            int y0 = cy + (quokka_poly[i].y * radius) / 1000;
-            int x1 = cx + (quokka_poly[j].x * radius) / 1000;
-            int y1 = cy + (quokka_poly[j].y * radius) / 1000;
-            if (radius >= 100) {
-                cv.draw_thick_line(x0, y0, x1, y1, 1, outline_col, outline_alpha);
-            } else {
-                cv.draw_line(x0, y0, x1, y1, outline_col, outline_alpha);
-            }
+            int x0_16 = cx * 16 + (quokka_poly[i].x * radius * 16) / 1000;
+            int y0_16 = cy * 16 + (quokka_poly[i].y * radius * 16) / 1000;
+            int x1_16 = cx * 16 + (quokka_poly[j].x * radius * 16) / 1000;
+            int y1_16 = cy * 16 + (quokka_poly[j].y * radius * 16) / 1000;
+            cv.draw_capsule_16(x0_16, y0_16, x1_16, y1_16, stroke_r16, outline_col, outline_alpha);
         }
     }
 

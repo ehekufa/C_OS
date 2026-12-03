@@ -57,8 +57,8 @@ void TextEditorWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, 
               n ? n->name : "untitled.txt", modified ? " *" : "", buf_len);
     cos_font::draw_text(cv, cx + 12, cy + 9, info, txt_sec);
 
-    cv.fill_round_rect(cx + cw - 78, cy + 4, 68, 26, 6, accent);
-    cos_font::draw_text_centered(cv, cx + cw - 44, cy + 9, "Save", 0xFFFFFFFFU, true);
+    cv.draw_vector_button(cx + cw - 78, cy + 4, 68, 26, 7, accent, 0);
+    cos_font::draw_text_centered(cv, cx + cw - 44, cy + 9, "Save", 0xFFFFFFFFU, true, 13);
 
     /* Line-number gutter + text area */
     int body_y = cy + bar_h + 1;

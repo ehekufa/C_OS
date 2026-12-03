@@ -139,14 +139,13 @@ void AppCenterWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, b
         int ax = cx + 14 + col * (card_w + 12);
         int ay = cy + 94 + row * 92;
 
-        cv.fill_round_rect(ax, ay, card_w, 80, 10, g_theme.card_bg());
-        cv.stroke_round_rect(ax, ay, card_w, 80, 10, g_theme.border_col());
+        cv.draw_vector_panel(ax, ay, card_w, 80, 10, g_theme.card_bg(), g_theme.card_bg(), g_theme.border_col(), 16);
         cos_icons::draw_app_icon(cv, ax + 10, ay + 12, 36, g_store[i].icon);
         cos_font::draw_text(cv, ax + 54, ay + 12, g_store[i].name, txt_pri, true);
-        cos_font::draw_text_clipped(cv, ax + 54, ay + 32, card_w - 62, g_store[i].desc, txt_sec);
+        cos_font::draw_text_clipped(cv, ax + 54, ay + 32, card_w - 62, g_store[i].desc, txt_sec, false, 13);
 
-        cv.fill_round_rect(ax + card_w - 68, ay + 50, 58, 22, 6, accent);
-        cos_font::draw_text_centered(cv, ax + card_w - 39, ay + 53, "Launch", 0xFFFFFFFFU);
+        cv.draw_vector_button(ax + card_w - 68, ay + 50, 58, 24, 7, accent, 0);
+        cos_font::draw_text_centered(cv, ax + card_w - 39, ay + 54, "Launch", 0xFFFFFFFFU, true, 13);
     }
 }
 

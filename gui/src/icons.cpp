@@ -1,8 +1,27 @@
 #include "icons.hpp"
+#include "vector2d.hpp"
 #include "font.hpp"
 #include "math_util.hpp"
 
 namespace cos_icons {
+
+void draw_window_button(Canvas& cv, int cx, int cy, WinBtnType type, uint32_t bg_col, uint32_t fg_col) {
+    /* Smooth 22px diameter circular Libadwaita vector button */
+    cv.fill_circle(cx, cy, 11, bg_col, 255);
+
+    int c16x = cx * 16 + 8;
+    int c16y = cy * 16 + 8;
+
+    if (type == WINBTN_MINIMIZE) {
+        cv.draw_capsule_16(c16x - 64, c16y + 24, c16x + 64, c16y + 24, 11, fg_col, 240);
+    } else if (type == WINBTN_MAXIMIZE) {
+        cv.stroke_round_rect_w(cx - 4, cy - 4, 9, 9, 2, 20, fg_col, 235);
+    } else {
+        /* Crisp anti-aliased vector 'X' with round caps */
+        cv.draw_capsule_16(c16x - 54, c16y - 54, c16x + 54, c16y + 54, 11, fg_col, 245);
+        cv.draw_capsule_16(c16x + 54, c16y - 54, c16x - 54, c16y + 54, 11, fg_col, 245);
+    }
+}
 
 void draw_app_icon(Canvas& cv, int x, int y, int size, AppIconId id) {
     int cx = x + size / 2;
@@ -11,128 +30,143 @@ void draw_app_icon(Canvas& cv, int x, int y, int size, AppIconId id) {
 
     switch (id) {
         case ICON_BROWSER: {
-            /* Firefox-inspired globe + warm orange-gold fox swirl */
-            cv.fill_circle(cx, cy, r, 0xFF592ACB);
-            cv.fill_circle(cx - 2, cy - 1, r - 3, 0xFF3A7BF4);
-            /* Swirling orange crescent */
-            cv.fill_circle(cx + 2, cy + 2, r - 2, 0xFFFF7139, 235);
-            cv.fill_circle(cx - 3, cy - 3, r - 6, 0xFF6E38D8);
-            cv.fill_circle(cx + 4, cy - 4, r / 3 + 1, 0xFFFFBD4F, 240);
+            /* Smooth vector Firefox-style globe + curved flame crescent */
+            cv.fill_circle(cx, cy, r, 0xFF4C28B8U);
+            cv.fill_circle(cx - 1, cy - 1, r - 2, 0xFF3278F0U);
+
+            VectorPath vp;
+            int c16x = cx * 16, c16y = cy * 16, r16 = r * 16;
+            vp.add_circle_16(c16x + 24, c16y + 20, r16 - 16, false);
+            vp.add_circle_16(c16x - 36, c16y - 32, r16 - 68, true);
+            vp.fill_to_canvas(cv, 0xFFFF6E30U, 245, false);
+
+            cv.fill_circle(cx + 4, cy - 4, r / 3 + 1, 0xFFFFC24CU, 235);
+            cv.stroke_circle(cx, cy, r, 1, 0xFFFFFFFFU, 45);
             break;
         }
 
         case ICON_FILES: {
-            /* Modern GNOME/Yaru Files cabinet / folder icon */
-            cv.fill_round_rect(x + 3, y + 4, size - 6, size - 7, 7, 0xFF8C8C96);
-            cv.fill_round_rect(x + 5, y + 2, size / 2 - 2, 7, 4, 0xFFA6A6B0);
-            cv.fill_round_rect(x + 3, y + 9, size - 6, size - 12, 6, 0xFFDADAE0);
-            cv.fill_round_rect(x + 5, y + 12, size - 10, (size - 16) / 2, 4, 0xFFF2F2F6);
-            cv.fill_rect(cx - 4, y + 16, 8, 2, 0xFFE95420);
+            /* GNOME/Yaru vector Files cabinet with gradient & crisp tab */
+            cv.draw_vector_panel(x + 3, y + 4, size - 6, size - 7, 8,
+                                 0xFFA8A8B4U, 0xFF7E7E8AU, 0xFF686874U, 16);
+            cv.fill_round_rect(x + 5, y + 2, size / 2 - 2, 8, 4, 0xFFB8B8C4U);
+            cv.draw_vector_panel(x + 3, y + 9, size - 6, size - 12, 7,
+                                 0xFFF4F4F8U, 0xFFD8D8E2U, 0xFFB4B4C0U, 16);
+            cv.fill_round_rect(cx - 5, y + 16, 10, 3, 2, 0xFFE95420U);
             break;
         }
 
         case ICON_MUSIC: {
-            /* Rhythmbox / Amberol yellow speaker icon (like screenshot!) */
-            cv.fill_round_rect(x + 4, y + 3, size - 8, size - 6, 7, 0xFFF5C211);
-            cv.fill_circle(cx, cy + 2, r - 5, 0xFF241F31);
-            cv.stroke_circle(cx, cy + 2, r - 7, 1, 0xFFF8E45C);
-            cv.fill_circle(cx, cy + 2, 3, 0xFFF5C211);
-            cv.fill_circle(cx - r / 2 + 2, y + 7, 2, 0xFF3D3846);
-            cv.fill_circle(cx + r / 2 - 2, y + 7, 2, 0xFF3D3846);
+            /* Amberol / Rhythmbox golden-yellow vector speaker */
+            cv.draw_vector_panel(x + 4, y + 3, size - 8, size - 6, 8,
+                                 0xFFF9D02CU, 0xFFE5AD0AU, 0xFFC28E06U, 16);
+            cv.fill_circle(cx, cy + 2, r - 5, 0xFF241F31U);
+            cv.stroke_circle(cx, cy + 2, r - 7, 1, 0xFFF8E45CU, 220);
+            cv.fill_circle(cx, cy + 2, 3, 0xFFF5C211U);
+            cv.fill_circle(cx - r / 2 + 3, y + 7, 2, 0xFF3D3846U);
+            cv.fill_circle(cx + r / 2 - 3, y + 7, 2, 0xFF3D3846U);
             break;
         }
 
         case ICON_EDITOR: {
-            /* Document / LibreWriter blue-header lined page */
-            cv.fill_round_rect(x + 5, y + 3, size - 10, size - 6, 5, 0xFFF6F5F4);
-            cv.fill_top_round_rect(x + 5, y + 3, size - 10, 9, 5, 0xFF3584E4);
+            /* Vector Document sheet with blue header & smooth text lines */
+            cv.draw_vector_panel(x + 5, y + 3, size - 10, size - 6, 6,
+                                 0xFFFFFFFFU, 0xFFECECF2U, 0xFFC4C4D0U, 16);
+            cv.fill_top_round_rect(x + 5, y + 3, size - 10, 9, 6, 0xFF3584E4U);
             for (int row = 0; row < 4; row++) {
                 int lw = (row == 3) ? (size - 22) : (size - 16);
-                cv.fill_rect(x + 8, y + 16 + row * 4, lw, 2, 0xFF77767B);
+                cv.fill_round_rect(x + 8, y + 16 + row * 4, lw, 2, 1, 0xFF848492U);
             }
             break;
         }
 
         case ICON_APPCENTER: {
-            /* Ubuntu App Center orange shopping bag with 'A' */
-            cv.stroke_circle(cx, y + 8, 5, 2, 0xFFDEDDDA);
-            cv.fill_round_rect(x + 4, y + 8, size - 8, size - 11, 6, 0xFFE95420);
-            cv.fill_round_rect(x + 4, y + 8, size - 8, 5, 3, 0xFFF47442);
-            cos_font::draw_text_centered(cv, cx, cy - 4, "A", 0xFFFFFFFFU, true);
+            /* Ubuntu App Center orange bag + vector handle + Ubuntu Bold 'A' */
+            VectorPath handle;
+            handle.add_arc_stroke_16(cx * 16 + 8, (y + 9) * 16, 5 * 16, 512, 1024, 14);
+            handle.fill_to_canvas(cv, 0xFFEEEEF4U, 245);
+
+            cv.draw_vector_panel(x + 4, y + 8, size - 8, size - 11, 7,
+                                 0xFFF46834U, 0xFFD94614U, 0xFFB8380CU, 16);
+            cos_font::draw_text_centered(cv, cx, cy - 5, "A", 0xFFFFFFFFU, true, 16);
             break;
         }
 
         case ICON_HELP: {
-            /* Blue question mark circle */
-            cv.fill_circle(cx, cy, r, 0xFF3584E4);
-            cv.stroke_circle(cx, cy, r - 1, 1, 0xFF62A0EA);
-            cos_font::draw_text_centered(cv, cx, cy - 8, "?", 0xFFFFFFFFU, true);
+            /* Vector Sky-Blue Help orb with TrueType '?' */
+            cv.fill_circle(cx, cy, r, 0xFF2B78DCU);
+            cv.fill_circle(cx, cy - 1, r - 1, 0xFF4290F0U);
+            cv.stroke_circle(cx, cy, r, 1, 0xFF78B4FFU, 150);
+            cos_font::draw_text_centered(cv, cx, cy - 9, "?", 0xFFFFFFFFU, true, 18);
             break;
         }
 
         case ICON_SETTINGS: {
-            /* GNOME Settings dark slate squircle + crisp silver gear */
-            cv.fill_round_rect(x + 3, y + 3, size - 6, size - 6, 8, 0xFF4C4C54);
-            cv.stroke_round_rect(x + 3, y + 3, size - 6, size - 6, 8, 0xFF6E6E78);
+            /* GNOME Settings squircle + smooth vector gear */
+            cv.draw_vector_panel(x + 3, y + 3, size - 6, size - 6, 9,
+                                 0xFF5A5A64U, 0xFF3E3E46U, 0xFF72727EU, 16);
             for (int k = 0; k < 8; k++) {
                 int ang = k * 128;
-                int tx = cx + (cos_math::cos1024(ang) * (r - 5)) / 256;
-                int ty = cy + (cos_math::sin1024(ang) * (r - 5)) / 256;
-                cv.fill_circle(tx, ty, 3, 0xFFF2F2F6);
+                int tx16 = (cx * 16 + 8) + (cos_math::cos1024(ang) * (r - 5) * 16) / 256;
+                int ty16 = (cy * 16 + 8) + (cos_math::sin1024(ang) * (r - 5) * 16) / 256;
+                cv.draw_capsule_16(cx * 16 + 8, cy * 16 + 8, tx16, ty16, 36, 0xFFF4F4F8U);
             }
-            cv.fill_circle(cx, cy, r - 6, 0xFFF2F2F6);
-            cv.fill_circle(cx, cy, 4, 0xFF3E3E46);
+            cv.fill_circle(cx, cy, r - 7, 0xFFF4F4F8U);
+            cv.fill_circle(cx, cy, 4, 0xFF42424AU);
             break;
         }
 
         case ICON_TERMINAL: {
-            /* GNOME Terminal / Ptyxis charcoal squircle with >_ */
-            cv.fill_round_rect(x + 3, y + 4, size - 6, size - 8, 7, 0xFF241F31);
-            cv.stroke_round_rect(x + 3, y + 4, size - 6, size - 8, 7, 0xFF5E5C64);
-            cos_font::draw_text(cv, x + 8, cy - 8, ">_", 0xFFFFFFFFU, true, true);
+            /* GNOME Terminal dark vector squircle + crisp Ubuntu Mono >_ */
+            cv.draw_vector_panel(x + 3, y + 4, size - 6, size - 8, 8,
+                                 0xFF322B3EU, 0xFF1D1826U, 0xFF5E586AU, 16);
+            cos_font::draw_text(cv, x + 8, cy - 9, ">_", 0xFFFFFFFFU, true, true, 15);
             break;
         }
 
         case ICON_SYSMON: {
-            /* GNOME System Monitor emerald graph */
-            cv.fill_round_rect(x + 3, y + 4, size - 6, size - 8, 7, 0xFF1E322B);
-            cv.stroke_round_rect(x + 3, y + 4, size - 6, size - 8, 7, 0xFF2EC27E);
-            cv.draw_thick_line(x + 7, cy + 2, x + 13, cy + 2, 1, 0xFF2EC27E);
-            cv.draw_thick_line(x + 13, cy + 2, x + 17, y + 9, 1, 0xFF57E389);
-            cv.draw_thick_line(x + 17, y + 9, x + 22, cy + 7, 1, 0xFF57E389);
-            cv.draw_thick_line(x + 22, cy + 7, x + 26, cy, 1, 0xFF2EC27E);
-            cv.draw_thick_line(x + 26, cy, x + size - 7, cy, 1, 0xFF2EC27E);
+            /* GNOME Resources emerald monitor + anti-aliased vector pulse */
+            cv.draw_vector_panel(x + 3, y + 4, size - 6, size - 8, 8,
+                                 0xFF1E382FU, 0xFF142620U, 0xFF2EC27EU, 18);
+            int y_mid = cy * 16 + 16;
+            cv.draw_capsule_16((x + 7) * 16, y_mid, (x + 13) * 16, y_mid, 14, 0xFF2EC27EU);
+            cv.draw_capsule_16((x + 13) * 16, y_mid, (x + 17) * 16, (y + 10) * 16, 14, 0xFF57E389U);
+            cv.draw_capsule_16((x + 17) * 16, (y + 10) * 16, (x + 22) * 16, (cy + 7) * 16, 14, 0xFF57E389U);
+            cv.draw_capsule_16((x + 22) * 16, (cy + 7) * 16, (x + 26) * 16, cy * 16, 14, 0xFF2EC27EU);
+            cv.draw_capsule_16((x + 26) * 16, cy * 16, (x + size - 7) * 16, cy * 16, 14, 0xFF2EC27EU);
             break;
         }
 
         case ICON_DISK: {
-            /* Mounted Drive icon */
-            cv.fill_round_rect(x + 5, y + 5, size - 10, size - 10, 5, 0xFFA8A8B2);
-            cv.fill_round_rect(x + 5, cy + 4, size - 10, size / 2 - 9, 3, 0xFF5E5C64);
-            cv.fill_circle(cx, cy - 3, 5, 0xFF77767B);
-            cv.fill_circle(cx, cy - 3, 2, 0xFFDEDDDA);
-            cv.fill_circle(x + size - 10, cy + 6, 1, 0xFF57E389);
+            cv.draw_vector_panel(x + 5, y + 5, size - 10, size - 10, 6,
+                                 0xFFB8B8C2U, 0xFF8C8C98U, 0xFF6E6E7AU, 16);
+            cv.fill_round_rect(x + 6, cy + 4, size - 12, size / 2 - 9, 4, 0xFF4E4E58U);
+            cv.fill_circle(cx, cy - 3, 5, 0xFF6E6E78U);
+            cv.fill_circle(cx, cy - 3, 2, 0xFFEEEEF4U);
+            cv.fill_circle(x + size - 10, cy + 7, 2, 0xFF57E389U);
             break;
         }
 
         case ICON_TRASH: {
-            /* GNOME Trash bin */
-            cv.fill_round_rect(x + 7, y + 6, size - 14, size - 10, 4, 0xFF9A9996);
-            cv.fill_round_rect(x + 5, y + 4, size - 10, 4, 2, 0xFFC0BFBC);
-            cv.fill_rect(x + 11, y + 11, 2, size - 18, 0xFF68676B);
-            cv.fill_rect(cx - 1, y + 11, 2, size - 18, 0xFF68676B);
-            cv.fill_rect(x + size - 13, y + 11, 2, size - 18, 0xFF68676B);
+            cv.draw_vector_panel(x + 7, y + 7, size - 14, size - 11, 5,
+                                 0xFFA8A8B0U, 0xFF82828CU, 0xFF686872U, 16);
+            cv.draw_vector_panel(x + 5, y + 4, size - 10, 5, 2,
+                                 0xFFD0D0D8U, 0xFFB0B0BAU, 0xFF787882U, 12);
+            for (int k = -1; k <= 1; k++) {
+                int gx = cx + k * 5;
+                cv.draw_capsule_16(gx * 16 + 8, (y + 12) * 16, gx * 16 + 8, (y + size - 8) * 16, 11, 0xFF585862U);
+            }
             break;
         }
 
         case ICON_SHOW_APPS: {
-            /* Ubuntu Circle-of-Friends / Show Apps emblem at bottom-left */
-            cv.stroke_circle(cx, cy, 9, 2, 0xFFFFFFFFU, 235);
+            /* Crisp Vector Ubuntu Circle-of-Friends emblem */
+            cv.stroke_circle(cx, cy, 9, 2, 0xFFFFFFFFU, 240);
             for (int k = 0; k < 3; k++) {
                 int ang = k * 341 + 85;
                 int dx = cx + (cos_math::cos1024(ang) * 11) / 256;
                 int dy = cy + (cos_math::sin1024(ang) * 11) / 256;
-                cv.fill_circle(dx, dy, 3, 0xFF1A1622U);
+                cv.fill_circle(dx, dy, 4, 0xFF18111DU);
                 cv.fill_circle(dx, dy, 2, 0xFFFFFFFFU);
             }
             break;
@@ -141,107 +175,173 @@ void draw_app_icon(Canvas& cv, int x, int y, int size, AppIconId id) {
 }
 
 void draw_folder_icon(Canvas& cv, int x, int y, int w, int h, bool home_badge) {
-    /* Yaru / Ubuntu 25.10 two-tone warm grey + orange-accent tab folder (matching screenshot!) */
-    cv.fill_round_rect(x + 2, y + 3, w / 2 - 2, 9, 4, 0xFFD95826U);
-    cv.fill_round_rect(x + 2, y + 7, w - 4, h - 10, 6, 0xFFC85022U);
-    cv.fill_round_rect(x + 1, y + 11, w - 2, h - 13, 6, 0xFF8E8D94U);
-    cv.fill_top_round_rect(x + 2, y + 11, w - 4, 4, 4, 0xFFA2A1A8U);
+    /* Yaru two-tone vector folder with smooth SDF shadows & bevels */
+    cv.fill_round_rect(x + 2, y + 3, w / 2 - 1, 10, 4, 0xFFE95420U);
+    cv.draw_vector_panel(x + 2, y + 7, w - 4, h - 10, 7,
+                         0xFFE25624U, 0xFFB83E14U, 0xFFA23410U, 14);
+    cv.draw_vector_panel(x + 1, y + 11, w - 2, h - 13, 7,
+                         0xFFA2A1AAU, 0xFF7E7D86U, 0xFFB8B7C0U, 14);
 
     if (home_badge) {
-        int hx = x + w / 2;
-        int hy = y + h / 2 + 4;
-        cv.draw_thick_line(hx - 7, hy, hx, hy - 6, 1, 0xFFDCDCE2U);
-        cv.draw_thick_line(hx, hy - 6, hx + 7, hy, 1, 0xFFDCDCE2U);
-        cv.fill_rect(hx - 5, hy, 10, 7, 0xFFDCDCE2U);
-        cv.fill_rect(hx - 2, hy + 3, 4, 4, 0xFF8E8D94U);
+        int hx16 = (x + w / 2) * 16;
+        int hy16 = (y + h / 2 + 4) * 16;
+        cv.draw_capsule_16(hx16 - 112, hy16, hx16, hy16 - 96, 14, 0xFFEAEAF0U);
+        cv.draw_capsule_16(hx16, hy16 - 96, hx16 + 112, hy16, 14, 0xFFEAEAF0U);
+        cv.fill_round_rect(x + w / 2 - 5, y + h / 2 + 4, 10, 7, 2, 0xFFEAEAF0U);
+        cv.fill_rect(x + w / 2 - 2, y + h / 2 + 7, 4, 4, 0xFF84838CU);
     }
 }
 
 void draw_file_icon(Canvas& cv, int x, int y, int w, int h) {
-    cv.fill_round_rect(x + 6, y + 2, w - 12, h - 4, 4, 0xFFF4F4F8U);
-    cv.stroke_round_rect(x + 6, y + 2, w - 12, h - 4, 4, 0xFFB8B8C4U);
+    cv.draw_vector_panel(x + 6, y + 2, w - 12, h - 4, 6,
+                         0xFFFFFFFFU, 0xFFEAEAF2U, 0xFFB8B8C6U, 16);
     for (int i = 0; i < 4; i++) {
-        cv.fill_rect(x + 11, y + 11 + i * 6, w - 22 - (i == 3 ? 6 : 0), 2, 0xFF90909CU);
+        cv.fill_round_rect(x + 11, y + 11 + i * 6, w - 22 - (i == 3 ? 6 : 0), 2, 1, 0xFF9292A0U);
     }
 }
 
+/* Pre-rasterized 24x24 anti-aliased vector GNOME pointer cursor */
+static uint32_t cursor_rgba[24 * 24]; /* (alpha << 24) | RGB */
+static bool     cursor_built = false;
+
+static void build_vector_cursor() {
+    uint32_t tmp_white[24 * 24];
+    uint32_t tmp_black[24 * 24];
+    for (int i = 0; i < 24 * 24; i++) { tmp_white[i] = 0; tmp_black[i] = 0; }
+
+    /* Outer white vector contour (in 1/16th pixel units) */
+    VectorPath outer_p;
+    outer_p.move_to_16(16,  12);
+    outer_p.line_to_16(16,  276);
+    outer_p.line_to_16(78,  218);
+    outer_p.line_to_16(116, 308);
+    outer_p.line_to_16(158, 290);
+    outer_p.line_to_16(120, 202);
+    outer_p.line_to_16(204, 202);
+    outer_p.close_contour();
+
+    /* Inner dark charcoal vector arrow */
+    VectorPath inner_p;
+    inner_p.move_to_16(32,  44);
+    inner_p.line_to_16(32,  240);
+    inner_p.line_to_16(82,  194);
+    inner_p.line_to_16(122, 286);
+    inner_p.line_to_16(140, 278);
+    inner_p.line_to_16(100, 186);
+    inner_p.line_to_16(172, 186);
+    inner_p.close_contour();
+
+    uint8_t a_out[24 * 24];
+    uint8_t a_in[24 * 24];
+    outer_p.rasterize_alpha(a_out, 0, 0, 24, 24, false);
+    inner_p.rasterize_alpha(a_in,  0, 0, 24, 24, false);
+
+    for (int y = 0; y < 24; y++) {
+        for (int x = 0; x < 24; x++) {
+            int idx = y * 24 + x;
+            /* Soft drop shadow offset by (+1, +2) */
+            uint8_t sh = 0;
+            if (x >= 1 && y >= 2) sh = (uint8_t)(a_out[(y - 2) * 24 + (x - 1)] >> 2);
+
+            uint8_t wo = a_out[idx];
+            uint8_t bi = a_in[idx];
+
+            /* Composite shadow -> white border -> dark body */
+            uint32_t r = 0, g = 0, b = 0, a = sh;
+            if (wo > 0) {
+                uint32_t inv = 255U - wo;
+                r = 255U * wo + (r * inv) / 255U;
+                g = 255U * wo + (g * inv) / 255U;
+                b = 255U * wo + (b * inv) / 255U;
+                a = wo + ((a * inv) / 255U);
+                if (r > 255) r = 255;
+                if (g > 255) g = 255;
+                if (b > 255) b = 255;
+                if (a > 255) a = 255;
+            }
+            if (bi > 0) {
+                uint32_t inv = 255U - bi;
+                r = (20U * bi + r * inv) / 255U;
+                g = (20U * bi + g * inv) / 255U;
+                b = (26U * bi + b * inv) / 255U;
+                if (bi > a) a = bi;
+            }
+            cursor_rgba[idx] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+    (void)tmp_white;
+    (void)tmp_black;
+    cursor_built = true;
+}
+
 void draw_cursor(Canvas& cv, int x, int y) {
-    /* Classic crisp GNOME Adwaita dark pointer with white outline */
-    static const char* mask[18] = {
-        "W...............",
-        "WW..............",
-        "WBW.............",
-        "WBBW............",
-        "WBBBW...........",
-        "WBBBBW..........",
-        "WBBBBBW.........",
-        "WBBBBBBW........",
-        "WBBBBBBBW.......",
-        "WBBBBBBBBW......",
-        "WBBBBBBBBBW.....",
-        "WBBBBBBBBBBW....",
-        "WBBBBBBWWWWWW...",
-        "WBBBWBBW........",
-        "WBBW.WBBW.......",
-        "WBW..WBBW.......",
-        "WW....WBBW......",
-        "W......WW......."
-    };
-    for (int r = 0; r < 18; r++) {
-        for (int c = 0; c < 16; c++) {
-            char ch = mask[r][c];
-            if (ch == 'W') cv.put_pixel(x + c, y + r, 0xFFFFFFFFU);
-            else if (ch == 'B') cv.put_pixel(x + c, y + r, 0xFF141418U);
+    if (!cursor_built) build_vector_cursor();
+    for (int r = 0; r < 24; r++) {
+        for (int c = 0; c < 24; c++) {
+            uint32_t px = cursor_rgba[r * 24 + c];
+            uint8_t a = (uint8_t)(px >> 24);
+            if (a) cv.blend_pixel(x + c, y + r, px & 0x00FFFFFFU, a);
         }
     }
 }
 
 void draw_settings_sidebar_glyph(Canvas& cv, int cx, int cy, int cat_idx, uint32_t col) {
+    int x16 = cx * 16 + 8;
+    int y16 = cy * 16 + 8;
+
     switch (cat_idx) {
-        case 0: /* Sound */
-            cv.fill_rect(cx - 5, cy - 2, 3, 5, col);
-            cv.draw_line(cx - 2, cy - 2, cx + 1, cy - 5, col);
-            cv.draw_line(cx - 2, cy + 2, cx + 1, cy + 5, col);
-            cv.draw_line(cx + 1, cy - 5, cx + 1, cy + 5, col);
-            cv.stroke_circle(cx + 2, cy, 4, 1, col, 180);
+        case 0: { /* Sound */
+            cv.fill_round_rect(cx - 5, cy - 2, 4, 5, 1, col);
+            VectorPath cone;
+            cone.move_to_16(x16 - 48, y16 - 32);
+            cone.line_to_16(x16 + 16, y16 - 84);
+            cone.line_to_16(x16 + 16, y16 + 84);
+            cone.line_to_16(x16 - 48, y16 + 32);
+            cone.close_contour();
+            cone.add_arc_stroke_16(x16 + 16, y16, 68, -140, 140, 11);
+            cone.fill_to_canvas(cv, col, 235);
             break;
-        case 1: /* Power */
-            cv.stroke_circle(cx, cy + 1, 5, 1, col);
-            cv.fill_rect(cx - 1, cy - 6, 3, 5, col);
+        }
+        case 1: { /* Power */
+            VectorPath vp;
+            vp.add_arc_stroke_16(x16, y16 + 12, 82, -160, 672, 12);
+            vp.fill_to_canvas(cv, col, 240);
+            cv.draw_capsule_16(x16, y16 - 92, x16, y16 - 8, 12, col);
             break;
+        }
         case 2: /* Multitasking */
-            cv.stroke_round_rect(cx - 6, cy - 4, 8, 7, 2, col);
-            cv.stroke_round_rect(cx - 2, cy - 2, 8, 7, 2, col);
+            cv.stroke_round_rect_w(cx - 6, cy - 4, 8, 7, 2, 18, col);
+            cv.stroke_round_rect_w(cx - 2, cy - 2, 8, 7, 2, 18, col);
             break;
         case 3: /* Appearance */
-            cv.stroke_round_rect(cx - 6, cy - 5, 12, 9, 2, col);
+            cv.stroke_round_rect_w(cx - 6, cy - 5, 12, 9, 3, 18, col);
             cv.fill_circle(cx - 2, cy - 1, 2, col);
-            cv.fill_rect(cx - 3, cy + 5, 6, 1, col);
+            cv.draw_capsule_16(x16 - 48, y16 + 84, x16 + 48, y16 + 84, 10, col);
             break;
         case 4: /* Ubuntu Desktop */
-            cv.stroke_round_rect(cx - 6, cy - 5, 12, 10, 2, col);
-            cv.fill_rect(cx - 5, cy - 4, 2, 8, col);
+            cv.stroke_round_rect_w(cx - 6, cy - 5, 12, 10, 3, 18, col);
+            cv.fill_round_rect(cx - 4, cy - 3, 2, 6, 1, col);
             break;
         case 5: /* Apps */
             for (int r = -1; r <= 1; r++)
                 for (int c = -1; c <= 1; c++)
-                    cv.fill_rect(cx + c * 4 - 1, cy + r * 4 - 1, 2, 2, col);
+                    cv.fill_circle(cx + c * 4, cy + r * 4, 1, col);
             break;
         case 6: /* Notifications */
             cv.stroke_circle(cx, cy - 1, 4, 1, col);
-            cv.fill_rect(cx - 5, cy + 3, 10, 1, col);
+            cv.draw_capsule_16(x16 - 76, y16 + 52, x16 + 76, y16 + 52, 10, col);
             break;
         case 7: /* Search */
             cv.stroke_circle(cx - 1, cy - 1, 4, 1, col);
-            cv.draw_line(cx + 2, cy + 2, cx + 5, cy + 5, col);
+            cv.draw_capsule_16(x16 + 28, y16 + 28, x16 + 82, y16 + 82, 12, col);
             break;
         case 8: /* Mouse & Touchpad */
-            cv.stroke_round_rect(cx - 4, cy - 6, 8, 12, 4, col);
-            cv.fill_rect(cx, cy - 4, 1, 3, col);
+            cv.stroke_round_rect_w(cx - 4, cy - 6, 9, 12, 4, 18, col);
+            cv.draw_capsule_16(x16, y16 - 60, x16, y16 - 20, 10, col);
             break;
         case 9: /* Keyboard */
-            cv.stroke_round_rect(cx - 6, cy - 4, 12, 8, 2, col);
-            cv.fill_rect(cx - 3, cy + 1, 6, 1, col);
+            cv.stroke_round_rect_w(cx - 6, cy - 4, 13, 9, 2, 18, col);
+            cv.draw_capsule_16(x16 - 44, y16 + 24, x16 + 44, y16 + 24, 10, col);
             break;
         case 10: /* Color Management */
             cv.stroke_circle(cx, cy, 5, 1, col);
@@ -251,55 +351,67 @@ void draw_settings_sidebar_glyph(Canvas& cv, int cx, int cy, int cat_idx, uint32
             break;
         case 11: /* Accessibility */
             cv.fill_circle(cx, cy - 5, 2, col);
-            cv.draw_line(cx - 5, cy - 2, cx + 5, cy - 2, col);
-            cv.draw_line(cx, cy - 2, cx, cy + 2, col);
-            cv.draw_line(cx, cy + 2, cx - 3, cy + 6, col);
-            cv.draw_line(cx, cy + 2, cx + 3, cy + 6, col);
+            cv.draw_capsule_16(x16 - 76, y16 - 28, x16 + 76, y16 - 28, 10, col);
+            cv.draw_capsule_16(x16, y16 - 28, x16, y16 + 28, 11, col);
+            cv.draw_capsule_16(x16, y16 + 28, x16 - 46, y16 + 92, 10, col);
+            cv.draw_capsule_16(x16, y16 + 28, x16 + 46, y16 + 92, 10, col);
             break;
         default: /* About C_OS */
             cv.stroke_circle(cx, cy, 5, 1, col);
-            cv.fill_rect(cx, cy - 1, 1, 4, col);
-            cv.put_pixel(cx, cy - 3, col);
+            cv.draw_capsule_16(x16, y16 - 12, x16, y16 + 48, 11, col);
+            cv.fill_circle(cx, cy - 3, 1, col);
             break;
     }
 }
 
 void draw_topbar_icons(Canvas& cv, int right_x, int cy, bool muted) {
     uint32_t col = 0xFFEAEAEFU;
+    int y16 = cy * 16 + 8;
 
-    /* Accessibility human icon (left of system tray pill) */
-    int ax = right_x - 78;
+    /* Accessibility person glyph */
+    int ax = right_x - 80;
+    int ax16 = ax * 16 + 8;
     cv.fill_circle(ax, cy - 4, 2, col);
-    cv.draw_line(ax - 4, cy - 1, ax + 4, cy - 1, col);
-    cv.draw_line(ax, cy - 1, ax, cy + 3, col);
-    cv.draw_line(ax, cy + 3, ax - 2, cy + 6, col);
-    cv.draw_line(ax, cy + 3, ax + 2, cy + 6, col);
+    cv.draw_capsule_16(ax16 - 64, y16 - 16, ax16 + 64, y16 - 16, 9, col);
+    cv.draw_capsule_16(ax16, y16 - 16, ax16, y16 + 36, 10, col);
+    cv.draw_capsule_16(ax16, y16 + 36, ax16 - 36, y16 + 88, 9, col);
+    cv.draw_capsule_16(ax16, y16 + 36, ax16 + 36, y16 + 88, 9, col);
 
-    /* Network / Wi-Fi arc icon */
-    int nx = right_x - 48;
+    /* Wi-Fi smooth concentric vector arcs */
+    int nx = right_x - 50;
+    int nx16 = nx * 16 + 8;
     cv.fill_circle(nx, cy + 4, 1, col);
-    cv.draw_line(nx - 3, cy + 1, nx, cy - 1, col);
-    cv.draw_line(nx, cy - 1, nx + 3, cy + 1, col);
-    cv.draw_line(nx - 5, cy - 2, nx, cy - 5, col);
-    cv.draw_line(nx, cy - 5, nx + 5, cy - 2, col);
+    VectorPath wifi;
+    wifi.add_arc_stroke_16(nx16, (cy + 4) * 16, 4 * 16, 650, 886, 10);
+    wifi.add_arc_stroke_16(nx16, (cy + 4) * 16, 7 * 16 + 8, 650, 886, 10);
+    wifi.fill_to_canvas(cv, col, 240);
 
-    /* Speaker icon */
+    /* Speaker vector icon */
     int sx = right_x - 30;
-    cv.fill_rect(sx - 4, cy - 2, 3, 4, col);
-    cv.draw_line(sx - 1, cy - 2, sx + 2, cy - 5, col);
-    cv.draw_line(sx - 1, cy + 1, sx + 2, cy + 4, col);
-    cv.draw_line(sx + 2, cy - 5, sx + 2, cy + 4, col);
+    int sx16 = sx * 16 + 8;
+    cv.fill_round_rect(sx - 4, cy - 2, 3, 5, 1, col);
+    VectorPath spk;
+    spk.move_to_16(sx16 - 24, y16 - 32);
+    spk.line_to_16(sx16 + 24, y16 - 76);
+    spk.line_to_16(sx16 + 24, y16 + 76);
+    spk.line_to_16(sx16 - 24, y16 + 32);
+    spk.close_contour();
+    if (!muted) {
+        spk.add_arc_stroke_16(sx16 + 24, y16, 56, -140, 140, 10);
+    }
+    spk.fill_to_canvas(cv, col, 240);
     if (muted) {
-        cv.draw_line(sx + 4, cy - 2, sx + 8, cy + 2, 0xFFFF6B6BU);
-        cv.draw_line(sx + 8, cy - 2, sx + 4, cy + 2, 0xFFFF6B6BU);
-    } else {
-        cv.draw_line(sx + 5, cy - 2, sx + 5, cy + 2, col);
+        cv.draw_capsule_16(sx16 + 56, y16 - 36, sx16 + 116, y16 + 36, 10, 0xFFFF6B6BU);
+        cv.draw_capsule_16(sx16 + 116, y16 - 36, sx16 + 56, y16 + 36, 10, 0xFFFF6B6BU);
     }
 
-    /* Power icon */
+    /* Power vector icon */
     int px = right_x - 12;
-    cv.stroke_circle(px, cy + 1, 4, 1, col);
-    cv.fill_rect(px, cy - 5, 1, 5, col);
+    int px16 = px * 16 + 8;
+    VectorPath pwr;
+    pwr.add_arc_stroke_16(px16, y16 + 12, 68, -160, 672, 11);
+    pwr.fill_to_canvas(cv, col, 240);
+    cv.draw_capsule_16(px16, y16 - 76, px16, y16 - 4, 11, col);
 }
 
 } // namespace cos_icons
