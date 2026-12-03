@@ -110,12 +110,12 @@ struct StoreEntry {
 };
 
 static const StoreEntry g_store[6] = {
+    {ICON_BROWSER,  "Mozilla Firefox", "Built-in Quantum Vector Browser & VFS HTML renderer"},
     {ICON_TERMINAL, "GNOME Terminal",  "Interactive UNIX-like C/C++ bare-metal shell"},
     {ICON_FILES,    "GNOME Files",     "Hierarchical VFS browser & folder creator"},
     {ICON_EDITOR,   "Text Editor",     "Code & document editor with live VFS saving"},
     {ICON_SYSMON,   "System Monitor",  "Real-time CPU, Heap RAM, IRQ & PCI telemetry"},
-    {ICON_MUSIC,    "Amberol Synth",   "PC-Speaker PIT hardware melody synthesizer"},
-    {ICON_SETTINGS, "GNOME Settings",  "Wallpapers, Dark/Light Yaru style & hardware"}
+    {ICON_SETTINGS, "System Settings", "Material You palettes, wallpapers & hardware"}
 };
 
 void AppCenterWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bool focused) {
@@ -160,75 +160,6 @@ void AppCenterWindow::on_mouse_down(int lx, int ly, uint8_t button) {
         if (lx >= ax && lx < ax + card_w && ly >= ay && ly < ay + 80) {
             cos_desktop::open_or_focus_app(g_store[i].icon);
             return;
-        }
-    }
-}
-
-/* ======================== WEB / DOCS BROWSER ======================== */
-
-BrowserWindow::BrowserWindow(int px, int py, int start_page)
-    : Window("GNOME Web — C_OS Documentation", ICON_BROWSER, px, py, 560, 400, false),
-      page_idx(start_page) {}
-
-void BrowserWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bool focused) {
-    (void)focused;
-    uint32_t txt_pri = g_theme.text_primary();
-    uint32_t txt_sec = g_theme.text_secondary();
-    uint32_t accent  = g_theme.accent_color();
-
-    cv.fill_rect(cx, cy, cw, ch, g_theme.win_bg());
-
-    /* URL Bar + Tab Pills */
-    cv.fill_rect(cx, cy, cw, 38, g_theme.header_bg());
-    cv.fill_rect(cx, cy + 38, cw, 1, g_theme.border_col());
-
-    static const char* tabs[3] = {"cos://overview", "cos://kernel", "cos://shortcuts"};
-    for (int t = 0; t < 3; t++) {
-        int bx = cx + 10 + t * 136;
-        uint32_t bg = (page_idx == t) ? accent : g_theme.hover_bg();
-        cv.fill_round_rect(bx, cy + 6, 128, 26, 6, bg);
-        cos_font::draw_text_centered(cv, bx + 64, cy + 11, tabs[t],
-                                     (page_idx == t) ? 0xFFFFFFFFU : txt_pri);
-    }
-
-    int py = cy + 52;
-    cv.fill_round_rect(cx + 16, py, cw - 32, ch - 68, 10, g_theme.card_bg());
-    cv.stroke_round_rect(cx + 16, py, cw - 32, ch - 68, 10, g_theme.border_col());
-
-    if (page_idx == 0) {
-        cos_font::draw_text(cv, cx + 32, py + 18, "Welcome to C_OS 25.10 (Questing Quokka)", accent, true);
-        cos_font::draw_text(cv, cx + 32, py + 46, "A freestanding x86 Operating System featuring a GNOME 49 / Ubuntu", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 66, "desktop interface written from scratch without the Linux kernel.", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 98, "Language Stack:", txt_pri, true);
-        cos_font::draw_text(cv, cx + 44, py + 120, "* Assembly (.S) : Multiboot1/2, GDT, IDT, ISR/IRQ, CPUID, rep movsd", txt_sec);
-        cos_font::draw_text(cv, cx + 44, py + 142, "* C11 (.c)      : PIC, PIT, RTC, PCI, VBE/BGA, PS/2 Kbd/Mouse, VFS", txt_sec);
-        cos_font::draw_text(cv, cx + 44, py + 164, "* C++17 (.cpp)  : GNOME Shell Compositor, Settings, Files, Terminal", txt_sec);
-        cos_font::draw_text(cv, cx + 32, py + 202, "Bootable ISO built automatically via GitHub Actions (grub-mkrescue).", txt_pri);
-    } else if (page_idx == 1) {
-        cos_font::draw_text(cv, cx + 32, py + 18, "Bare-Metal Kernel Subsystems", accent, true);
-        cos_font::draw_text(cv, cx + 32, py + 48, "1. Protected Mode 32-bit flat memory model + 48 MiB Coalescing Heap", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 72, "2. 8259A Programmable Interrupt Controller remapped to vectors 32..47", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 96, "3. VESA VBE Linear Framebuffer + Bochs/QEMU BGA 1280x720x32 driver", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 120, "4. Double-buffered Scene + Cursor Dirty-Rect Compositor", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 144, "5. Hierarchical RAM Virtual File System (/home/user, /etc, /Trash)", txt_pri);
-    } else {
-        cos_font::draw_text(cv, cx + 32, py + 18, "GNOME Desktop Tips & Shortcuts", accent, true);
-        cos_font::draw_text(cv, cx + 32, py + 48, "* Top-Left Pill / Super Key : Open GNOME Activities & App Grid", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 72, "* Top Center Clock          : Open Calendar & Notification Center", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 96, "* Top-Right System Tray     : Open Quick Settings (Volume/Dark/Power)", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 120, "* Right-Click Desktop       : Quick Wallpaper, Folder & Terminal Menu", txt_pri);
-        cos_font::draw_text(cv, cx + 32, py + 144, "* Ctrl + Alt + T            : Launch GNOME Terminal immediately", txt_pri);
-    }
-}
-
-void BrowserWindow::on_mouse_down(int lx, int ly, uint8_t button) {
-    if (button == 1 && ly < 38) {
-        for (int t = 0; t < 3; t++) {
-            int bx = 10 + t * 136;
-            if (lx >= bx && lx < bx + 128) {
-                page_idx = t;
-                return;
-            }
         }
     }
 }

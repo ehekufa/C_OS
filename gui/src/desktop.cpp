@@ -61,7 +61,7 @@ struct TaskbarEntry {
 
 static const TaskbarEntry k_taskbar_apps[] = {
     {ICON_MATERIAL_YOU, "My App (Material You)", "My App (Material You)"},
-    {ICON_BROWSER,      "Браузер",               "Browser"},
+    {ICON_BROWSER,      "Mozilla Firefox",       "Mozilla Firefox"},
     {ICON_FILES,        "Файлы",                 "Files"},
     {ICON_MUSIC,        "Музыка",                "Music"},
     {ICON_EDITOR,       "Редактор",              "Editor"},
@@ -155,7 +155,7 @@ void open_or_focus_app(AppIconId app_id) {
             windows[i]->minimized = false;
             windows[i]->workspace = g_theme.active_workspace;
             if (app_id == ICON_HELP) {
-                ((BrowserWindow*)windows[i])->page_idx = 2;
+                ((BrowserWindow*)windows[i])->navigate("about:support", true);
             }
             bring_to_front(i);
             ui_dirty = true;
@@ -164,17 +164,20 @@ void open_or_focus_app(AppIconId app_id) {
     }
 
     int cascade = (win_count % 5) * 24;
+    int ff_w = cos_math::min_i(900, scr_w - 320);
+    int ff_h = cos_math::min_i(680, scr_h - 116);
+    int ff_x = cos_math::clamp_i((scr_w - ff_w) / 2 + cascade, 290, cos_math::max_i(290, scr_w - ff_w - 16));
     Window* nw = nullptr;
     switch (app_id) {
-        case ICON_MATERIAL_YOU: nw = new MaterialYouWindow(336, 38, 608, cos_math::min_i(606, scr_h - 108)); break;
+        case ICON_MATERIAL_YOU: nw = new MaterialYouWindow(336, 38, 608, cos_math::min_i(640, scr_h - 108)); break;
         case ICON_SETTINGS:     nw = new SettingsWindow(scr_w, scr_h); break;
         case ICON_FILES:        nw = new FilesWindow(290 + cascade, 56 + cascade); break;
         case ICON_TERMINAL:     nw = new TerminalWindow(280 + cascade, 64 + cascade); break;
         case ICON_EDITOR:       nw = new TextEditorWindow(300 + cascade, 60 + cascade); break;
         case ICON_SYSMON:       nw = new SystemMonitorWindow(310 + cascade, 68 + cascade); break;
         case ICON_APPCENTER:    nw = new AppCenterWindow(296 + cascade, 58 + cascade); break;
-        case ICON_BROWSER:      nw = new BrowserWindow(288 + cascade, 54 + cascade, 0); break;
-        case ICON_HELP:         nw = new BrowserWindow(288 + cascade, 54 + cascade, 2); break;
+        case ICON_BROWSER:      nw = new BrowserWindow(ff_x, 46 + cascade, 0); nw->w = ff_w; nw->h = ff_h; break;
+        case ICON_HELP:         nw = new BrowserWindow(ff_x, 46 + cascade, 2); nw->w = ff_w; nw->h = ff_h; break;
         case ICON_MUSIC:        nw = new MusicWindow(340 + cascade, 92 + cascade); break;
         default: break;
     }
@@ -273,8 +276,8 @@ static void draw_desktop_widgets(Canvas& cv) {
     };
     static const HomeShortcut sc[4] = {
         {ICON_MATERIAL_YOU, "My App",    "My App"},
+        {ICON_BROWSER,      "Firefox",   "Firefox"},
         {ICON_FILES,        "Файлы",     "Files"},
-        {ICON_TERMINAL,     "Терминал",  "Terminal"},
         {ICON_SETTINGS,     "Настройки", "Settings"}
     };
 
@@ -284,7 +287,7 @@ static void draw_desktop_widgets(Canvas& cv) {
         int sx = 46 + col * 116;
         int sy = 214 + row * 92;
 
-        cv.fill_circle(sx + 26, sy + 26, 27, g_theme.md_surface_container(), 165);
+        cv.fill_circle_f16((sx + 26) * 16, (sy + 26) * 16, 27 * 16, g_theme.md_surface_container(), 165);
         cos_icons::draw_app_icon(cv, sx + 4, sy + 4, 44, sc[i].icon);
         cos_font::draw_text_centered(cv, sx + 26, sy + 56,
                                      g_theme.russian_ui ? sc[i].ru : sc[i].en,
@@ -898,6 +901,30 @@ static void handle_mouse_down(int mx, int my, uint8_t btn) {
                 return;
             }
 
+            if (w->icon_id == ICON_BROWSER) {
+                /* Firefox Proton 42px Tab Strip: tabs/'+' on left, drag in middle, window controls on right */
+                if (ly < 42 && btn == 1) {
+                    if (lx >= w->w - 35) { w->visible = false; return; }
+                    if (lx >= w->w - 65 && lx < w->w - 35) {
+                        w->toggle_maximize(8, TOPBAR_H + 4, scr_w - 16, scr_h - TOPBAR_H - TASKBAR_H - 4);
+                        return;
+                    }
+                    if (lx >= w->w - 95 && lx < w->w - 65) { w->minimized = true; return; }
+                    if (lx < ((BrowserWindow*)w)->tabs_end_x()) {
+                        w->on_mouse_down(lx, ly, btn);
+                        return;
+                    }
+                    if (!w->maximized) {
+                        dragging_win = w;
+                        drag_off_x = lx;
+                        drag_off_y = ly;
+                    }
+                    return;
+                }
+                w->on_mouse_down(lx, ly, btn);
+                return;
+            }
+
             int hdr_h = w->custom_header ? 40 : 44;
             if (ly < hdr_h && btn == 1) {
                 if (!w->custom_header) {
@@ -942,7 +969,7 @@ static void handle_mouse_down(int mx, int my, uint8_t btn) {
 
     if (btn == 1 && g_theme.show_desktop_icons) {
         static const AppIconId sc_ids[4] = {
-            ICON_MATERIAL_YOU, ICON_FILES, ICON_TERMINAL, ICON_SETTINGS
+            ICON_MATERIAL_YOU, ICON_BROWSER, ICON_FILES, ICON_SETTINGS
         };
         for (int i = 0; i < 4; i++) {
             int sx = 46 + (i % 2) * 116;
@@ -978,9 +1005,18 @@ void init(int screen_w, int screen_h) {
     cos_font::init();
     cos_wallpaper::init(scr_w, scr_h);
 
-    /* Launch flagship Android Material Design 3 ("My App") window on boot! */
+    /* Launch flagship Android Material Design 3 ("My App") + Built-in Mozilla Firefox! */
     win_count = 0;
-    add_window(new MaterialYouWindow(336, 38, 608, cos_math::min_i(606, scr_h - 108)));
+    if (scr_w >= 1600) {
+        int win_h = cos_math::min_i(860, scr_h - 130);
+        add_window(new MaterialYouWindow(312, 48, 608, win_h));
+        BrowserWindow* ff = new BrowserWindow(944, 48, 0);
+        ff->w = scr_w - 972;
+        ff->h = win_h;
+        add_window(ff);
+    } else {
+        add_window(new MaterialYouWindow(320, 38, 608, cos_math::min_i(606, scr_h - 108)));
+    }
     ui_dirty = true;
 }
 
@@ -1116,10 +1152,10 @@ void run_loop() {
             prev_mx = ms.x;
             prev_my = ms.y;
         } else if (ms.x != prev_mx || ms.y != prev_my) {
-            for (int r = 0; r < 24; r++) {
+            for (int r = 0; r < CURSOR_SIZE; r++) {
                 int py = prev_my + r;
                 if (py < 0 || py >= scr_h) continue;
-                for (int c = 0; c < 24; c++) {
+                for (int c = 0; c < CURSOR_SIZE; c++) {
                     int px = prev_mx + c;
                     if (px >= 0 && px < scr_w) {
                         frame_buf[py * scr_w + px] = scene_buf[py * scr_w + px];
@@ -1127,8 +1163,8 @@ void run_loop() {
                 }
             }
             cos_icons::draw_cursor(frame_cv, ms.x, ms.y);
-            vbe_blit_rect(frame_buf, scr_w, prev_mx, prev_my, 24, 24);
-            vbe_blit_rect(frame_buf, scr_w, ms.x, ms.y, 24, 24);
+            vbe_blit_rect(frame_buf, scr_w, prev_mx, prev_my, CURSOR_SIZE, CURSOR_SIZE);
+            vbe_blit_rect(frame_buf, scr_w, ms.x, ms.y, CURSOR_SIZE, CURSOR_SIZE);
             prev_mx = ms.x;
             prev_my = ms.y;
         } else {

@@ -326,7 +326,7 @@ void MaterialYouWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch,
         if (banner_visible) {
             cv.draw_vector_panel(pad_x, y, inner_w, 50, 12, prim_cont, prim_cont, 0, 0);
             draw_info_circle_icon(cv, pad_x + 24, y + 25, on_pcont);
-            cos_font::draw_text_clipped(cv, pad_x + 44, y + 17, inner_w - 98,
+            cos_font::draw_text_clipped(cv, pad_x + 44, y + 17, inner_w - 84,
                                         "Это демонстрация интерфейса в стиле Android Material Design 3.",
                                         on_pcont, false, 13);
             cos_font::draw_text_centered(cv, pad_x + inner_w - 28, y + 17, "OK", primary, true, 14);

@@ -3,9 +3,11 @@
 
 #include "canvas.hpp"
 
+#define CURSOR_SIZE 28
+
 enum AppIconId {
     ICON_MATERIAL_YOU = 0,
-    ICON_BROWSER,
+    ICON_BROWSER,      /* Mozilla Firefox Vector Browser */
     ICON_FILES,
     ICON_MUSIC,
     ICON_EDITOR,
@@ -28,6 +30,8 @@ enum WinBtnType {
 namespace cos_icons {
 
 void draw_app_icon(Canvas& cv, int x, int y, int size, AppIconId id);
+void draw_firefox_logo(Canvas& cv, int x, int y, int size);
+void draw_android_svg(Canvas& cv, int x, int y, int size, uint32_t col);
 void draw_folder_icon(Canvas& cv, int x, int y, int w, int h, bool home_badge);
 void draw_file_icon(Canvas& cv, int x, int y, int w, int h);
 void draw_cursor(Canvas& cv, int x, int y);

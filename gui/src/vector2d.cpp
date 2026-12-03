@@ -224,6 +224,60 @@ void VectorPath::add_arc_stroke_16(int cx16, int cy16, int r16, int ang0_1024, i
     close_contour();
 }
 
+static int parse_svg_int(const char*& p) {
+    while (*p == ' ' || *p == ',' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    int sign = 1;
+    if (*p == '-') { sign = -1; p++; }
+    else if (*p == '+') { p++; }
+    int val = 0;
+    while (*p >= '0' && *p <= '9') {
+        val = val * 10 + (*p - '0');
+        p++;
+    }
+    return val * sign;
+}
+
+void VectorPath::append_svg_norm1000(const char* d, int x_px, int y_px, int w_px, int h_px) {
+    if (!d) return;
+    const char* p = d;
+    int ox256 = x_px * 256;
+    int oy256 = y_px * 256;
+
+    auto tx = [&](int nx) -> int32_t { return ox256 + (nx * w_px * 256) / 1000; };
+    auto ty = [&](int ny) -> int32_t { return oy256 + (ny * h_px * 256) / 1000; };
+
+    while (*p) {
+        while (*p == ' ' || *p == ',' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+        if (!*p) break;
+        char cmd = *p++;
+        if (cmd == 'M') {
+            int x = parse_svg_int(p);
+            int y = parse_svg_int(p);
+            move_to_fp8(tx(x), ty(y));
+        } else if (cmd == 'L') {
+            int x = parse_svg_int(p);
+            int y = parse_svg_int(p);
+            line_to_fp8(tx(x), ty(y));
+        } else if (cmd == 'Q') {
+            int cx = parse_svg_int(p);
+            int cy = parse_svg_int(p);
+            int x  = parse_svg_int(p);
+            int y  = parse_svg_int(p);
+            quad_to_fp8(tx(cx), ty(cy), tx(x), ty(y));
+        } else if (cmd == 'C') {
+            int x1 = parse_svg_int(p);
+            int y1 = parse_svg_int(p);
+            int x2 = parse_svg_int(p);
+            int y2 = parse_svg_int(p);
+            int x  = parse_svg_int(p);
+            int y  = parse_svg_int(p);
+            cubic_to_fp8(tx(x1), ty(y1), tx(x2), ty(y2), tx(x), ty(y));
+        } else if (cmd == 'Z' || cmd == 'z') {
+            close_contour();
+        }
+    }
+}
+
 struct ScanHit {
     int32_t x256;
     int16_t dir;
@@ -327,9 +381,9 @@ void VectorPath::fill_to_canvas(Canvas& cv, uint32_t color, uint8_t opacity, boo
     int by1 = cos_math::min_i((max_y >> 8) + 2, cv.clip_y1);
     int bw  = bx1 - bx0;
     if (bw <= 0 || by0 >= by1) return;
-    if (bw > 1400) bw = 1400;
+    if (bw > 2048) bw = 2048;
 
-    uint16_t row_cov[1400];
+    uint16_t row_cov[2048];
     for (int py = by0; py < by1; py++) {
         rasterize_row_8x(edges, edge_count, py, bx0, bw, row_cov, even_odd);
         for (int i = 0; i < bw; i++) {
@@ -338,6 +392,38 @@ void VectorPath::fill_to_canvas(Canvas& cv, uint32_t color, uint8_t opacity, boo
             uint8_t a = (uint8_t)((c * 255U + 1024U) >> 11);
             if (opacity != 255) a = (uint8_t)((a * opacity) >> 8);
             cv.blend_pixel(bx0 + i, py, color, a);
+        }
+    }
+}
+
+void VectorPath::fill_gradient_to_canvas(Canvas& cv, uint32_t c_top, uint32_t c_mid, uint32_t c_bot,
+                                         uint8_t opacity, bool even_odd) const {
+    if (edge_count == 0 || opacity == 0) return;
+
+    int raw_y0 = min_y >> 8;
+    int raw_y1 = (max_y >> 8) + 1;
+    int span_h = cos_math::max_i(1, raw_y1 - raw_y0);
+
+    int bx0 = cos_math::max_i(min_x >> 8, cv.clip_x0);
+    int by0 = cos_math::max_i(raw_y0, cv.clip_y0);
+    int bx1 = cos_math::min_i((max_x >> 8) + 2, cv.clip_x1);
+    int by1 = cos_math::min_i(raw_y1 + 1, cv.clip_y1);
+    int bw  = bx1 - bx0;
+    if (bw <= 0 || by0 >= by1) return;
+    if (bw > 2048) bw = 2048;
+
+    uint16_t row_cov[2048];
+    for (int py = by0; py < by1; py++) {
+        rasterize_row_8x(edges, edge_count, py, bx0, bw, row_cov, even_odd);
+        int t512 = cos_math::clamp_i(((py - raw_y0) * 512) / span_h, 0, 512);
+        uint32_t row_col = (t512 <= 256) ? lerp_color(c_top, c_mid, t512)
+                                         : lerp_color(c_mid, c_bot, t512 - 256);
+        for (int i = 0; i < bw; i++) {
+            uint32_t c = row_cov[i];
+            if (!c) continue;
+            uint8_t a = (uint8_t)((c * 255U + 1024U) >> 11);
+            if (opacity != 255) a = (uint8_t)((a * opacity) >> 8);
+            cv.blend_pixel(bx0 + i, py, row_col, a);
         }
     }
 }

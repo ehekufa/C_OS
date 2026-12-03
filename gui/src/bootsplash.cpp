@@ -1,6 +1,7 @@
 #include "bootsplash.hpp"
 #include "canvas.hpp"
 #include "vector2d.hpp"
+#include "icons.hpp"
 #include "font.hpp"
 #include "math_util.hpp"
 #include "pmm.h"
@@ -14,41 +15,11 @@
 namespace cos_bootsplash {
 
 static void draw_android_logo(Canvas& cv, int cx, int cy, int scale_pct) {
-    /* Material You Android head silhouette: semi-circular dome + 2 angled antennae + 2 eyes */
-    int r = (46 * scale_pct) / 100;
-    if (r < 12) r = 12;
-
-    uint32_t body_col = 0xFFD0BCFFU; /* --md-primary (Dark) */
-    uint32_t eye_col  = 0xFF141218U; /* --md-surface (Dark) */
-    uint32_t glow_col = 0xFF6750A4U;
-
-    /* Ambient Material You halo */
-    cv.fill_circle(cx, cy - 6, r + 36, glow_col, 26);
-    cv.fill_circle(cx, cy - 6, r + 18, glow_col, 42);
-
-    /* Left & right angled Android antennae (16x subpixel smooth capsules) */
-    int ax_in  = (r * 46) / 100;
-    int ay_in  = cy - (r * 68) / 100;
-    int ax_out = (r * 78) / 100;
-    int ay_out = cy - (r * 116) / 100;
-    cv.draw_capsule_16((cx - ax_in) * 16, ay_in * 16, (cx - ax_out) * 16, ay_out * 16, 42, body_col);
-    cv.draw_capsule_16((cx + ax_in) * 16, ay_in * 16, (cx + ax_out) * 16, ay_out * 16, 42, body_col);
-
-    /* Semi-circular Android head dome clipped cleanly at baseline cy + 10 */
-    int dome_bottom = cy + 12;
-    cv.set_clip(cx - r - 4, cy - r - 20, (r + 4) * 2, r + 20);
-    cv.fill_circle(cx, dome_bottom, r, body_col);
-    cv.reset_clip();
-
-    /* Gently rounded base strip of the dome */
-    cv.fill_round_rect(cx - r, dome_bottom - 8, r * 2, 10, 4, body_col);
-
-    /* Two expressive circular eyes */
-    int ex = (r * 42) / 100;
-    int ey = dome_bottom - (r * 44) / 100;
-    int er = cos_math::max_i(3, r / 10);
-    cv.fill_circle(cx - ex, ey, er, eye_col);
-    cv.fill_circle(cx + ex, ey, er, eye_col);
+    int sz = (116 * scale_pct) / 100;
+    if (sz < 40) sz = 40;
+    cv.fill_circle_f16(cx * 16, (cy - 12) * 16, (sz / 2 + 44) * 16, 0xFF6750A4U, 28);
+    cv.fill_circle_f16(cx * 16, (cy - 12) * 16, (sz / 2 + 20) * 16, 0xFF6750A4U, 46);
+    cos_icons::draw_android_svg(cv, cx - sz / 2, cy - sz / 2 - 14, sz, 0xFFD0BCFFU);
 }
 
 void run(int scr_w, int scr_h) {
@@ -66,8 +37,8 @@ void run(int scr_w, int scr_h) {
         "Запуск графической оболочки Material You..."
     };
 
-    /* Fast, crisp ~1.05s boot animation (34 frames * ~30ms = ~1.02s), skippable on key press */
-    const int TOTAL_FRAMES = 34;
+    /* Fast, crisp ~0.75s Full HD boot animation (12 frames), skippable on key press */
+    const int TOTAL_FRAMES = 12;
     for (int f = 0; f <= TOTAL_FRAMES; f++) {
         key_event_t kev;
         if (keyboard_poll(&kev) && kev.pressed) {

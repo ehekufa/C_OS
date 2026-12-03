@@ -1,8 +1,8 @@
-# C_OS 25.10 «Questing Quokka» — Bare-Metal GNOME/Ubuntu OS
+# C_OS — Bare-Metal x86 OS (Material You + Built-in Mozilla Firefox)
 
-Самостоятельная 32-битная x86 операционная система с графическим окружением в стиле **GNOME 49 / Ubuntu 25.10 (Questing Quokka)**, написанная **полностью с нуля без ядра Linux и без стандартной библиотеки (`-ffreestanding -nostdlib`)** на чистых **x86 Assembly, C11 и C++17**.
+Самостоятельная 32-битная x86 операционная система с графической оболочкой в стиле **Android Material Design 3 («Material You»)**, настоящим векторным рендерингом **Full HD `1920×1080×32`** и встроенным браузером **Mozilla Firefox**, написанная **полностью с нуля без ядра Linux и без стандартной библиотеки (`-ffreestanding -nostdlib`)** на чистых **x86 Assembly, C11 и C++17**.
 
-Загрузочный образ `c_os.iso` (GRUB2 Multiboot1/Multiboot2) автоматически собирается и проверяется в **GitHub Actions** (`.github/workflows/build-iso.yml`).
+Загрузочный образ `c_os.iso` (GRUB2 Multiboot1/Multiboot2 с быстрым графическим экраном загрузки ~0.8 с) автоматически собирается и проверяется в **GitHub Actions** (`.github/workflows/build-iso.yml`).
 
 ---
 
@@ -10,20 +10,18 @@
 
 | Уровень | Язык | Компоненты |
 |---|---|---|
-| **Загрузка и низкий уровень (`boot/*.S`)** | Чистый x86 Assembly (Intel syntax) | Dual-header **Multiboot 1 + Multiboot 2** с запросом линейного фреймбуфера `1280×720×32`, инициализация стека и FPU, загрузка `GDT` (`lgdt`), `IDT` (`lidt`), обработчики исключений процессора `ISR 0..31` и аппаратных прерываний `IRQ 0..15`, обёртки `CPUID` и быстрые блочные операции `rep movsd` / `rep stosd`. |
-| **Ядро и драйверы (`kernel/`)** | Freestanding C11 | Перепрограммирование контроллера прерываний **8259A PIC**, системный таймер **PIT 8254 (1000 Гц)**, часы реального времени **CMOS RTC**, сканер шины **PCI (`0xCF8`/`0xCFC`)**, графический драйвер **VESA VBE LFB + Bochs/QEMU/VirtualBox BGA (`0x01CE`/`0x01CF`)**, драйверы **PS/2 клавиатуры (`IRQ1`)** и **PS/2 IntelliMouse с колёсиком (`IRQ12`)**, синтезатор звука **PC Speaker**, аллокатор кучи ядра на **48 МБ** с коалесценцией блоков, иерархическая **VFS** в ОЗУ (`/home/user`, `/home/user/Pingvinus`, `/etc`, `/Trash`). |
-| **Оконный композитор и GNOME Shell (`gui/`)** | Freestanding C++17 | Двухбуферный 32-битный ARGB-композитор с антиалиасингом скруглённых углов, мягкими тенями и быстрым dirty-rect обновлением курсора; верхняя панель **GNOME Top Bar** (переключатель рабочих столов, календарь CMOS, меню **Quick Settings**); левая панель **Ubuntu Dock**; процедурные топографические обои **Questing Quokka** (11 тем оформления, Yaru Light / Dark и 8 акцентных цветов Ubuntu, переключение языка интерфейса `English / Русский`). |
+| **Загрузка и низкий уровень (`boot/*.S`)** | Чистый x86 Assembly (Intel syntax) | Dual-header **Multiboot 1 + Multiboot 2** с запросом линейного фреймбуфера **Full HD `1920×1080×32`**, встраивание векторных шрифтов `.ttf` (`Ubuntu-Regular`, `Ubuntu-Medium`, `UbuntuMono-Regular`), инициализация `GDT`, `IDT`, `ISR 0..31`, `IRQ 0..15`, `CPUID` и быстрые блочные операции `rep movsd` / `rep stosd`. |
+| **Ядро и драйверы (`kernel/`)** | Freestanding C11 | Контроллер прерываний **8259A PIC**, таймер **PIT 8254 (1000 Гц)**, часы **CMOS RTC**, сканер **PCI (`0xCF8`/`0xCFC`)**, прямой аппаратный драйвер **Bochs/QEMU/VirtualBox BGA (`0x01CE`/`0x01CF`)** с переключением в **`1920×1080×32`** (и авто-откатом на `1600×900` / `1280×720` / Multiboot LFB), драйверы **PS/2 клавиатуры** и **PS/2 IntelliMouse**, динамический аллокатор кучи ядра до **96 МБ**, иерархическая **VFS** в ОЗУ (`/home/user/index.html`, `/etc`, `/Trash`). |
+| **Векторный движок и оболочка (`gui/`)** | Freestanding C++17 | 256-уровневый сканлайн-растеризатор кубических и квадратичных кривых Безье (`M/L/Q/C/Z` SVG), **Cubic Hermite SDF** сглаживание кнопок/капсул/переключателей, шрифтовой движок **OpenType/TrueType (`.ttf`)** с **4× субпиксельным горизонтальным позиционированием** и **FreeType sRGB Gamma LUT**, оболочка **Android Material You** (8 цветовых палитр Seed, Light/Dark Mode). |
 
 ---
 
 ## Встроенные нативные C++ приложения
 
-1. **Settings (Настройки GNOME / Libadwaita)** — открываются по умолчанию на вкладке **Appearance**: мгновенная смена любых из 11 обоев рабочего стола, переключение светлой/тёмной темы (`Light` / `Dark`), выбор акцентного цвета Ubuntu, управление звуком, питанием ACPI (`Reboot` / `Power Off`), рабочими столами, скоростью мыши, языком (`English` / `Русский`) и просмотр сведений об оборудовании (`About System`).
-2. **Files (Файловый менеджер GNOME Nautilus)** — навигация по VFS (`Home`, `Pingvinus`, `Documents`, `Music`, `/etc`, `Trash`), создание папок и текстовых файлов, удаление в корзину правым кликом.
-3. **Terminal (GNOME Terminal)** — интерактивная оболочка (`Ctrl+Alt+T`) с командами: `help`, `neofetch`, `uname`, `cpuinfo`, `lspci`, `free`, `irq`, `ps`, `ls`, `cd`, `pwd`, `cat`, `mkdir`, `touch`, `rm`, `date`, `uptime`, `calc`, `theme`, `wallpaper`, `beep`, `clear`, `reboot`, `poweroff`.
-4. **Text Editor (Текстовый редактор)** — редактирование и сохранение файлов напрямую в VFS (`Ctrl+S` / кнопка `Save`).
-5. **System Monitor (Системный монитор)** — график активности CPU в реальном времени, использование кучи ядра, счётчики аппаратных IRQ и таблица PCI-устройств.
-6. **Ubuntu App Center**, **GNOME Web (документация ОС)** и **Amberol Music Synth (чиптюн-синтезатор через PIT Channel 2)**.
+1. **My App (Android Material Design 3 Showcase)** — демонстрационное приложение Material You с интерактивными чипами, кнопками `Filled` / `Tonal` / `Outlined`, переключателями темы, полем ввода, контактами, FAB, Snackbar и навигацией.
+2. **Mozilla Firefox (Встроенный векторный браузер)** — многовкладочный интерфейс Proton (до 5 вкладок `+`/`×`), история `Назад`/`Вперёд`/`Обновить`/`Домой`, адресная и поисковая строка **AwesomeBar** с защитой от трекеров и закладками, стартовая страница `about:home` с векторным логотипом Firefox Quantum, рендерер живых HTML-файлов из VFS (`file:///home/user/index.html`), интерактивные настройки `about:config` и диагностика ОС `about:support`.
+3. **Settings (Настройки системы)** — смена палитр Material You, 11 процедурных обоев, светлая/тёмная тема, звук, питание ACPI (`Reboot` / `Power Off`), язык (`Русский` / `English`).
+4. **Files (Файловый менеджер)**, **Terminal (`Ctrl+Alt+T`)**, **Text Editor** (редактирование `/home/user/index.html` и текстовых файлов в VFS), **System Monitor**, **App Store** и **Amberol Music Synth**.
 
 ---
 
@@ -46,10 +44,10 @@ sudo apt-get install -y build-essential gcc-multilib g++-multilib binutils \
   grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools qemu-system-x86
 ```
 
-### Сборка ISO и запуск в QEMU
+### Сборка ISO и запуск в QEMU (Full HD 1920×1080×32)
 ```bash
 make iso
 qemu-system-i386 -cdrom c_os.iso -m 256M -vga std
 ```
 
-Образ `c_os.iso` также можно подключить как CD/DVD в **VirtualBox** (видеоконтроллер `VBoxVGA` / `VMSVGA`, ОЗУ ≥ 128 МБ) или **VMware**, либо записать на флешку для загрузки на x86 ПК.
+Образ `c_os.iso` также можно подключить как CD/DVD в **VirtualBox** (видеоконтроллер `VBoxVGA` / `VMSVGA`, видеопамять ≥ 16 МБ, ОЗУ ≥ 256 МБ) или **VMware**, либо записать на флешку для загрузки на x86 ПК.

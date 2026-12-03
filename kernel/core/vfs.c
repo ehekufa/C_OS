@@ -252,4 +252,15 @@ void vfs_init(void) {
 
     vfs_create_file(music, "quokka_theme.melody",
         "Track 01: Questing Quokka Synth Arpeggio (PC Speaker PIT Ch2)\n");
+
+    vfs_create_file(user_dir, "index.html",
+        "<h1>C_OS Local Web Page (VFS Live HTML)</h1>\n"
+        "<h2>Rendered natively by Mozilla Firefox for C_OS</h2>\n"
+        "<p>Локальная HTML-страница загружена из виртуальной ФС RAMFS (file:///home/user/index.html).</p>\n"
+        "<ul>\n"
+        "<li>Движок векторной графики: 256-уровневый кубический Безье + Hermite SDF AA (1920x1080 Full HD)</li>\n"
+        "<li>Шрифты: Ubuntu Regular, Ubuntu Medium и Ubuntu Mono (.ttf) с 4x субпиксельным позиционированием</li>\n"
+        "<li>Попробуйте изменить /home/user/index.html в Редакторе и нажать кнопку Обновить в Firefox!</li>\n"
+        "</ul>\n"
+        "<code>kernel.elf -> Multiboot2 -> BGA 1920x1080x32 -> Firefox Gecko-Lite Vector Engine</code>\n");
 }

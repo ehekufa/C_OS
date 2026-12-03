@@ -221,34 +221,44 @@ static void render_wallpaper_to(Canvas& cv, int idx) {
 
         case 1:
         default: {
-            /* [1] Default Android 15/16 Material You Pastel Violet & Lavender Silk Waves */
+            /* [1] Default Android 15/16 Material You Pastel Violet & Lavender Silk Waves
+             * Precomputed 1/16-subpixel wave heights + smooth feathering (zero stair-stepping!) */
+            static int w1_16[2048];
+            static int w2_16[2048];
+            int max_w = cos_math::min_i(w, 2048);
+            for (int x = 0; x < max_w; x++) {
+                w1_16[x] = ((h * 46 * 16) / 100) + (cos_math::sin1024((x * 620) / w + 80) * h * 16) / 1500;
+                w2_16[x] = ((h * 68 * 16) / 100) + (cos_math::cos1024((x * 780) / w - 120) * h * 16) / 1400;
+            }
             for (int y = 0; y < h; y++) {
                 int ty = (y * 256) / (h > 1 ? h - 1 : 1);
+                int y16 = y * 16 + 8;
                 uint32_t row_l = lerp_color(0xFF381E72U, 0xFF6750A4U, ty);
                 uint32_t row_r = lerp_color(0xFF6750A4U, 0xFF9A82DBU, ty);
-                for (int x = 0; x < w; x++) {
+                for (int x = 0; x < max_w; x++) {
                     int tx = (x * 256) / (w > 1 ? w - 1 : 1);
                     uint32_t base = lerp_color(row_l, row_r, tx);
 
-                    /* Smooth Material You organic flowing silk ribbons */
-                    int w1 = (h * 46) / 100 + (cos_math::sin1024((x * 620) / w + 80) * h) / 1500;
-                    int w2 = (h * 68) / 100 + (cos_math::cos1024((x * 780) / w - 120) * h) / 1400;
-                    if (y > w1) {
-                        int d = cos_math::min_i(256, ((y - w1) * 320) / (h > 1 ? h : 1) + 48);
-                        base = lerp_color(base, 0xFFB69DF8U, d >> 1);
+                    int dy1 = y16 - w1_16[x];
+                    if (dy1 > -24) {
+                        int edge_cov = cos_math::clamp_i(((dy1 + 24) * 256) / 48, 0, 256);
+                        int d = cos_math::min_i(256, (cos_math::max_i(0, dy1) * 20) / (h > 1 ? h : 1) + 48);
+                        base = lerp_color(base, 0xFFB69DF8U, ((d >> 1) * edge_cov) >> 8);
                     }
-                    if (y > w2) {
-                        int d = cos_math::min_i(256, ((y - w2) * 380) / (h > 1 ? h : 1) + 64);
-                        base = lerp_color(base, 0xFF4F378BU, d >> 1);
+                    int dy2 = y16 - w2_16[x];
+                    if (dy2 > -24) {
+                        int edge_cov = cos_math::clamp_i(((dy2 + 24) * 256) / 48, 0, 256);
+                        int d = cos_math::min_i(256, (cos_math::max_i(0, dy2) * 24) / (h > 1 ? h : 1) + 64);
+                        base = lerp_color(base, 0xFF4F378BU, ((d >> 1) * edge_cov) >> 8);
                     }
                     cv.pixels[y * w + x] = base;
                 }
             }
-            /* Soft Material You decorative clover / organic orbs */
+            /* Soft Material You decorative clover / organic orbs (16x subpixel smooth) */
             int orb_r = (h * 22) / 100;
-            cv.fill_circle(cx - orb_r / 2, cy - orb_r / 3, orb_r, 0xFFEADDFFU, 42);
-            cv.fill_circle(cx + orb_r / 2, cy + orb_r / 4, (orb_r * 4) / 5, 0xFFD0BCFFU, 48);
-            cv.stroke_circle(cx - orb_r / 2, cy - orb_r / 3, orb_r, 1, 0xFFFFFFFFU, 55);
+            cv.fill_circle_f16((cx - orb_r / 2) * 16, (cy - orb_r / 3) * 16, orb_r * 16, 0xFFEADDFFU, 42);
+            cv.fill_circle_f16((cx + orb_r / 2) * 16, (cy + orb_r / 4) * 16, ((orb_r * 4) / 5) * 16, 0xFFD0BCFFU, 48);
+            cv.stroke_circle_f16((cx - orb_r / 2) * 16, (cy - orb_r / 3) * 16, orb_r * 16, 16, 0xFFFFFFFFU, 55);
             break;
         }
 

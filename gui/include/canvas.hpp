@@ -93,7 +93,9 @@ public:
     void draw_shadow(int x, int y, int w, int h, int radius, int spread, uint8_t max_alpha);
 
     void fill_circle(int cx, int cy, int r, uint32_t color, uint8_t alpha = 255);
+    void fill_circle_f16(int cx16, int cy16, int r16, uint32_t color, uint8_t alpha = 255);
     void stroke_circle(int cx, int cy, int r, int thickness, uint32_t color, uint8_t alpha = 255);
+    void stroke_circle_f16(int cx16, int cy16, int r16, int width16, uint32_t color, uint8_t alpha = 255);
     void draw_line(int x0, int y0, int x1, int y1, uint32_t color, uint8_t alpha = 255);
     void draw_thick_line(int x0, int y0, int x1, int y1, int radius, uint32_t color, uint8_t alpha = 255);
     void draw_capsule_16(int x0_16, int y0_16, int x1_16, int y1_16, int radius16, uint32_t color, uint8_t alpha = 255);

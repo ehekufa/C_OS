@@ -16,7 +16,7 @@ struct VecEdge {
 
 class VectorPath {
 public:
-    static const int MAX_EDGES = 2048;
+    static const int MAX_EDGES = 3072;
     VecEdge edges[MAX_EDGES];
     int     edge_count;
 
@@ -54,8 +54,13 @@ public:
     void add_stroke_segment_16(int x0_16, int y0_16, int x1_16, int y1_16, int half_w16, bool round_cap = true);
     void add_arc_stroke_16(int cx16, int cy16, int r16, int ang0_1024, int ang1_1024, int half_w16);
 
+    /* Parse normalized 0..1000 SVG Bezier path ("M x,y L x,y C x1,y1,x2,y2,x,y Q cx,cy,x,y Z") */
+    void append_svg_norm1000(const char* d, int x_px, int y_px, int w_px, int h_px);
+
     /* Rasterize path with 8x vertical x 256x horizontal subpixel anti-aliasing */
     void fill_to_canvas(Canvas& cv, uint32_t color, uint8_t opacity = 255, bool even_odd = false) const;
+    void fill_gradient_to_canvas(Canvas& cv, uint32_t c_top, uint32_t c_mid, uint32_t c_bot,
+                                 uint8_t opacity = 255, bool even_odd = false) const;
     void rasterize_alpha(uint8_t* dst_alpha, int bx, int by, int bw, int bh, bool even_odd = false) const;
 
 private:

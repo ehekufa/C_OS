@@ -13,10 +13,11 @@ typedef struct heap_block {
 } heap_block_t;
 
 #define HEAP_MAGIC 0xC051BEA9U
-#define HEAP_SIZE_BYTES (48U * 1024U * 1024U) /* 48 MiB Kernel Heap */
+#define DEFAULT_HEAP_BYTES (96U * 1024U * 1024U) /* 96 MiB Kernel Heap for 1080p Vector Buffers */
 
 static heap_block_t* heap_head = NULL;
 static uint32_t      total_ram_kb_saved = 256 * 1024;
+static uint32_t      heap_size_bytes = DEFAULT_HEAP_BYTES;
 static uint32_t      used_bytes = 0;
 
 void memory_init(uint32_t total_ram_kb) {
@@ -26,9 +27,14 @@ void memory_init(uint32_t total_ram_kb) {
     uintptr_t start = ((uintptr_t)__kernel_end + 0xFFFU) & ~0xFFFU;
     start += 0x10000U; /* 64 KiB guard above kernel BSS */
 
+    uint32_t avail_kb = (total_ram_kb_saved > 24576U) ? (total_ram_kb_saved - 16384U) : 49152U;
+    uint32_t max_heap = (avail_kb > 98304U) ? DEFAULT_HEAP_BYTES : (avail_kb * 1024U);
+    if (max_heap < 48U * 1024U * 1024U) max_heap = 48U * 1024U * 1024U;
+    heap_size_bytes = max_heap;
+
     heap_head        = (heap_block_t*)start;
     heap_head->magic = HEAP_MAGIC;
-    heap_head->size  = HEAP_SIZE_BYTES - sizeof(heap_block_t);
+    heap_head->size  = heap_size_bytes - sizeof(heap_block_t);
     heap_head->free  = 1;
     heap_head->next  = NULL;
     heap_head->prev  = NULL;
@@ -113,5 +119,5 @@ uint32_t memory_get_used_bytes(void) {
 }
 
 uint32_t memory_get_heap_size_bytes(void) {
-    return HEAP_SIZE_BYTES;
+    return heap_size_bytes;
 }

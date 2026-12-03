@@ -138,10 +138,55 @@ public:
 
 class BrowserWindow : public Window {
 public:
-    int page_idx;
+    static const int MAX_TABS = 5;
+    static const int MAX_HIST = 8;
+
+    struct TabState {
+        char url[96];
+        char title[40];
+        char search_query[64];
+        char history[MAX_HIST][96];
+        int  hist_len;
+        int  hist_pos;
+        int  scroll_y;
+        bool bookmarked;
+    };
+
+    TabState tabs[MAX_TABS];
+    int      tab_count;
+    int      active_tab;
+
+    /* AwesomeBar URL / Home Search editing state */
+    char     url_input[96];
+    int      url_len;
+    bool     url_focused;
+
+    char     home_search[64];
+    int      home_search_len;
+    bool     home_search_focused;
+
+    /* Interactive page state */
+    bool     cfg_subpixel_aa;
+    bool     cfg_fullhd_1080p;
+    bool     cfg_proton_tabs;
+    bool     cfg_tracking_prot;
+    int      trackers_blocked;
+    int      gh_stars;
+    bool     gh_starred;
+
     BrowserWindow(int px, int py, int start_page = 0);
+    void navigate(const char* target_url, bool push_hist = true);
+    void open_new_tab(const char* initial_url = "about:home");
+    void close_tab(int idx);
+    void go_back();
+    void go_forward();
+    void reload_tab();
+    int  tabs_end_x() const;
+
     void draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bool focused) override;
     void on_mouse_down(int lx, int ly, uint8_t button) override;
+    void on_scroll(int delta) override;
+    void on_key(const key_event_t& ev) override;
 };
 
 class MusicWindow : public Window {

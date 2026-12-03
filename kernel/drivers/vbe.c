@@ -34,7 +34,7 @@ static uint16_t bga_read(uint16_t idx) {
     return inw(VBE_DISPI_IOPORT_DATA);
 }
 
-static bool bga_try_init(uint16_t width, uint16_t height) {
+static bool bga_try_init(uint16_t width, uint16_t height, uint32_t hint_fb_phys) {
     uint16_t id = bga_read(VBE_DISPI_INDEX_ID);
     if (id < 0xB0C0 || id > 0xB0CF) {
         bga_write(VBE_DISPI_INDEX_ID, 0xB0C4);
@@ -44,7 +44,7 @@ static bool bga_try_init(uint16_t width, uint16_t height) {
         }
     }
 
-    uint32_t fb_phys = 0xE0000000U;
+    uint32_t fb_phys = (hint_fb_phys >= 0x10000000U) ? hint_fb_phys : 0xE0000000U;
     int count = pci_get_device_count();
     for (int i = 0; i < count; i++) {
         const pci_device_t* d = pci_get_device(i);
@@ -52,9 +52,8 @@ static bool bga_try_init(uint16_t width, uint16_t height) {
                   (d->vendor_id == 0x1234 && d->device_id == 0x1111) ||
                   (d->vendor_id == 0x80EE && d->device_id == 0xBEEF))) {
             uint32_t bar = d->bar0 & 0xFFFFFFF0U;
-            if (bar != 0) {
+            if (bar >= 0x10000000U) {
                 fb_phys = bar;
-                /* Ensure PCI Memory Space & Bus Master enabled */
                 uint32_t cmd = pci_config_read32(d->bus, d->slot, d->func, 0x04);
                 pci_config_write32(d->bus, d->slot, d->func, 0x04, cmd | 0x07);
                 break;
@@ -72,6 +71,11 @@ static bool bga_try_init(uint16_t width, uint16_t height) {
     bga_write(VBE_DISPI_INDEX_Y_OFFSET, 0);
     bga_write(VBE_DISPI_INDEX_ENABLE, VBE_DISPI_ENABLED | VBE_DISPI_LFB_ENABLED);
 
+    /* Verify hardware accepted exact requested dimensions */
+    if (bga_read(VBE_DISPI_INDEX_XRES) != width || bga_read(VBE_DISPI_INDEX_YRES) != height) {
+        return false;
+    }
+
     g_vbe.phys_addr = fb_phys;
     g_vbe.fb_ptr    = (uint32_t*)(uintptr_t)fb_phys;
     g_vbe.width     = width;
@@ -85,7 +89,11 @@ static bool bga_try_init(uint16_t width, uint16_t height) {
 bool vbe_init(uint32_t mb_magic, uint32_t mb_addr) {
     memset(&g_vbe, 0, sizeof(g_vbe));
 
-    /* 1. Check Multiboot 1 framebuffer info */
+    bool has_mb_fb = false;
+    vbe_mode_t mb_mode;
+    memset(&mb_mode, 0, sizeof(mb_mode));
+
+    /* 1. Inspect Multiboot 1 framebuffer info */
     if (mb_magic == MULTIBOOT1_BOOTLOADER_MAGIC && mb_addr != 0) {
         const multiboot1_info_t* mbi = (const multiboot1_info_t*)(uintptr_t)mb_addr;
         if ((mbi->flags & (1U << 12)) &&
@@ -93,18 +101,18 @@ bool vbe_init(uint32_t mb_magic, uint32_t mb_addr) {
             mbi->framebuffer_bpp >= 24 &&
             mbi->framebuffer_addr != 0 &&
             mbi->framebuffer_width >= 640) {
-            g_vbe.phys_addr = (uint32_t)mbi->framebuffer_addr;
-            g_vbe.fb_ptr    = (uint32_t*)(uintptr_t)g_vbe.phys_addr;
-            g_vbe.width     = mbi->framebuffer_width;
-            g_vbe.height    = mbi->framebuffer_height;
-            g_vbe.pitch     = mbi->framebuffer_pitch;
-            g_vbe.bpp       = mbi->framebuffer_bpp;
-            g_vbe.is_bgr    = true;
-            return true;
+            mb_mode.phys_addr = (uint32_t)mbi->framebuffer_addr;
+            mb_mode.fb_ptr    = (uint32_t*)(uintptr_t)mb_mode.phys_addr;
+            mb_mode.width     = mbi->framebuffer_width;
+            mb_mode.height    = mbi->framebuffer_height;
+            mb_mode.pitch     = mbi->framebuffer_pitch;
+            mb_mode.bpp       = mbi->framebuffer_bpp;
+            mb_mode.is_bgr    = true;
+            has_mb_fb         = true;
         }
     }
 
-    /* 2. Check Multiboot 2 framebuffer tag */
+    /* 2. Inspect Multiboot 2 framebuffer tag */
     if (mb_magic == MULTIBOOT2_BOOTLOADER_MAGIC && mb_addr != 0) {
         const uint8_t* ptr = (const uint8_t*)(uintptr_t)(mb_addr + 8);
         uint32_t total_size = *(const uint32_t*)(uintptr_t)mb_addr;
@@ -119,14 +127,15 @@ bool vbe_init(uint32_t mb_magic, uint32_t mb_addr) {
                     fb->framebuffer_bpp >= 24 &&
                     fb->framebuffer_addr != 0 &&
                     fb->framebuffer_width >= 640) {
-                    g_vbe.phys_addr = (uint32_t)fb->framebuffer_addr;
-                    g_vbe.fb_ptr    = (uint32_t*)(uintptr_t)g_vbe.phys_addr;
-                    g_vbe.width     = fb->framebuffer_width;
-                    g_vbe.height    = fb->framebuffer_height;
-                    g_vbe.pitch     = fb->framebuffer_pitch;
-                    g_vbe.bpp       = fb->framebuffer_bpp;
-                    g_vbe.is_bgr    = true;
-                    return true;
+                    mb_mode.phys_addr = (uint32_t)fb->framebuffer_addr;
+                    mb_mode.fb_ptr    = (uint32_t*)(uintptr_t)mb_mode.phys_addr;
+                    mb_mode.width     = fb->framebuffer_width;
+                    mb_mode.height    = fb->framebuffer_height;
+                    mb_mode.pitch     = fb->framebuffer_pitch;
+                    mb_mode.bpp       = fb->framebuffer_bpp;
+                    mb_mode.is_bgr    = true;
+                    has_mb_fb         = true;
+                    break;
                 }
             }
             uint32_t step = (tag->size + 7U) & ~7U;
@@ -135,8 +144,24 @@ bool vbe_init(uint32_t mb_magic, uint32_t mb_addr) {
         }
     }
 
-    /* 3. Direct hardware mode-set via Bochs/QEMU/VirtualBox VBE Dispi */
-    if (bga_try_init(1280, 720)) {
+    /* If bootloader already gave Full HD >= 1920x1080x32, keep it directly */
+    if (has_mb_fb && mb_mode.width >= 1920 && mb_mode.height >= 1080 && mb_mode.bpp == 32) {
+        g_vbe = mb_mode;
+        return true;
+    }
+
+    /*
+     * 3. Upgrade display hardware directly via Bochs/QEMU/VirtualBox BGA registers
+     *    to crisp Full HD 1920x1080x32 (avoiding low-res 800x600 / 1024x768 VESA stretching!).
+     */
+    uint32_t hint_phys = has_mb_fb ? mb_mode.phys_addr : 0;
+    if (bga_try_init(1920, 1080, hint_phys)) return true;
+    if (bga_try_init(1600, 900,  hint_phys)) return true;
+    if (bga_try_init(1280, 720,  hint_phys)) return true;
+
+    /* 4. Fallback to whatever VESA/GOP mode GRUB provided */
+    if (has_mb_fb) {
+        g_vbe = mb_mode;
         return true;
     }
 

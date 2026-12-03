@@ -448,14 +448,24 @@ struct CachedGlyph {
     bool     occupied;
 };
 
-static const int CACHE_SLOTS = 1024;
+static const int CACHE_SLOTS = 2048;
 static CachedGlyph* g_cache = nullptr;
 static TrueTypeFace g_faces[3]; /* 0: Ubuntu Regular, 1: Ubuntu Medium, 2: Ubuntu Mono */
 static bool         g_inited = false;
 static VectorPath*  g_scratch_path = nullptr;
+static uint8_t      g_gamma_lut[256];
 
 void init() {
     if (g_inited) return;
+
+    /* Build FreeType/Cairo-style stem-darkening & sRGB gamma LUT (~gamma 1.42)
+     * Approximation: y = a + (a * (255 - a) * 96) / 65025 -> smooth concave boost */
+    g_gamma_lut[0] = 0;
+    g_gamma_lut[255] = 255;
+    for (int i = 1; i < 255; i++) {
+        int boost = i + ((i * (255 - i) * 92) / 65025);
+        g_gamma_lut[i] = (uint8_t)cos_math::clamp_i(boost, 0, 255);
+    }
 
     g_faces[0].parse(font_ubuntu_regular_start,
                      (uint32_t)(font_ubuntu_regular_end - font_ubuntu_regular_start));
@@ -469,15 +479,17 @@ void init() {
     g_inited = true;
 }
 
-static const CachedGlyph* get_cached_glyph(int face_id, int size_px, uint16_t gid) {
+static const CachedGlyph* get_cached_glyph(int face_id, int size_px, uint16_t gid, int sub_x = 0) {
     if (!g_inited) init();
     const TrueTypeFace& face = g_faces[face_id];
     if (!face.valid || !g_cache || !g_scratch_path) return nullptr;
 
-    uint32_t key = ((uint32_t)face_id << 24) | ((uint32_t)size_px << 16) | (uint32_t)gid;
+    sub_x &= 3;
+    uint32_t key = ((uint32_t)face_id << 26) | ((uint32_t)sub_x << 24)
+                 | ((uint32_t)(size_px & 0xFF) << 16) | (uint32_t)gid;
     uint32_t slot = (key * 2654435761U) & (CACHE_SLOTS - 1);
 
-    for (int probe = 0; probe < 12; probe++) {
+    for (int probe = 0; probe < 16; probe++) {
         uint32_t idx = (slot + (uint32_t)probe) & (CACHE_SLOTS - 1);
         if (g_cache[idx].occupied && g_cache[idx].key == key) {
             return &g_cache[idx];
@@ -486,7 +498,7 @@ static const CachedGlyph* get_cached_glyph(int face_id, int size_px, uint16_t gi
             slot = idx;
             break;
         }
-        if (probe == 11) {
+        if (probe == 15) {
             slot = (slot + 1U) & (CACHE_SLOTS - 1);
             if (g_cache[slot].alpha) {
                 kfree(g_cache[slot].alpha);
@@ -500,7 +512,8 @@ static const CachedGlyph* get_cached_glyph(int face_id, int size_px, uint16_t gi
     int adv_px = (adv_fu * size_px + (face.units_per_em >> 1)) / face.units_per_em;
 
     g_scratch_path->clear();
-    face.append_glyph_path(gid, size_px, 0, 0, 16384, 0, 0, 16384, 0, 0, *g_scratch_path, 0);
+    /* Quarter-pixel horizontal subpixel phase offset (0, 64, 128, 192 in 24.8 fixed point) */
+    face.append_glyph_path(gid, size_px, sub_x * 64, 0, 16384, 0, 0, 16384, 0, 0, *g_scratch_path, 0);
 
     CachedGlyph& cg = g_cache[slot];
     cg.key        = key;
@@ -517,8 +530,8 @@ static const CachedGlyph* get_cached_glyph(int face_id, int size_px, uint16_t gi
     int by0 = (g_scratch_path->min_y >> 8) - 1;
     int bx1 = (g_scratch_path->max_x >> 8) + 2;
     int by1 = (g_scratch_path->max_y >> 8) + 2;
-    int bw  = cos_math::clamp_i(bx1 - bx0, 1, 128);
-    int bh  = cos_math::clamp_i(by1 - by0, 1, 128);
+    int bw  = cos_math::clamp_i(bx1 - bx0, 1, 160);
+    int bh  = cos_math::clamp_i(by1 - by0, 1, 160);
 
     cg.xoff  = (int16_t)bx0;
     cg.yoff  = (int16_t)by0;
@@ -527,6 +540,10 @@ static const CachedGlyph* get_cached_glyph(int face_id, int size_px, uint16_t gi
     cg.alpha = (uint8_t*)kmalloc((size_t)(bw * bh));
     if (cg.alpha) {
         g_scratch_path->rasterize_alpha(cg.alpha, bx0, by0, bw, bh, false);
+        int total = bw * bh;
+        for (int i = 0; i < total; i++) {
+            cg.alpha[i] = g_gamma_lut[cg.alpha[i]];
+        }
     }
     return &cg;
 }
@@ -552,7 +569,7 @@ static uint32_t decode_utf8(const char*& p) {
 
 static int resolve_default_size(bool mono, int size_px) {
     if (size_px > 0) return size_px;
-    return mono ? 16 : 14;
+    return mono ? 16 : 15;
 }
 
 static int measure_internal(const char* str, int face_id, int size_px) {
@@ -625,8 +642,11 @@ void draw_text(Canvas& cv, int x, int y, const char* str, uint32_t color,
             pen_fu += face.get_kern_fu(prev_gid, gid);
         }
 
-        int gx = x + (pen_fu * sz + (face.units_per_em >> 1)) / face.units_per_em;
-        const CachedGlyph* cg = get_cached_glyph(face_id, sz, gid);
+        /* Quarter-pixel (1/4 px = 26.6 fixed point) pen position in pure 32-bit integer math */
+        int pen_q4 = (pen_fu * sz * 4 + (face.units_per_em >> 1)) / (int)face.units_per_em;
+        int gx     = x + (pen_q4 >> 2);
+        int sub_x  = pen_q4 & 3;
+        const CachedGlyph* cg = get_cached_glyph(face_id, sz, gid, mono ? 0 : sub_x);
         if (cg && cg->alpha) {
             int dx0 = gx + cg->xoff;
             int dy0 = baseline_y + cg->yoff;
