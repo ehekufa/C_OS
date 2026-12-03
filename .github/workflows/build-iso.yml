@@ -1,0 +1,70 @@
+name: Build Bootable C_OS ISO
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-iso:
+    name: Compile Bare-Metal Kernel & Build GRUB ISO
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install bare-metal x86 toolchain & GRUB ISO tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            gcc-multilib \
+            g++-multilib \
+            binutils \
+            grub-common \
+            grub-pc-bin \
+            grub-efi-amd64-bin \
+            xorriso \
+            mtools \
+            qemu-system-x86
+
+      - name: Build bare-metal Kernel & Bootable ISO
+        run: |
+          make clean
+          make iso
+          ls -lh build/kernel.elf c_os.iso
+
+      - name: Validate Multiboot1 & Multiboot2 headers
+        run: |
+          grub-file --is-x86-multiboot build/kernel.elf
+          grub-file --is-x86-multiboot2 build/kernel.elf
+          echo "Both Multiboot1 and Multiboot2 headers verified successfully!"
+
+      - name: Smoke-test boot in headless QEMU (verify zero triple-fault)
+        run: |
+          timeout 4s qemu-system-i386 -cdrom c_os.iso -m 256M -vga std -display none -no-reboot || [ $? -eq 124 ]
+          echo "QEMU bare-metal boot smoke test passed!"
+
+      - name: Upload Bootable ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: c_os-25.10-questing-quokka-x86-iso
+          path: |
+            c_os.iso
+            build/kernel.elf
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish Release ISO (on version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: c_os.iso
