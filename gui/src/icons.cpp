@@ -29,6 +29,28 @@ void draw_app_icon(Canvas& cv, int x, int y, int size, AppIconId id) {
     int r  = size / 2 - 2;
 
     switch (id) {
+        case ICON_MATERIAL_YOU: {
+            /* Flagship Android Material You Adaptive Icon (Violet #6750A4 + Lavender #EADDFF Android emblem) */
+            cv.fill_circle(cx, cy, r, 0xFF6750A4U);
+            cv.fill_circle(cx, cy - 1, r - 2, 0xFF7C62BD);
+            cv.stroke_circle(cx, cy, r, 1, 0xFFEADDFFU, 120);
+
+            /* Android robot head silhouette inside adaptive circle */
+            int ar = cos_math::max_i(7, (r * 58) / 100);
+            int base_y = cy + ar / 2 + 2;
+            cv.draw_capsule_16((cx - ar / 2) * 16, (base_y - ar + 2) * 16,
+                               (cx - (ar * 4) / 5) * 16, (base_y - ar - 4) * 16, 16, 0xFFEADDFFU);
+            cv.draw_capsule_16((cx + ar / 2) * 16, (base_y - ar + 2) * 16,
+                               (cx + (ar * 4) / 5) * 16, (base_y - ar - 4) * 16, 16, 0xFFEADDFFU);
+            cv.set_clip(cx - ar - 2, base_y - ar - 4, (ar + 2) * 2, ar + 4);
+            cv.fill_circle(cx, base_y, ar, 0xFFEADDFFU);
+            cv.reset_clip();
+            cv.fill_round_rect(cx - ar, base_y - 3, ar * 2, 4, 2, 0xFFEADDFFU);
+            cv.fill_circle(cx - ar / 2 + 1, base_y - ar / 2, 2, 0xFF381E72U);
+            cv.fill_circle(cx + ar / 2 - 1, base_y - ar / 2, 2, 0xFF381E72U);
+            break;
+        }
+
         case ICON_BROWSER: {
             /* Smooth vector Firefox-style globe + curved flame crescent */
             cv.fill_circle(cx, cy, r, 0xFF4C28B8U);
@@ -364,21 +386,11 @@ void draw_settings_sidebar_glyph(Canvas& cv, int cx, int cy, int cat_idx, uint32
     }
 }
 
-void draw_topbar_icons(Canvas& cv, int right_x, int cy, bool muted) {
-    uint32_t col = 0xFFEAEAEFU;
+void draw_topbar_icons(Canvas& cv, int right_x, int cy, bool muted, uint32_t col) {
     int y16 = cy * 16 + 8;
 
-    /* Accessibility person glyph */
-    int ax = right_x - 80;
-    int ax16 = ax * 16 + 8;
-    cv.fill_circle(ax, cy - 4, 2, col);
-    cv.draw_capsule_16(ax16 - 64, y16 - 16, ax16 + 64, y16 - 16, 9, col);
-    cv.draw_capsule_16(ax16, y16 - 16, ax16, y16 + 36, 10, col);
-    cv.draw_capsule_16(ax16, y16 + 36, ax16 - 36, y16 + 88, 9, col);
-    cv.draw_capsule_16(ax16, y16 + 36, ax16 + 36, y16 + 88, 9, col);
-
-    /* Wi-Fi smooth concentric vector arcs */
-    int nx = right_x - 50;
+    /* [1] Wi-Fi smooth Android signal fan */
+    int nx = right_x - 102;
     int nx16 = nx * 16 + 8;
     cv.fill_circle(nx, cy + 4, 1, col);
     VectorPath wifi;
@@ -386,32 +398,60 @@ void draw_topbar_icons(Canvas& cv, int right_x, int cy, bool muted) {
     wifi.add_arc_stroke_16(nx16, (cy + 4) * 16, 7 * 16 + 8, 650, 886, 10);
     wifi.fill_to_canvas(cv, col, 240);
 
-    /* Speaker vector icon */
-    int sx = right_x - 30;
+    /* [2] Android Cellular Signal Triangle */
+    int cx_sig = right_x - 78;
+    VectorPath sig;
+    sig.move_to_16((cx_sig - 5) * 16, (cy + 5) * 16);
+    sig.line_to_16((cx_sig + 5) * 16, (cy - 5) * 16);
+    sig.line_to_16((cx_sig + 5) * 16, (cy + 5) * 16);
+    sig.close_contour();
+    sig.fill_to_canvas(cv, col, 235);
+
+    /* [3] Sound / Volume vector glyph */
+    int sx = right_x - 56;
     int sx16 = sx * 16 + 8;
     cv.fill_round_rect(sx - 4, cy - 2, 3, 5, 1, col);
     VectorPath spk;
     spk.move_to_16(sx16 - 24, y16 - 32);
-    spk.line_to_16(sx16 + 24, y16 - 76);
-    spk.line_to_16(sx16 + 24, y16 + 76);
+    spk.line_to_16(sx16 + 24, y16 - 72);
+    spk.line_to_16(sx16 + 24, y16 + 72);
     spk.line_to_16(sx16 - 24, y16 + 32);
     spk.close_contour();
     if (!muted) {
-        spk.add_arc_stroke_16(sx16 + 24, y16, 56, -140, 140, 10);
+        spk.add_arc_stroke_16(sx16 + 24, y16, 52, -140, 140, 10);
     }
     spk.fill_to_canvas(cv, col, 240);
     if (muted) {
-        cv.draw_capsule_16(sx16 + 56, y16 - 36, sx16 + 116, y16 + 36, 10, 0xFFFF6B6BU);
-        cv.draw_capsule_16(sx16 + 116, y16 - 36, sx16 + 56, y16 + 36, 10, 0xFFFF6B6BU);
+        cv.draw_capsule_16(sx16 + 48, y16 - 32, sx16 + 104, y16 + 32, 10, 0xFFFF6B6BU);
+        cv.draw_capsule_16(sx16 + 104, y16 - 32, sx16 + 48, y16 + 32, 10, 0xFFFF6B6BU);
     }
 
-    /* Power vector icon */
-    int px = right_x - 12;
-    int px16 = px * 16 + 8;
-    VectorPath pwr;
-    pwr.add_arc_stroke_16(px16, y16 + 12, 68, -160, 672, 11);
-    pwr.fill_to_canvas(cv, col, 240);
-    cv.draw_capsule_16(px16, y16 - 76, px16, y16 - 4, 11, col);
+    /* [4] Android Horizontal Battery Capsule (98%) */
+    int bx = right_x - 34;
+    cv.stroke_round_rect_w(bx, cy - 5, 20, 10, 3, 18, col, 235);
+    cv.fill_round_rect(bx + 2, cy - 3, 15, 6, 2, 0xFF81C995U); /* Crisp Android green/white charge */
+    cv.fill_round_rect(bx + 20, cy - 2, 2, 4, 1, col, 220);
+}
+
+void draw_android_nav_glyph(Canvas& cv, int cx, int cy, int nav_type, uint32_t col) {
+    int c16x = cx * 16 + 8;
+    int c16y = cy * 16 + 8;
+    if (nav_type == 0) {
+        /* Android Back Triangle / Chevron (◁) */
+        VectorPath tri;
+        tri.move_to_16(c16x - 84, c16y);
+        tri.line_to_16(c16x + 68, c16y - 88);
+        tri.line_to_16(c16x + 68, c16y + 88);
+        tri.close_contour();
+        tri.fill_to_canvas(cv, col, 235);
+    } else if (nav_type == 1) {
+        /* Android Home Circle (○) */
+        cv.stroke_circle(cx, cy, 6, 2, col, 240);
+        cv.fill_circle(cx, cy, 3, col, 180);
+    } else {
+        /* Android Recents Rounded Square (▢) */
+        cv.stroke_round_rect_w(cx - 6, cy - 6, 12, 12, 3, 24, col, 235);
+    }
 }
 
 } // namespace cos_icons

@@ -13,6 +13,7 @@
 #include "keyboard.h"
 #include "mouse.h"
 #include "vfs.h"
+#include "bootsplash.hpp"
 #include "desktop.hpp"
 
 /* ==================== Freestanding C++ Runtime Support ==================== */
@@ -117,7 +118,10 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     /* Enable hardware interrupts (PIT 1000Hz, PS/2 Keyboard, PS/2 Mouse) */
     cpu_sti();
 
-    /* Initialize & run GNOME 49 / Ubuntu 25.10 Desktop Environment */
+    /* Run fast (~1s) Material You / Android graphical boot splash */
+    cos_bootsplash::run((int)mode->width, (int)mode->height);
+
+    /* Initialize & run Android Material Design 3 Desktop Environment */
     cos_desktop::init((int)mode->width, (int)mode->height);
     cos_desktop::run_loop();
 }

@@ -4,7 +4,8 @@
 #include "canvas.hpp"
 
 enum AppIconId {
-    ICON_BROWSER = 0,
+    ICON_MATERIAL_YOU = 0,
+    ICON_BROWSER,
     ICON_FILES,
     ICON_MUSIC,
     ICON_EDITOR,
@@ -32,7 +33,8 @@ void draw_file_icon(Canvas& cv, int x, int y, int w, int h);
 void draw_cursor(Canvas& cv, int x, int y);
 void draw_window_button(Canvas& cv, int cx, int cy, WinBtnType type, uint32_t bg_col, uint32_t fg_col);
 void draw_settings_sidebar_glyph(Canvas& cv, int cx, int cy, int cat_idx, uint32_t col);
-void draw_topbar_icons(Canvas& cv, int right_x, int cy, bool muted);
+void draw_topbar_icons(Canvas& cv, int right_x, int cy, bool muted, uint32_t fg_col = 0xFFEAEAEFU);
+void draw_android_nav_glyph(Canvas& cv, int cx, int cy, int nav_type, uint32_t col);
 
 } // namespace cos_icons
 

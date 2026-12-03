@@ -279,15 +279,58 @@ void Canvas::draw_vector_button(int x, int y, int w, int h, int radius,
 }
 
 void Canvas::draw_toggle_switch(int x, int y, bool on, uint32_t accent_col, uint32_t off_col) {
-    /* Smooth 44x24 Libadwaita pill switch */
-    uint32_t track = on ? accent_col : off_col;
-    uint32_t brd   = lerp_color(track, 0xFF000000U, 36);
-    draw_vector_panel(x, y, 44, 24, 12, track, track, brd, 16, 255);
+    /* Material Design 3 compact switch (46x26) */
+    if (on) {
+        draw_vector_panel(x, y, 46, 26, 13, accent_col, accent_col, accent_col, 0, 255);
+        fill_circle(x + 33, y + 13, 9, 0xFFFFFFFFU, 255);
+    } else {
+        uint32_t outline = lerp_color(off_col, 0xFF79747EU, 150);
+        draw_vector_panel(x, y, 46, 26, 13, off_col, off_col, outline, 28, 255);
+        fill_circle(x + 13, y + 13, 7, outline, 255);
+    }
+}
 
-    int kx = on ? (x + 32) : (x + 12);
-    int ky = y + 12;
-    fill_circle(kx, ky + 1, 9, 0xFF000000U, 45); /* Soft knob shadow */
-    fill_circle(kx, ky, 9, 0xFFFFFFFFU, 255);
+void Canvas::draw_md3_switch(int x, int y, bool on,
+                             uint32_t primary_col, uint32_t on_primary_col,
+                             uint32_t track_off_col, uint32_t outline_col) {
+    /* Exact 52x32 Material Design 3 Switch (matches .switch in Material You spec) */
+    if (on) {
+        draw_vector_panel(x, y, 52, 32, 16, primary_col, primary_col, primary_col, 0, 255);
+        /* Checked thumb: 24x24 (r=12) at left:24, top:4 -> center (x+36, y+16) */
+        fill_circle(x + 36, y + 16, 12, on_primary_col, 255);
+    } else {
+        /* Unchecked track: --md-surface-container-highest with 2px (32/16) --md-outline border */
+        draw_vector_panel(x, y, 52, 32, 16, track_off_col, track_off_col, outline_col, 32, 255);
+        /* Unchecked thumb: 16x16 (r=8) at left:8, top:8 -> center (x+16, y+16) */
+        fill_circle(x + 16, y + 16, 8, outline_col, 255);
+    }
+}
+
+void Canvas::fill_round_gradient_diag(int x, int y, int w, int h, int radius,
+                                      uint32_t c_tl, uint32_t c_br) {
+    if (w <= 0 || h <= 0) return;
+    int hw16 = w * 8;
+    int hh16 = h * 8;
+    int r16  = cos_math::clamp_i(radius * 16, 0, cos_math::min_i(hw16, hh16));
+    int cx16 = x * 16 + hw16;
+    int cy16 = y * 16 + hh16;
+
+    int y0 = cos_math::max_i(y, clip_y0);
+    int y1 = cos_math::min_i(y + h, clip_y1);
+    int x0 = cos_math::max_i(x, clip_x0);
+    int x1 = cos_math::min_i(x + w, clip_x1);
+    int denom = cos_math::max_i(1, w + h - 2);
+
+    for (int py = y0; py < y1; py++) {
+        for (int px = x0; px < x1; px++) {
+            int d16 = sdf_round_box_16(px, py, cx16, cy16, hw16, hh16, r16);
+            if (d16 >= 8) continue;
+            uint8_t cov = (d16 <= -8) ? 255 : (uint8_t)(((8 - d16) * 255) / 16);
+            int t256 = (((px - x) + (py - y)) * 256) / denom;
+            uint32_t col = lerp_color(c_tl, c_br, t256);
+            blend_pixel(px, py, col, cov);
+        }
+    }
 }
 
 void Canvas::draw_shadow(int x, int y, int w, int h, int radius, int spread, uint8_t max_alpha) {

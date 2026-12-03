@@ -221,13 +221,34 @@ static void render_wallpaper_to(Canvas& cv, int idx) {
 
         case 1:
         default: {
-            /* [1] Default Ubuntu 25.10 Questing Quokka (Aubergine Topographic) */
-            render_aubergine_facets(cv, 0xFF2D0826U, 0xFF5A1641U, 0xFF3E0B2EU, false);
-            render_quokka_emblem(cv, cx, cy, rad,
-                                 0xFF9C6288U, 108,
-                                 0xFF3F0E30U, 140,
-                                 0xFFEAD4E4U, 235,
-                                 true);
+            /* [1] Default Android 15/16 Material You Pastel Violet & Lavender Silk Waves */
+            for (int y = 0; y < h; y++) {
+                int ty = (y * 256) / (h > 1 ? h - 1 : 1);
+                uint32_t row_l = lerp_color(0xFF381E72U, 0xFF6750A4U, ty);
+                uint32_t row_r = lerp_color(0xFF6750A4U, 0xFF9A82DBU, ty);
+                for (int x = 0; x < w; x++) {
+                    int tx = (x * 256) / (w > 1 ? w - 1 : 1);
+                    uint32_t base = lerp_color(row_l, row_r, tx);
+
+                    /* Smooth Material You organic flowing silk ribbons */
+                    int w1 = (h * 46) / 100 + (cos_math::sin1024((x * 620) / w + 80) * h) / 1500;
+                    int w2 = (h * 68) / 100 + (cos_math::cos1024((x * 780) / w - 120) * h) / 1400;
+                    if (y > w1) {
+                        int d = cos_math::min_i(256, ((y - w1) * 320) / (h > 1 ? h : 1) + 48);
+                        base = lerp_color(base, 0xFFB69DF8U, d >> 1);
+                    }
+                    if (y > w2) {
+                        int d = cos_math::min_i(256, ((y - w2) * 380) / (h > 1 ? h : 1) + 64);
+                        base = lerp_color(base, 0xFF4F378BU, d >> 1);
+                    }
+                    cv.pixels[y * w + x] = base;
+                }
+            }
+            /* Soft Material You decorative clover / organic orbs */
+            int orb_r = (h * 22) / 100;
+            cv.fill_circle(cx - orb_r / 2, cy - orb_r / 3, orb_r, 0xFFEADDFFU, 42);
+            cv.fill_circle(cx + orb_r / 2, cy + orb_r / 4, (orb_r * 4) / 5, 0xFFD0BCFFU, 48);
+            cv.stroke_circle(cx - orb_r / 2, cy - orb_r / 3, orb_r, 1, 0xFFFFFFFFU, 55);
             break;
         }
 

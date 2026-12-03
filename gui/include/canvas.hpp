@@ -84,6 +84,11 @@ public:
     void draw_vector_button(int x, int y, int w, int h, int radius,
                             uint32_t base_col, uint32_t border_col, bool subtle_bevel = true);
     void draw_toggle_switch(int x, int y, bool on, uint32_t accent_col, uint32_t off_col);
+    void draw_md3_switch(int x, int y, bool on,
+                         uint32_t primary_col, uint32_t on_primary_col,
+                         uint32_t track_off_col, uint32_t outline_col);
+    void fill_round_gradient_diag(int x, int y, int w, int h, int radius,
+                                  uint32_t c_tl, uint32_t c_br);
 
     void draw_shadow(int x, int y, int w, int h, int radius, int spread, uint8_t max_alpha);
 

@@ -3,6 +3,64 @@
 
 #include "window.hpp"
 
+class MaterialYouWindow : public Window {
+public:
+    struct ContactItem {
+        char initial[4];
+        char name[48];
+        char sub[64];
+        int  color_role; /* 0: tertiary, 1: primary, 2: secondary */
+    };
+
+    int         scroll_y;
+    int         active_nav;      /* 0: Главная, 1: Поиск, 2: Профиль */
+    int         selected_chip;   /* 0: Java, 1: Kotlin, 2: Compose, 3: Flutter */
+    int         prev_chip;
+    bool        banner_visible;
+    bool        notif_enabled;
+    bool        autosave_enabled;
+    int         progress_pct;
+    uint32_t    last_prog_tick;
+
+    char        input_text[96];
+    int         input_len;
+    bool        input_focused;
+    char        last_sent_text[96];
+
+    ContactItem contacts[12];
+    int         contact_count;
+    int         fab_seq;
+
+    char        logs[10][72];
+    int         log_count;
+
+    /* Snackbar state */
+    bool        snack_visible;
+    char        snack_msg[72];
+    char        snack_action[24];
+    int         snack_undo_kind; /* 0: none, 1: chip, 2: filled, 3: sent_text, 4: fab_add, 5: banner */
+    uint32_t    snack_expire_tick;
+
+    /* Modal Dialog state */
+    bool        dialog_visible;
+    int         dialog_kind;     /* 1: confirm outlined, 2: nav drawer menu */
+    char        dialog_title[48];
+    char        dialog_body[128];
+    char        dialog_ok_lbl[24];
+
+    MaterialYouWindow(int px, int py, int pw, int ph);
+    void append_log(const char* msg);
+    void show_snack(const char* msg, const char* action_lbl, int undo_kind);
+    void trigger_snack_undo();
+    void send_input_message();
+
+    void draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bool focused) override;
+    void on_mouse_down(int lx, int ly, uint8_t button) override;
+    void on_scroll(int delta) override;
+    void on_key(const key_event_t& ev) override;
+    bool on_tick(uint32_t ticks) override;
+};
+
 class SettingsWindow : public Window {
 public:
     int  selected_cat;

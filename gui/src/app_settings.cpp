@@ -39,7 +39,7 @@ static const char* cat_names_en[SETTINGS_CAT_COUNT] = {
     "Power",
     "Multitasking",
     "Appearance",
-    "Ubuntu Desktop",
+    "Android Desktop",
     "Apps",
     "Notifications",
     "Search",
@@ -67,9 +67,9 @@ static const char* cat_names_ru[SETTINGS_CAT_COUNT] = {
 };
 
 SettingsWindow::SettingsWindow(int scr_w, int scr_h)
-    : Window("Settings", ICON_SETTINGS,
-             scr_w - 474, 62, 464, cos_math::min_i(636, scr_h - 74), true),
-      selected_cat(3), /* Appearance open by default (matches Ubuntu 25.10 screenshot!) */
+    : Window("Настройки", ICON_SETTINGS,
+             scr_w - 486, 42, 464, cos_math::min_i(596, scr_h - 114), true),
+      selected_cat(3),
       scroll_y(0),
       dragging_vol(false) {}
 
@@ -88,12 +88,12 @@ void SettingsWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bo
     uint32_t txt_sec    = g_theme.text_secondary();
     uint32_t accent     = g_theme.accent_color();
 
-    /* Split Libadwaita rounded window without double-blending outer corners */
+    /* Split Material Design 3 rounded window without double-blending outer corners */
     cv.set_clip(cx, cy, side_w, ch);
-    cv.fill_round_rect(cx, cy, side_w + 16, ch, 12, side_col);
+    cv.fill_round_rect(cx, cy, side_w + 24, ch, 22, side_col);
 
     cv.set_clip(pane_x, cy, pane_w, ch);
-    cv.fill_round_rect(pane_x - 16, cy, pane_w + 16, ch, 12, main_col);
+    cv.fill_round_rect(pane_x - 24, cy, pane_w + 24, ch, 22, main_col);
 
     cv.set_clip(cx, cy, cw, ch);
 
@@ -131,7 +131,7 @@ void SettingsWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bo
         if (item_y + row_h > cy + ch - 4) break;
 
         if (i == selected_cat) {
-            cv.draw_vector_panel(cx + 8, item_y, side_w - 16, row_h, 9,
+            cv.draw_vector_panel(cx + 8, item_y, side_w - 16, row_h, 18,
                                  g_theme.selected_row_bg(), g_theme.selected_row_bg(), 0, 0);
         }
         cos_icons::draw_settings_sidebar_glyph(cv, cx + 22, item_y + row_h / 2, i, txt_pri);
@@ -177,26 +177,23 @@ void SettingsWindow::draw_content(Canvas& cv, int cx, int cy, int cw, int ch, bo
         cv.draw_vector_panel(sx, sy, THUMB_W, THUMB_H, 9, g_theme.sidebar_bg(), g_theme.sidebar_bg(), border_col, 16);
 
         /* Smooth Vector Light / Dark toggle buttons */
+        /* Smooth Vector Light / Dark Material pill buttons */
         uint32_t l_bg = !g_theme.dark_mode ? accent : g_theme.hover_bg();
         uint32_t d_bg =  g_theme.dark_mode ? accent : g_theme.hover_bg();
-        cv.draw_vector_button(sx + 6, sy + 7, 50, 24, 7, l_bg, 0);
-        cos_font::draw_text_centered(cv, sx + 31, sy + 11, "Light", !g_theme.dark_mode ? 0xFFFFFFFFU : txt_pri, !g_theme.dark_mode, 13);
+        cv.draw_vector_panel(sx + 6, sy + 7, 50, 24, 12, l_bg, l_bg, 0, 0);
+        cos_font::draw_text_centered(cv, sx + 31, sy + 11, "Light", !g_theme.dark_mode ? g_theme.md_on_primary() : txt_pri, !g_theme.dark_mode, 12);
 
-        cv.draw_vector_button(sx + 62, sy + 7, 50, 24, 7, d_bg, 0);
-        cos_font::draw_text_centered(cv, sx + 87, sy + 11, "Dark", g_theme.dark_mode ? 0xFFFFFFFFU : txt_pri, g_theme.dark_mode, 13);
+        cv.draw_vector_panel(sx + 62, sy + 7, 50, 24, 12, d_bg, d_bg, 0, 0);
+        cos_font::draw_text_centered(cv, sx + 87, sy + 11, "Dark", g_theme.dark_mode ? g_theme.md_on_primary() : txt_pri, g_theme.dark_mode, 12);
 
-        /* 8 Ubuntu Accent Color swatches */
-        static const uint32_t sw_cols[ACCENT_COUNT] = {
-            0xFFE95420U, 0xFF77216FU, 0xFF3584E4U, 0xFF2190A4U,
-            0xFF2EC27EU, 0xFFD58D00U, 0xFFE01B24U, 0xFFD56199U
-        };
+        /* 8 Material You Seed Color Swatches */
         for (int a = 0; a < ACCENT_COUNT; a++) {
             int ax = sx + 16 + (a % 4) * 28;
             int ay = sy + 43 + (a / 4) * 19;
             if (g_theme.accent_idx == a) {
                 cv.stroke_circle(ax, ay, 7, 2, txt_pri, 220);
             }
-            cv.fill_circle(ax, ay, 5, sw_cols[a]);
+            cv.fill_circle(ax, ay, 5, g_theme.seed_swatch(a));
         }
     } else if (selected_cat == 0) {
         /* === SOUND === */
