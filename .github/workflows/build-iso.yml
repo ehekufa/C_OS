@@ -39,7 +39,7 @@ jobs:
       - name: Build bare-metal Kernel & Bootable ISO
         run: |
           make clean
-          make iso
+          make -j$(nproc) iso
           ls -lh build/kernel.elf c_os.iso
 
       - name: Validate Multiboot1 & Multiboot2 headers

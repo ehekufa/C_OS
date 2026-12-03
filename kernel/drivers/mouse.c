@@ -103,8 +103,9 @@ static void mouse_irq(registers_t* regs) {
 void mouse_init(int32_t screen_w, int32_t screen_h) {
     max_w   = screen_w > 0 ? screen_w : 1280;
     max_h   = screen_h > 0 ? screen_h : 720;
-    mouse_x = max_w / 2;
-    mouse_y = max_h / 2;
+    /* Keep the initial pointer off the centered boot mark and desktop dock. */
+    mouse_x = max_w - 32;
+    mouse_y = max_h - 32;
     pkt_idx = 0;
     pkt_len = 3;
 

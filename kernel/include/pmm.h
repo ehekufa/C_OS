@@ -11,6 +11,7 @@ void     memory_init(uint32_t total_ram_kb);
 void*    kmalloc(size_t size);
 void*    kmalloc_aligned(size_t size, size_t align);
 void*    kcalloc(size_t count, size_t size);
+void*    krealloc(void* ptr, size_t new_size);
 void     kfree(void* ptr);
 
 uint32_t memory_get_total_kb(void);

@@ -8,8 +8,7 @@
 .set MB1_MAGIC,    0x1BADB002
 .set MB1_ALIGN,    (1 << 0)
 .set MB1_MEMINFO,  (1 << 1)
-.set MB1_VIDINFO,  (1 << 2)
-.set MB1_FLAGS,    (MB1_ALIGN | MB1_MEMINFO | MB1_VIDINFO)
+.set MB1_FLAGS,    (MB1_ALIGN | MB1_MEMINFO)
 .set MB1_CHECKSUM, -(MB1_MAGIC + MB1_FLAGS)
 
 /* Multiboot 2 constants */
@@ -63,7 +62,7 @@ mb1_header_start:
 .section .bss
 .align 16
 stack_bottom:
-    .skip 65536     /* 64 KiB kernel stack */
+    .skip 524288    /* 512 KiB kernel stack for LVGL + TinyTTF + PlutoVG */
 stack_top:
 
 .section .text
@@ -161,6 +160,39 @@ asm_memcpy32:
     pop edi
     pop esi
     ret
+
+/* System V i386 setjmp: int setjmp(jmp_buf env) */
+.global setjmp
+.type setjmp, @function
+setjmp:
+    mov eax, [esp + 4]      /* env pointer */
+    mov [eax + 0], ebx
+    mov [eax + 4], esi
+    mov [eax + 8], edi
+    mov [eax + 12], ebp
+    lea ecx, [esp + 4]      /* caller esp after ret */
+    mov [eax + 16], ecx
+    mov ecx, [esp]          /* return eip */
+    mov [eax + 20], ecx
+    xor eax, eax
+    ret
+
+/* System V i386 longjmp: void longjmp(jmp_buf env, int val) */
+.global longjmp
+.type longjmp, @function
+longjmp:
+    mov edx, [esp + 4]      /* env pointer */
+    mov eax, [esp + 8]      /* val */
+    test eax, eax
+    jnz 1f
+    inc eax
+1:
+    mov ebx, [edx + 0]
+    mov esi, [edx + 4]
+    mov edi, [edx + 8]
+    mov ebp, [edx + 12]
+    mov esp, [edx + 16]
+    jmp dword ptr [edx + 20]
 
 .section .note.GNU-stack,"",@progbits
 

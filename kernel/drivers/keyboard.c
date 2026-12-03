@@ -113,10 +113,67 @@ static void keyboard_irq(registers_t* regs) {
     }
 }
 
+static void keyboard_wait_write(void) {
+    int timeout = 50000;
+    while (timeout-- > 0) {
+        if ((inb(0x64) & 0x02) == 0) return;
+    }
+}
+
+static bool keyboard_wait_read(void) {
+    int timeout = 50000;
+    while (timeout-- > 0) {
+        if ((inb(0x64) & 0x01) != 0) return true;
+    }
+    return false;
+}
+
+static void keyboard_write_command(uint8_t command) {
+    keyboard_wait_write();
+    outb(0x64, command);
+}
+
+static void keyboard_write_data(uint8_t data) {
+    keyboard_wait_write();
+    outb(0x60, data);
+}
+
+static uint8_t keyboard_device_command(uint8_t command) {
+    keyboard_write_data(command);
+    return keyboard_wait_read() ? inb(0x60) : 0;
+}
+
 void keyboard_init(void) {
     head = 0;
     tail = 0;
+    e0_prefix = false;
+    shift_down = false;
+    ctrl_down = false;
+    alt_down = false;
+    caps_lock = false;
     irq_register_handler(1, keyboard_irq);
+
+    /* Drain stale controller output before requesting its command byte. */
+    int guard = 32;
+    while ((inb(0x64) & 0x01) && guard-- > 0) {
+        (void)inb(0x60);
+    }
+
+    /* Enable keyboard IRQs and the first PS/2 port without disturbing other bits. */
+    keyboard_write_command(0x20);
+    if (keyboard_wait_read()) {
+        uint8_t command_byte = inb(0x60);
+        command_byte |= 0x01;
+        command_byte &= (uint8_t)~0x10;
+        keyboard_write_command(0x60);
+        keyboard_write_data(command_byte);
+    }
+    keyboard_write_command(0xAE);
+
+    /* The driver decodes set-1 scancodes; explicitly select it and enable scanning. */
+    (void)keyboard_device_command(0xF0);
+    (void)keyboard_device_command(0x01);
+    (void)keyboard_device_command(0xF4);
 }
 
 bool keyboard_poll(key_event_t* out) {

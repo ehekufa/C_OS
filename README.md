@@ -1,6 +1,6 @@
 # C_OS — Bare-Metal x86 OS (Material You + Built-in Mozilla Firefox)
 
-Самостоятельная 32-битная x86 операционная система с графической оболочкой в стиле **Android Material Design 3 («Material You»)**, настоящим векторным рендерингом **Full HD `1920×1080×32`** и встроенным браузером **Mozilla Firefox**, написанная **полностью с нуля без ядра Linux и без стандартной библиотеки (`-ffreestanding -nostdlib`)** на чистых **x86 Assembly, C11 и C++17**.
+Самостоятельная 32-битная x86 операционная система с графической оболочкой в стиле **Android Material Design 3 («Material You»)**, настоящим векторным рендерингом **Full HD `1920×1080×32`** и встроенным браузером **Mozilla Firefox**, написанная **полностью с нуля без ядра Linux и без стандартной библиотеки (`-ffreestanding -nostdlib`)** на чистых **x86 Assembly, C11 и C++17**. Графическая платформа использует upstream **LVGL v9.6.0** (`LV_USE_DRAW_SW` + `LV_USE_TINY_TTF`) и **PlutoVG v1.3.3**.
 
 Загрузочный образ `c_os.iso` (GRUB2 Multiboot1/Multiboot2 с быстрым графическим экраном загрузки ~0.8 с) автоматически собирается и проверяется в **GitHub Actions** (`.github/workflows/build-iso.yml`).
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | **Загрузка и низкий уровень (`boot/*.S`)** | Чистый x86 Assembly (Intel syntax) | Dual-header **Multiboot 1 + Multiboot 2** с запросом линейного фреймбуфера **Full HD `1920×1080×32`**, встраивание векторных шрифтов `.ttf` (`Ubuntu-Regular`, `Ubuntu-Medium`, `UbuntuMono-Regular`), инициализация `GDT`, `IDT`, `ISR 0..31`, `IRQ 0..15`, `CPUID` и быстрые блочные операции `rep movsd` / `rep stosd`. |
 | **Ядро и драйверы (`kernel/`)** | Freestanding C11 | Контроллер прерываний **8259A PIC**, таймер **PIT 8254 (1000 Гц)**, часы **CMOS RTC**, сканер **PCI (`0xCF8`/`0xCFC`)**, прямой аппаратный драйвер **Bochs/QEMU/VirtualBox BGA (`0x01CE`/`0x01CF`)** с переключением в **`1920×1080×32`** (и авто-откатом на `1600×900` / `1280×720` / Multiboot LFB), драйверы **PS/2 клавиатуры** и **PS/2 IntelliMouse**, динамический аллокатор кучи ядра до **96 МБ**, иерархическая **VFS** в ОЗУ (`/home/user/index.html`, `/etc`, `/Trash`). |
-| **Векторный движок и оболочка (`gui/`)** | Freestanding C++17 | 256-уровневый сканлайн-растеризатор кубических и квадратичных кривых Безье (`M/L/Q/C/Z` SVG), **Cubic Hermite SDF** сглаживание кнопок/капсул/переключателей, шрифтовой движок **OpenType/TrueType (`.ttf`)** с **4× субпиксельным горизонтальным позиционированием** и **FreeType sRGB Gamma LUT**, оболочка **Android Material You** (8 цветовых палитр Seed, Light/Dark Mode). |
+| **Векторный движок и оболочка (`gui/`, `third_party/`)** | Freestanding C11/C++17 | Upstream **LVGL v9.6.0** с программным `LV_USE_DRAW_SW` и **TinyTTF** (`LV_USE_TINY_TTF`), Ubuntu TrueType шрифты с fallback-символами, частичное обновление Full HD дисплея; **PlutoVG v1.3.3** — W3C SVG path/arc parser, градиенты и сглаженный FreeType `ftgrays` rasterizer; оболочка **Android Material You** (8 цветовых палитр Seed, Light/Dark Mode). |
 
 ---
 

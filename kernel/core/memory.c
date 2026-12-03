@@ -84,6 +84,23 @@ void* kcalloc(size_t count, size_t size) {
     return ptr;
 }
 
+void* krealloc(void* ptr, size_t new_size) {
+    if (!ptr) return kmalloc(new_size);
+    if (new_size == 0) {
+        kfree(ptr);
+        return NULL;
+    }
+    heap_block_t* block = (heap_block_t*)((uint8_t*)ptr - sizeof(heap_block_t));
+    if (block->magic != HEAP_MAGIC) return NULL;
+    if (block->size >= new_size) return ptr;
+
+    void* next_ptr = kmalloc(new_size);
+    if (!next_ptr) return NULL;
+    memcpy(next_ptr, ptr, block->size);
+    kfree(ptr);
+    return next_ptr;
+}
+
 void kfree(void* ptr) {
     if (!ptr) return;
     heap_block_t* block = (heap_block_t*)((uint8_t*)ptr - sizeof(heap_block_t));

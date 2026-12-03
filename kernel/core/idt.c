@@ -123,11 +123,44 @@ uint32_t irq_get_count(uint8_t irq) {
     return (irq < 16) ? irq_counts[irq] : 0;
 }
 
+static void serial_init_once(void) {
+    static int inited = 0;
+    if (inited) return;
+    inited = 1;
+    outb(0x3F8 + 1, 0x00);
+    outb(0x3F8 + 3, 0x80);
+    outb(0x3F8 + 0, 0x03);
+    outb(0x3F8 + 1, 0x00);
+    outb(0x3F8 + 3, 0x03);
+    outb(0x3F8 + 2, 0xC7);
+    outb(0x3F8 + 4, 0x0B);
+}
+static void serial_putc(char c) {
+    serial_init_once();
+    while ((inb(0x3F8 + 5) & 0x20) == 0) {}
+    outb(0x3F8, (uint8_t)c);
+}
+static void serial_puts(const char* s) {
+    while (*s) serial_putc(*s++);
+}
+static void serial_hex32(uint32_t v) {
+    const char* h = "0123456789ABCDEF";
+    serial_puts("0x");
+    for (int i = 7; i >= 0; i--) serial_putc(h[(v >> (i * 4)) & 0xF]);
+}
+
 void isr_handler(registers_t* regs) {
     /* Non-fatal breakpoint/debug return; halt cleanly on CPU fault */
     if (regs->int_no == 3 || regs->int_no == 1) {
         return;
     }
+    serial_puts("\n[EXC] int=");
+    serial_hex32(regs->int_no);
+    serial_puts(" eip=");
+    serial_hex32(regs->eip);
+    serial_puts(" err=");
+    serial_hex32(regs->err_code);
+    serial_puts("\n");
     for (;;) {
         __asm__ volatile ("cli; hlt");
     }

@@ -118,31 +118,73 @@ char* strcat(char* dst, const char* src) {
     return dst;
 }
 
-const char* strchr(const char* s, int c) {
-    while (*s) {
-        if (*s == (char)c) return s;
-        s++;
-    }
-    return (c == 0) ? s : NULL;
+char* strncat(char* dst, const char* src, size_t n) {
+    char* d = dst + strlen(dst);
+    size_t i = 0;
+    for (; i < n && src[i]; i++) d[i] = src[i];
+    d[i] = '\0';
+    return dst;
 }
 
-const char* strrchr(const char* s, int c) {
+void* memchr(const void* s, int c, size_t n) {
+    const uint8_t* p = (const uint8_t*)s;
+    uint8_t uc = (uint8_t)c;
+    for (size_t i = 0; i < n; i++) {
+        if (p[i] == uc) return (void*)(p + i);
+    }
+    return NULL;
+}
+
+size_t strnlen(const char* s, size_t maxlen) {
+    if (!s) return 0;
+    size_t len = 0;
+    while (len < maxlen && s[len]) len++;
+    return len;
+}
+
+char* strchr(const char* s, int c) {
+    while (*s) {
+        if (*s == (char)c) return (char*)s;
+        s++;
+    }
+    return (c == 0) ? (char*)s : NULL;
+}
+
+char* strrchr(const char* s, int c) {
     const char* last = NULL;
     while (*s) {
         if (*s == (char)c) last = s;
         s++;
     }
-    return (c == 0) ? s : last;
+    return (c == 0) ? (char*)s : (char*)last;
 }
 
-const char* strstr(const char* haystack, const char* needle) {
-    if (!*needle) return haystack;
+char* strstr(const char* haystack, const char* needle) {
+    if (!*needle) return (char*)haystack;
     size_t nlen = strlen(needle);
     while (*haystack) {
-        if (strncmp(haystack, needle, nlen) == 0) return haystack;
+        if (strncmp(haystack, needle, nlen) == 0) return (char*)haystack;
         haystack++;
     }
     return NULL;
+}
+
+size_t strspn(const char* s, const char* accept) {
+    size_t count = 0;
+    while (*s && strchr(accept, *s)) {
+        count++;
+        s++;
+    }
+    return count;
+}
+
+size_t strcspn(const char* s, const char* reject) {
+    size_t count = 0;
+    while (*s && !strchr(reject, *s)) {
+        count++;
+        s++;
+    }
+    return count;
 }
 
 int atoi_k(const char* s) {

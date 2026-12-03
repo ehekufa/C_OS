@@ -52,12 +52,12 @@ static bool bga_try_init(uint16_t width, uint16_t height, uint32_t hint_fb_phys)
                   (d->vendor_id == 0x1234 && d->device_id == 0x1111) ||
                   (d->vendor_id == 0x80EE && d->device_id == 0xBEEF))) {
             uint32_t bar = d->bar0 & 0xFFFFFFF0U;
-            if (bar >= 0x10000000U) {
-                fb_phys = bar;
-                uint32_t cmd = pci_config_read32(d->bus, d->slot, d->func, 0x04);
-                pci_config_write32(d->bus, d->slot, d->func, 0x04, cmd | 0x07);
-                break;
-            }
+            if (bar < 0x10000000U) bar = 0xE0000000U;
+            fb_phys = bar;
+            pci_config_write32(d->bus, d->slot, d->func, 0x10, bar);
+            uint32_t cmd = pci_config_read32(d->bus, d->slot, d->func, 0x04);
+            pci_config_write32(d->bus, d->slot, d->func, 0x04, cmd | 0x07);
+            break;
         }
     }
 

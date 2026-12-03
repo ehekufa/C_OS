@@ -1,101 +1,95 @@
 #include "bootsplash.hpp"
-#include "canvas.hpp"
-#include "vector2d.hpp"
-#include "icons.hpp"
-#include "font.hpp"
-#include "math_util.hpp"
-#include "pmm.h"
-#include "pit.h"
+#include "cos_lvgl.hpp"
 #include "vbe.h"
+#include "pit.h"
 #include "keyboard.h"
-#include "cpu.h"
-#include "io.h"
-#include "string.h"
+#include "mouse.h"
 
 namespace cos_bootsplash {
 
-static void draw_android_logo(Canvas& cv, int cx, int cy, int scale_pct) {
-    int sz = (116 * scale_pct) / 100;
-    if (sz < 40) sz = 40;
-    cv.fill_circle_f16(cx * 16, (cy - 12) * 16, (sz / 2 + 44) * 16, 0xFF6750A4U, 28);
-    cv.fill_circle_f16(cx * 16, (cy - 12) * 16, (sz / 2 + 20) * 16, 0xFF6750A4U, 46);
-    cos_icons::draw_android_svg(cv, cx - sz / 2, cy - sz / 2 - 14, sz, 0xFFD0BCFFU);
-}
-
 void run(int scr_w, int scr_h) {
-    cos_font::init();
+    /* Initialize LVGL v9.6.0 + TinyTTF + PlutoVG vector assets once */
+    cos_lvgl::init_hal(scr_w, scr_h);
+    const cos_lvgl::Fonts& f = cos_lvgl::fonts();
 
-    uint32_t* buf = (uint32_t*)kmalloc((size_t)(scr_w * scr_h) * sizeof(uint32_t));
-    if (!buf) return;
+    lv_obj_t* splash_scr = lv_obj_create(nullptr);
+    lv_obj_set_style_bg_color(splash_scr, lv_color_hex(0x141218), 0);
+    lv_obj_set_style_bg_opa(splash_scr, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(splash_scr, LV_OBJ_FLAG_SCROLLABLE);
 
-    Canvas cv(buf, scr_w, scr_h);
+    /* Center container */
+    lv_obj_t* col = lv_obj_create(splash_scr);
+    lv_obj_set_size(col, 480, 320);
+    lv_obj_center(col);
+    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(col, 0, 0);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(col, 14, 0);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+
+    /* Official Android SVG vector mascot rendered by PlutoVG */
+    lv_obj_t* logo = lv_image_create(col);
+    lv_image_set_src(logo, cos_svg::android_splash_96());
+
+    lv_obj_t* title = lv_label_create(col);
+    lv_label_set_text(title, "C_OS");
+    lv_obj_set_style_text_font(title, f.med_34, 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(0xF3EDF7), 0);
+
+    lv_obj_t* sub = lv_label_create(col);
+    lv_label_set_text(sub, "Material You  •  LVGL v9.6 + PlutoVG  •  Bare-Metal x86");
+    lv_obj_set_style_text_font(sub, f.reg_14, 0);
+    lv_obj_set_style_text_color(sub, lv_color_hex(0xCAC4D0), 0);
+
+    /* Smooth LVGL Material 3 Linear Progress Bar */
+    lv_obj_t* bar = lv_bar_create(col);
+    lv_obj_set_size(bar, 240, 6);
+    lv_bar_set_range(bar, 0, 100);
+    lv_bar_set_value(bar, 0, LV_ANIM_OFF);
+    lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x36343B), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0xD0BCFF), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
+
+    lv_obj_t* stage = lv_label_create(col);
+    lv_label_set_text(stage, "Starting LVGL 9.6 display server...");
+    lv_obj_set_style_text_font(stage, f.reg_12, 0);
+    lv_obj_set_style_text_color(stage, lv_color_hex(0x938F99), 0);
+
+    lv_screen_load(splash_scr);
 
     static const char* stages[4] = {
-        "Инициализация ядра x86 (GDT / IDT / PMM)...",
-        "Подключение VFS, PS/2 клавиатуры и мыши...",
-        "Загрузка векторного движка шрифтов TrueType...",
-        "Запуск графической оболочки Material You..."
+        "Initializing BGA Full HD 1920x1080x32 framebuffer...",
+        "Loading Ubuntu TrueType fonts via LVGL TinyTTF...",
+        "Rasterizing W3C SVG icons via PlutoVG 1.3.3...",
+        "Starting Material You Desktop & Mozilla Firefox..."
     };
 
-    /* Fast, crisp ~0.75s Full HD boot animation (12 frames), skippable on key press */
-    const int TOTAL_FRAMES = 12;
-    for (int f = 0; f <= TOTAL_FRAMES; f++) {
+    const uint32_t duration_ms = 720;
+    uint32_t start = pit_get_ticks();
+
+    while (true) {
+        uint32_t elapsed = pit_get_ticks() - start;
+        if (elapsed >= duration_ms) break;
+
+        /* Skip immediately on any key press or click */
         key_event_t kev;
-        if (keyboard_poll(&kev) && kev.pressed) {
-            break; /* Instant skip if user presses any key */
-        }
+        if (keyboard_poll(&kev) && kev.pressed) break;
+        mouse_state_t ms;
+        mouse_get_state(&ms);
+        if (ms.buttons != 0) break;
 
-        uint32_t t_start = pit_get_ticks();
+        int pct = (int)((elapsed * 100U) / duration_ms);
+        if (pct > 100) pct = 100;
+        lv_bar_set_value(bar, pct, LV_ANIM_OFF);
+        lv_label_set_text(stage, stages[(pct * 4) / 101]);
 
-        /* Material Design 3 Dark Surface (#141218) */
-        cv.clear(0xFF141218U);
-
-        /* Subtle Material You decorative tonal pill accents in corners */
-        cv.fill_circle(scr_w / 2, scr_h / 2 - 44, 150, 0xFF2B2240U, 55);
-
-        int pct = (f * 100) / TOTAL_FRAMES;
-        /* Smooth cubic ease-out scale from 88% -> 100% in first 10 frames */
-        int scale = (f < 10) ? (88 + (f * 12) / 10) : 100;
-
-        int cx = scr_w / 2;
-        int cy = scr_h / 2 - 42;
-
-        draw_android_logo(cv, cx, cy, scale);
-
-        /* OS Title & Material You Subtitle */
-        cos_font::draw_text_centered(cv, cx, cy + 32, "C_OS", 0xFFE6E0E9U, true, 28);
-        cos_font::draw_text_centered(cv, cx, cy + 68, "Android Desktop  •  Material You", 0xFFCAC4D0U, false, 14);
-
-        /* Material 3 Linear Progress Bar (280 x 6, pill radius 3) */
-        int bar_w = 280;
-        int bar_h = 6;
-        int bx    = cx - bar_w / 2;
-        int by    = cy + 108;
-
-        cv.fill_round_rect(bx, by, bar_w, bar_h, 3, 0xFF36343BU);
-        int fill_w = (bar_w * pct) / 100;
-        if (fill_w >= 6) {
-            cv.fill_round_rect(bx, by, fill_w, bar_h, 3, 0xFFD0BCFFU);
-        }
-
-        /* Stage caption + percentage */
-        int st_idx = (pct < 28) ? 0 : (pct < 58) ? 1 : (pct < 85) ? 2 : 3;
-        cos_font::draw_text_centered(cv, cx, by + 18, stages[st_idx], 0xFF938F99U, false, 13);
-
-        /* Bottom Powered-by Android / Bare-Metal badge */
-        cv.draw_vector_panel(cx - 118, scr_h - 54, 236, 28, 14,
-                             0xFF211F26U, 0xFF211F26U, 0xFF49454FU, 16);
-        cos_font::draw_text_centered(cv, cx, scr_h - 47, "Powered by C_OS Bare-Metal", 0xFFD0BCFFU, true, 12);
-
-        vbe_blit_full(buf);
-
-        /* Wait ~28 ms per frame (~35 FPS -> ~0.95s total, snappy and smooth!) */
-        while ((pit_get_ticks() - t_start) < 28U) {
-            cpu_hlt();
-        }
+        lv_timer_handler();
+        pit_sleep_ms(16);
     }
-
-    kfree(buf);
 }
 
 } // namespace cos_bootsplash
