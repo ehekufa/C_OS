@@ -74,6 +74,7 @@ double fmin(double x, double y);
 float  fminf(float x, float y);
 double fmax(double x, double y);
 float  fmaxf(float x, float y);
+double modf(double x, double* integer_part);
 double copysign(double x, double y);
 float  copysignf(float x, float y);
 
