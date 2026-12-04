@@ -15,6 +15,7 @@
 #include "mouse.h"
 #include "vfs.h"
 #include "bootsplash.hpp"
+#include "installer.hpp"
 #include "desktop.hpp"
 
 /* ==================== Freestanding C++ Runtime Support ==================== */
@@ -122,10 +123,14 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     /* Bring up the v86/Bochs NE2000 virtual Ethernet device and DHCP. */
     (void)network_init();
 
-    /* Run fast (~1s) Material You / Android graphical boot splash */
-    cos_bootsplash::run((int)mode->width, (int)mode->height);
+    /* Run the interactive, RAM-only installation flow before the boot animation. */
+    cos_installer::run_installer((int)mode->width, (int)mode->height);
 
-    /* Initialize & run Android Material Design 3 Desktop Environment */
+    /* Show the graphical boot animation, then perform first-run region/account setup. */
+    cos_bootsplash::run((int)mode->width, (int)mode->height);
+    cos_installer::run_oobe((int)mode->width, (int)mode->height);
+
+    /* Initialize & run the Windows-inspired C_OS desktop environment. */
     cos_desktop::init((int)mode->width, (int)mode->height);
     cos_desktop::run_loop();
 }

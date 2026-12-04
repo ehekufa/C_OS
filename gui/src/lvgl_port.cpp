@@ -146,13 +146,7 @@ static void keyboard_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
 
 void init_hal(int scr_w, int scr_h) {
     if (g_inited) {
-        /* Re-attach cursor onto new active screen if screen changed */
-        if (g_mouse_dev && cos_svg::cursor_img()) {
-            g_cursor_obj = lv_image_create(lv_layer_sys());
-            lv_image_set_src(g_cursor_obj, cos_svg::cursor_img());
-            lv_obj_remove_flag(g_cursor_obj, LV_OBJ_FLAG_CLICKABLE);
-            lv_indev_set_cursor(g_mouse_dev, g_cursor_obj);
-        }
+        /* The system layer belongs to the display, not the active screen. */
         return;
     }
 
