@@ -46,8 +46,16 @@ jobs:
             ls -lh build/kernel.elf c_os.iso
           else
             status=$?
-            tail_text="$(tail -n 40 "$build_log" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
-            echo "::error title=C_OS build failure::Exit $status. Final build output: $tail_text"
+            diagnostics="$(grep -Ei 'error:|undefined reference|no such file|not found|fatal|terminated|killed|make: \*\*\*|Error [0-9]+' "$build_log" | tail -n 20 || true)"
+            if [[ -z "$diagnostics" ]]; then
+              diagnostics="$(tail -n 5 "$build_log")"
+            fi
+            echo "::error title=C_OS build failure::Exit $status"
+            while IFS= read -r line; do
+              [[ -z "$line" ]] && continue
+              line="${line//%/%25}"
+              echo "::error title=C_OS build diagnostic::$line"
+            done <<< "$diagnostics"
             exit "$status"
           fi
 
