@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
 
 #ifndef DIRSEP
 #define DIRSEP '/'
