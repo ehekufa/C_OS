@@ -37,10 +37,19 @@ jobs:
             qemu-system-x86
 
       - name: Build bare-metal Kernel & Bootable ISO
+        shell: bash
         run: |
+          set -o pipefail
           make clean
-          make -j$(nproc) iso
-          ls -lh build/kernel.elf c_os.iso
+          build_log="$RUNNER_TEMP/c_os-build.log"
+          if make -j"$(nproc)" iso 2>&1 | tee "$build_log"; then
+            ls -lh build/kernel.elf c_os.iso
+          else
+            status=$?
+            tail_text="$(tail -n 40 "$build_log" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+            echo "::error title=C_OS build failure::Exit $status. Final build output: $tail_text"
+            exit "$status"
+          fi
 
       - name: Validate Multiboot1 & Multiboot2 headers
         run: |
