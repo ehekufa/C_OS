@@ -2,6 +2,7 @@
 #include "plutovg.h"
 #include "pmm.h"
 #include "string.h"
+#include "math.h"
 
 namespace cos_svg {
 
@@ -448,6 +449,32 @@ static void render_mini_browser_icons() {
     }
 }
 
+static float wallpaper_channel(uint32_t rgb, unsigned int shift) {
+    return (float)((rgb >> shift) & 0xFFU) / 255.0f;
+}
+
+static void fill_wallpaper_glow(plutovg_canvas_t* cv, float w, float h,
+                                float cx, float cy, float rx, float ry,
+                                uint32_t rgb, float opacity) {
+    float r = wallpaper_channel(rgb, 16);
+    float g = wallpaper_channel(rgb, 8);
+    float b = wallpaper_channel(rgb, 0);
+    plutovg_gradient_stop_t stops[2] = {
+        {0.0f, {r, g, b, opacity}},
+        {1.0f, {r, g, b, 0.0f}}
+    };
+
+    /* Map a unit circle to an ellipse in screen coordinates. */
+    plutovg_matrix_t ellipse;
+    plutovg_matrix_init(&ellipse, rx, 0.0f, 0.0f, ry, cx, cy);
+    plutovg_canvas_rect(cv, 0.0f, 0.0f, w, h);
+    plutovg_canvas_set_radial_gradient(cv, 0.0f, 0.0f, 1.0f,
+                                       0.0f, 0.0f, 0.0f,
+                                       PLUTOVG_SPREAD_METHOD_PAD,
+                                       stops, 2, &ellipse);
+    plutovg_canvas_fill(cv);
+}
+
 void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
     if (!g_wallpaper_buf) {
         g_wallpaper_buf = (uint32_t*)kmalloc((size_t)(scr_w * scr_h) * 4U);
@@ -459,54 +486,64 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
     float w = (float)scr_w;
     float h = (float)scr_h;
 
-    /* Palette pairs per wallpaper preset */
-    struct WpCols { float r0,g0,b0, r1,g1,b1, rw,gw,bw; };
-    static const WpCols pals[4] = {
-        {0.22f,0.12f,0.45f, 0.56f,0.46f,0.84f, 0.74f,0.64f,0.98f}, /* Material Violet Silk */
-        {0.08f,0.18f,0.42f, 0.18f,0.46f,0.78f, 0.38f,0.68f,0.96f}, /* Pixel Ocean Blue */
-        {0.04f,0.28f,0.28f, 0.12f,0.52f,0.50f, 0.34f,0.82f,0.78f}, /* Android Emerald Teal */
-        {0.34f,0.08f,0.25f, 0.78f,0.26f,0.18f, 0.98f,0.54f,0.32f}  /* Ubuntu Aubergine Sunset */
+    /* Colorways keep the four wallpaper presets while sharing the reference's
+       dark, atmospheric gradient-and-glow composition. */
+    struct WpPalette {
+        uint32_t base_start;
+        uint32_t base_end;
+        uint32_t center_glow;
+        uint32_t lower_left_glow;
+        uint32_t upper_right_glow;
+        uint32_t highlight;
     };
-    const WpCols& p = pals[(wp_idx >= 0 ? wp_idx : 0) % 4];
-    float dim = dark_mode ? 0.62f : 1.0f;
+    static const WpPalette palettes[4] = {
+        {0x21143BU, 0x080510U, 0x6653C4U, 0xA548C6U, 0x6045A5U, 0xC7B6FFU}, /* Violet Silk */
+        {0x0B2545U, 0x03080FU, 0x2A6FD6U, 0x7B3FD4U, 0x14A3C7U, 0x78C8FFU}, /* Pixel Ocean */
+        {0x082F37U, 0x030B11U, 0x168A8BU, 0x327A91U, 0x27B59BU, 0x91ECDDU}, /* Emerald Teal */
+        {0x321226U, 0x0A060DU, 0xBF4D6BU, 0x8539A4U, 0xEE6B3AU, 0xFFC18FU}  /* Ubuntu Sunset */
+    };
+    const WpPalette& p = palettes[(wp_idx >= 0 && wp_idx < 4) ? wp_idx : 0];
 
-    /* Base smooth diagonal linear gradient */
+    /* CSS-like 160-degree base gradient, with the dark end reached at 85%. */
+    const float dir_x = 0.34202014f; /* sin(20 degrees) */
+    const float dir_y = 0.93969262f; /* cos(20 degrees) */
+    float line_span = dir_x * w + dir_y * h;
+    float half_span = line_span * 0.5f;
+    float mid_x = w * 0.5f;
+    float mid_y = h * 0.5f;
     plutovg_gradient_stop_t bg_stops[2] = {
-        {0.0f, {p.r0 * dim, p.g0 * dim, p.b0 * dim, 1.0f}},
-        {1.0f, {p.r1 * dim, p.g1 * dim, p.b1 * dim, 1.0f}}
+        {0.0f, {wallpaper_channel(p.base_start, 16), wallpaper_channel(p.base_start, 8),
+                wallpaper_channel(p.base_start, 0), 1.0f}},
+        {0.85f, {wallpaper_channel(p.base_end, 16), wallpaper_channel(p.base_end, 8),
+                 wallpaper_channel(p.base_end, 0), 1.0f}}
     };
-    plutovg_canvas_rect(cv, 0, 0, w, h);
-    plutovg_canvas_set_linear_gradient(cv, 0, 0, w, h, PLUTOVG_SPREAD_METHOD_PAD, bg_stops, 2, nullptr);
+    plutovg_canvas_rect(cv, 0.0f, 0.0f, w, h);
+    plutovg_canvas_set_linear_gradient(cv,
+                                       mid_x - dir_x * half_span, mid_y - dir_y * half_span,
+                                       mid_x + dir_x * half_span, mid_y + dir_y * half_span,
+                                       PLUTOVG_SPREAD_METHOD_PAD, bg_stops, 2, nullptr);
     plutovg_canvas_fill(cv);
 
-    /* Flowing cubic-Bezier silk ribbon #1 */
-    plutovg_canvas_move_to(cv, 0, h * 0.52f);
-    plutovg_canvas_cubic_to(cv, w * 0.32f, h * 0.34f, w * 0.64f, h * 0.68f, w, h * 0.44f);
-    plutovg_canvas_line_to(cv, w, h);
-    plutovg_canvas_line_to(cv, 0, h);
-    plutovg_canvas_close_path(cv);
-    plutovg_canvas_set_rgba(cv, p.rw * dim, p.gw * dim, p.bw * dim, 0.22f);
-    plutovg_canvas_fill(cv);
+    /* Three soft, translucent radial fields match the supplied CSS wallpaper. */
+    float glow_opacity = dark_mode ? 0.84f : 1.0f;
+    fill_wallpaper_glow(cv, w, h, w * 0.80f, h * 0.26f,
+                        w * 0.42f * 0.60f, h * 0.42f * 0.60f,
+                        p.upper_right_glow, glow_opacity);
+    fill_wallpaper_glow(cv, w, h, w * 0.24f, h * 0.74f,
+                        w * 0.38f * 0.62f, h * 0.38f * 0.62f,
+                        p.lower_left_glow, glow_opacity);
+    fill_wallpaper_glow(cv, w, h, w * 0.50f, h * 0.42f,
+                        w * 0.55f * 0.62f, h * 0.45f * 0.62f,
+                        p.center_glow, glow_opacity);
 
-    /* Flowing cubic-Bezier silk ribbon #2 */
-    plutovg_canvas_move_to(cv, 0, h * 0.74f);
-    plutovg_canvas_cubic_to(cv, w * 0.38f, h * 0.88f, w * 0.70f, h * 0.56f, w, h * 0.70f);
-    plutovg_canvas_line_to(cv, w, h);
-    plutovg_canvas_line_to(cv, 0, h);
-    plutovg_canvas_close_path(cv);
-    plutovg_canvas_set_rgba(cv, p.r0 * dim * 0.8f, p.g0 * dim * 0.8f, p.b0 * dim * 0.8f, 0.30f);
-    plutovg_canvas_fill(cv);
-
-    /* Soft ambient Material You radial orb */
-    plutovg_gradient_stop_t orb[2] = {
-        {0.0f, {1.0f, 0.94f, 1.0f, dark_mode ? 0.10f : 0.18f}},
-        {1.0f, {1.0f, 0.94f, 1.0f, 0.0f}}
-    };
-    plutovg_canvas_circle(cv, w * 0.48f, h * 0.42f, h * 0.36f);
-    plutovg_canvas_set_radial_gradient(cv, w * 0.48f, h * 0.42f, h * 0.36f,
-                                       w * 0.48f, h * 0.42f, 4.0f,
-                                       PLUTOVG_SPREAD_METHOD_PAD, orb, 2, nullptr);
-    plutovg_canvas_fill(cv);
+    /* The reference's final, subtle blue-white bloom is a circular overlay. */
+    float far_x = w * 0.50f;
+    float far_y = h * 0.55f;
+    float highlight_radius = sqrtf(far_x * far_x + far_y * far_y) * 0.55f;
+    float highlight_opacity = dark_mode ? 0.10f : 0.16f;
+    fill_wallpaper_glow(cv, w, h, w * 0.50f, h * 0.45f,
+                        highlight_radius, highlight_radius,
+                        p.highlight, highlight_opacity);
 
     plutovg_canvas_destroy(cv);
     plutovg_surface_destroy(surf);
