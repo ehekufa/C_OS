@@ -1,5 +1,6 @@
 #include "desktop.hpp"
 #include "cos_lvgl.hpp"
+#include "network.h"
 #include "vbe.h"
 #include "pit.h"
 #include "rtc.h"
@@ -673,6 +674,7 @@ void init(int sw, int sh) {
 
 void run_loop() {
     while (true) {
+        network_poll();
         cos_lvgl::poll_scroll_wheel();
         lv_timer_handler();
         __asm__ volatile("hlt");

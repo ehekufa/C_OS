@@ -22,4 +22,3 @@ gdt_flush:
     ret
 
 .section .note.GNU-stack,"",@progbits
-

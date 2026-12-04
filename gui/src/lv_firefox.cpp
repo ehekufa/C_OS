@@ -5,6 +5,9 @@
 #include "vbe.h"
 #include "string.h"
 #include "stdio.h"
+#include "network.h"
+#include "http_client.h"
+#include "web_page.hpp"
 
 namespace cos_apps {
 
@@ -91,6 +94,21 @@ static const char* title_for_url(const char* url) {
     if (strncmp(url, "search://", 9) == 0)
         return "Google Search";
     return url;
+}
+
+static bool is_web_url(const char* url) {
+    return url && (strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0);
+}
+
+static void start_or_cancel_web_request(const char* url) {
+    if (is_web_url(url)) {
+        cos_web::begin(url);
+        (void)http_client_start(url);
+        cos_web::set_http_generation(http_client_generation());
+    } else {
+        http_client_cancel();
+        cos_web::begin(nullptr);
+    }
 }
 
 static void append_char(char* out, size_t out_sz, size_t* used, char c) {
@@ -183,6 +201,7 @@ static void ff_push_url(int tab_idx, const char* raw_url, bool push_hist = true)
 
     strncpy(t.title, title_for_url(t.url), sizeof(t.title) - 1);
     t.title[sizeof(t.title) - 1] = '\0';
+    if (tab_idx == g_ff.active_tab) start_or_cancel_web_request(t.url);
 
     if (push_hist) {
         if (t.hist_pos + 1 < 8) {
@@ -199,6 +218,7 @@ static void on_tab_select_cb(lv_event_t* e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     if (idx >= 0 && idx < g_ff.tab_count) {
         g_ff.active_tab = idx;
+        start_or_cancel_web_request(g_ff.tabs[idx].url);
         ff_render_all();
     }
 }
@@ -216,6 +236,7 @@ static void on_tab_close_cb(lv_event_t* e) {
     }
     g_ff.tab_count--;
     if (g_ff.active_tab >= g_ff.tab_count) g_ff.active_tab = g_ff.tab_count - 1;
+    start_or_cancel_web_request(g_ff.tabs[g_ff.active_tab].url);
     ff_render_all();
 }
 
@@ -227,6 +248,7 @@ static void on_new_tab_cb(lv_event_t* e) {
     g_ff.tabs[idx].hist_pos = -1;
     ff_push_url(idx, "about:home");
     g_ff.active_tab = idx;
+    start_or_cancel_web_request(g_ff.tabs[idx].url);
     ff_render_all();
 }
 
@@ -260,6 +282,7 @@ static void on_fwd_cb(lv_event_t* e) {
 
 static void on_reload_cb(lv_event_t* e) {
     (void)e;
+    start_or_cancel_web_request(g_ff.tabs[g_ff.active_tab].url);
     ff_render_all();
 }
 
@@ -544,6 +567,117 @@ static void render_google_page(lv_obj_t* vp, const char* url, bool dark,
     lv_obj_set_style_text_color(note, lv_color_hex(fg_sub), 0);
 }
 
+static void render_remote_web_page(lv_obj_t* vp, const char* url, bool dark,
+                                   const cos_lvgl::Fonts& f) {
+    uint32_t card_bg = dark ? 0x262530 : 0xFFFFFF;
+    uint32_t border = dark ? 0x3B3948 : 0xE2E0EC;
+    uint32_t fg_main = dark ? 0xFBFBFE : 0x202124;
+    uint32_t fg_sub = dark ? 0xB1AFBF : 0x5F6368;
+
+    lv_obj_set_style_bg_image_src(vp, nullptr, 0);
+    lv_obj_set_style_bg_color(vp, lv_color_hex(dark ? 0x1C1B22 : 0xF9F9FB), 0);
+    lv_obj_set_style_bg_opa(vp, LV_OPA_COVER, 0);
+
+    lv_obj_t* status_card = make_card(vp, 100, card_bg, border);
+    lv_obj_set_flex_flow(status_card, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(status_card, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(status_card, 10, 0);
+
+    lv_obj_t* heading = lv_label_create(status_card);
+    lv_label_set_text(heading, cos_web::has_document() ? cos_web::title() : "Connecting to site");
+    lv_obj_set_style_text_font(heading, f.med_15, 0);
+    lv_obj_set_style_text_color(heading, lv_color_hex(fg_main), 0);
+
+    char status[256];
+    if (http_client_state() == HTTP_CLIENT_COMPLETE) {
+        snprintf(status, sizeof(status), "HTTP %d  •  %s  •  %s",
+                 http_client_response_code(), http_client_is_secure() ? "HTTPS" : "HTTP",
+                 cos_web::status_text());
+    } else {
+        snprintf(status, sizeof(status), "%s  •  %s  •  %s",
+                 http_client_state_text(), cos_web::status_text(), network_status_text());
+    }
+    lv_obj_t* state_label = lv_label_create(status_card);
+    lv_label_set_long_mode(state_label, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(state_label, status);
+    lv_obj_set_style_text_font(state_label, f.reg_12, 0);
+    lv_obj_set_style_text_color(state_label, lv_color_hex(
+        http_client_state() == HTTP_CLIENT_ERROR ||
+        http_client_state() == HTTP_CLIENT_HTTPS_UNSUPPORTED ? 0xD04A4A : fg_sub), 0);
+
+    lv_obj_t* address = lv_label_create(status_card);
+    lv_label_set_long_mode(address, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(address, lv_pct(100));
+    lv_label_set_text(address, url ? url : "");
+    lv_obj_set_style_text_font(address, f.reg_12, 0);
+    lv_obj_set_style_text_color(address, lv_color_hex(fg_sub), 0);
+
+    if (cos_web::has_document()) {
+        cos_web::render(vp, dark, f, on_nav_link_cb);
+    } else {
+        lv_obj_t* note = lv_label_create(vp);
+        lv_obj_set_width(note, lv_pct(100));
+        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+        const char* message = http_client_state() == HTTP_CLIENT_ERROR ||
+                              http_client_state() == HTTP_CLIENT_HTTPS_UNSUPPORTED
+                            ? http_client_state_text()
+                            : "Loading the document and its page resources. v86 previews need an active network relay and DHCP lease.";
+        lv_label_set_text(note, message);
+        lv_obj_set_style_text_font(note, f.reg_14, 0);
+        lv_obj_set_style_text_color(note, lv_color_hex(fg_sub), 0);
+    }
+}
+
+static void ff_http_refresh_timer(lv_timer_t* timer) {
+    (void)timer;
+    if (!g_ff.root || g_ff.active_tab < 0 || g_ff.active_tab >= g_ff.tab_count) return;
+    const char* url = g_ff.tabs[g_ff.active_tab].url;
+    if (!is_web_url(url)) return;
+
+    static uint32_t last_generation = 0xFFFFFFFFU;
+    static int last_state = -1;
+    static uint32_t handled_terminal_generation = 0xFFFFFFFFU;
+    bool changed = false;
+    uint32_t generation = http_client_generation();
+    http_client_state_t state = http_client_state();
+
+    bool terminal = state == HTTP_CLIENT_COMPLETE || state == HTTP_CLIENT_ERROR ||
+                    state == HTTP_CLIENT_HTTPS_UNSUPPORTED || state == HTTP_CLIENT_REDIRECT;
+    if (terminal && generation != handled_terminal_generation) {
+        size_t body_length = 0;
+        const char* body = http_client_response_body(&body_length);
+        cos_web::on_http_result(generation, state, http_client_current_url(),
+                                http_client_content_type(), body, body_length,
+                                http_client_response_truncated());
+        handled_terminal_generation = generation;
+        changed = true;
+    }
+
+    char resource[1024];
+    if (cos_web::next_resource_url(resource, sizeof(resource))) {
+        (void)http_client_start(resource);
+        cos_web::set_http_generation(http_client_generation());
+        changed = true;
+    }
+
+    if (cos_web::has_document()) {
+        FfTab& active = g_ff.tabs[g_ff.active_tab];
+        const char* page_title = cos_web::title();
+        strncpy(active.title, page_title, sizeof(active.title) - 1);
+        active.title[sizeof(active.title) - 1] = '\0';
+    }
+
+    generation = http_client_generation();
+    state = http_client_state();
+    if (generation != last_generation || (int)state != last_state) {
+        last_generation = generation;
+        last_state = (int)state;
+        changed = true;
+    }
+    if (changed) ff_render_all();
+}
+
 static void render_viewport_content() {
     if (!g_ff.viewport) return;
     lv_obj_clean(g_ff.viewport);
@@ -560,6 +694,12 @@ static void render_viewport_content() {
     lv_obj_set_style_bg_color(g_ff.viewport, lv_color_hex(vp_bg), 0);
 
     const char* url = g_ff.tabs[g_ff.active_tab].url;
+
+    /* Remote HTTP/HTTPS documents are fetched asynchronously and rendered as pages. */
+    if (is_web_url(url)) {
+        render_remote_web_page(g_ff.viewport, url, dark, f);
+        return;
+    }
 
     /* 1. FIREFOX HOME (about:home / about:newtab) */
     if (strcmp(url, "about:home") == 0 || strcmp(url, "about:newtab") == 0) {
@@ -619,15 +759,16 @@ static void render_viewport_content() {
         lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
 
         struct Shortcut { const char* name; const char* sub; const char* link; uint32_t badge; };
-        static const Shortcut sc[6] = {
+        static const Shortcut sc[7] = {
             {"Mozilla",     "mozilla.org",       "https://www.mozilla.org",         0x7542E5},
             {"Ubuntu 25.10","ubuntu.com",        "https://ubuntu.com",              0xE95420},
             {"C_OS GitHub", "ehekufa/C_OS",      "https://github.com/ehekufa/C_OS", 0x24292F},
+            {"HTTP Test",   "neverssl.com",      "http://neverssl.com",             0x00875A},
             {"Local HTML",  "/home/user/index",  "file:///home/user/index.html",    0x00875A},
             {"Preferences", "about:config",      "about:config",                    0x0060DF},
             {"Diagnostics", "about:support",     "about:support",                   0x952BB9}
         };
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             lv_obj_t* tile = lv_button_create(grid);
             lv_obj_set_size(tile, 210, 82);
             lv_obj_set_style_bg_color(tile, lv_color_hex(card_bg), 0);
@@ -827,16 +968,21 @@ static void render_viewport_content() {
         lv_obj_set_style_text_font(dh, f.med_22, 0);
         lv_obj_set_style_text_color(dh, lv_color_hex(fg_main), 0);
 
-        char buf[512];
+        char ip_text[20] = "Not assigned";
+        (void)network_get_ipv4(ip_text, sizeof(ip_text));
+        char buf[640];
         snprintf(buf, sizeof(buf),
             "Application:           Mozilla Firefox Quantum (C_OS Bare-Metal Edition)\n"
             "GUI Toolkit:           LVGL v9.6.0 (LV_USE_DRAW_SW + Flexbox + Partial Refresh)\n"
             "2D Vector / SVG:       PlutoVG v1.3.3 (FreeType ftgrays analytical AA)\n"
             "Font Rasterizer:       LVGL TinyTTF (Ubuntu-Regular / Medium / Mono .ttf)\n"
             "Display Framebuffer:   %ux%ux%u Linear Framebuffer (BGA / VBE)\n"
-            "Kernel Heap Memory:    %u KB used / %u KB total",
+            "Kernel Heap Memory:    %u KB used / %u KB total\n"
+            "Network:               %s\n"
+            "IPv4 address:          %s",
             vm ? vm->width : 0, vm ? vm->height : 0, vm ? vm->bpp : 0,
-            memory_get_used_bytes() / 1024U, memory_get_heap_size_bytes() / 1024U);
+            memory_get_used_bytes() / 1024U, memory_get_heap_size_bytes() / 1024U,
+            network_status_text(), ip_text);
 
         lv_obj_t* dl = lv_label_create(diag);
         lv_label_set_text(dl, buf);
@@ -845,7 +991,7 @@ static void render_viewport_content() {
         return;
     }
 
-    /* Unknown explicit URLs cannot be fetched yet: this OS has no network stack. */
+    /* Unsupported schemes stay local; remote navigation is HTTP or HTTPS only. */
     lv_obj_t* unavailable = make_card(g_ff.viewport, 96, card_bg, bdr_col);
     lv_obj_t* uh = lv_label_create(unavailable);
     lv_label_set_text(uh, "Page unavailable");
@@ -862,7 +1008,7 @@ static void render_viewport_content() {
     lv_obj_t* reason = lv_label_create(unavailable);
     lv_obj_set_width(reason, lv_pct(100));
     lv_label_set_long_mode(reason, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(reason, "C_OS can open local VFS pages and route searches to Google, but live websites require network support that is not available yet.");
+    lv_label_set_text(reason, "C_OS opens local VFS pages and supports HTTP/HTTPS. Internet access still needs an active v86 network relay and DHCP lease.");
     lv_obj_set_style_text_font(reason, f.reg_14, 0);
     lv_obj_set_style_text_color(reason, lv_color_hex(fg_sub), 0);
 }
@@ -960,6 +1106,7 @@ static void ff_render_all() {
 
 void build_firefox(lv_obj_t* content_root) {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
+    http_client_cancel();
     memset(&g_ff, 0, sizeof(g_ff));
     g_ff.root = content_root;
     g_ff.gh_stars = 128;
@@ -1108,6 +1255,8 @@ void build_firefox(lv_obj_t* content_root) {
     lv_obj_set_style_pad_row(g_ff.viewport, 14, 0);
 
     ff_render_all();
+    static lv_timer_t* network_refresh_timer = nullptr;
+    if (!network_refresh_timer) network_refresh_timer = lv_timer_create(ff_http_refresh_timer, 250, nullptr);
 }
 
 void firefox_navigate(const char* url) {

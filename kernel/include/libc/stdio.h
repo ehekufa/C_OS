@@ -27,6 +27,9 @@ int    sprintf(char* str, const char* format, ...);
 int    sscanf(const char* str, const char* format, ...);
 int    printf(const char* format, ...);
 int    fprintf(FILE* stream, const char* format, ...);
+int    vfprintf(FILE* stream, const char* format, va_list args);
+int    putchar(int c);
+int    fputc(int c, FILE* stream);
 
 FILE*  fopen(const char* pathname, const char* mode);
 int    fclose(FILE* stream);

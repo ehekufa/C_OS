@@ -9,6 +9,7 @@
 #include "rtc.h"
 #include "pci.h"
 #include "cpu.h"
+#include "network.h"
 #include "vbe.h"
 #include "keyboard.h"
 #include "mouse.h"
@@ -117,6 +118,9 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
 
     /* Enable hardware interrupts (PIT 1000Hz, PS/2 Keyboard, PS/2 Mouse) */
     cpu_sti();
+
+    /* Bring up the v86/Bochs NE2000 virtual Ethernet device and DHCP. */
+    (void)network_init();
 
     /* Run fast (~1s) Material You / Android graphical boot splash */
     cos_bootsplash::run((int)mode->width, (int)mode->height);

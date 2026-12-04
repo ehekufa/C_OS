@@ -195,4 +195,3 @@ longjmp:
     jmp dword ptr [edx + 20]
 
 .section .note.GNU-stack,"",@progbits
-

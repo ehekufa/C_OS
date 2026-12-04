@@ -28,4 +28,9 @@
 #define PRIX32 "X"
 #define PRIX64 "llX"
 
+#define PRIdPTR "d"
+#define PRIuPTR "u"
+#define PRIxPTR "x"
+#define PRIXPTR "X"
+
 #endif

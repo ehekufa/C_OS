@@ -50,7 +50,8 @@ jobs:
 
       - name: Smoke-test boot in headless QEMU (verify zero triple-fault)
         run: |
-          timeout 4s qemu-system-i386 -cdrom c_os.iso -m 256M -vga std -display none -no-reboot || [ $? -eq 124 ]
+          timeout 4s qemu-system-i386 -cdrom c_os.iso -m 256M -vga std -display none -no-reboot \
+            -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
           echo "QEMU bare-metal boot smoke test passed!"
 
       - name: Upload Bootable ISO Artifact

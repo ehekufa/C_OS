@@ -95,10 +95,12 @@
 
 /* Disable external OS-specific codecs/drivers */
 #define LV_USE_FS_STDIO         0
+#define LV_USE_FS_MEMFS         1
+#define LV_FS_MEMFS_LETTER      'M'
 #define LV_USE_FS_POSIX         0
-#define LV_USE_LODEPNG          0
+#define LV_USE_LODEPNG          1
 #define LV_USE_LIBPNG           0
-#define LV_USE_TJPGD            0
+#define LV_USE_TJPGD            1
 #define LV_USE_LIBJPEG_TURBO    0
 #define LV_USE_BMP              0
 #define LV_USE_GIF              0

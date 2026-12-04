@@ -146,4 +146,3 @@ irq_common_stub:
     iretd
 
 .section .note.GNU-stack,"",@progbits
-
