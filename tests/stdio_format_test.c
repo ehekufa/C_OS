@@ -60,13 +60,16 @@ int main(void) {
     CHECK_FORMAT("alternate float", "%#.0f", 2.0);
     CHECK_FORMAT("special floats", "%F %E", NAN, INFINITY);
 
-    char expected[5];
-    char actual[5];
-    int expected_count = snprintf(expected, sizeof(expected), "%s", "abcdef");
-    int actual_count = cos_snprintf(actual, sizeof(actual), "%s", "abcdef");
-    if (expected_count != actual_count || strcmp(expected, actual) != 0)
-        return fail("truncated buffer", expected, actual, expected_count, actual_count);
+    char truncated_expected[5];
+    char truncated_actual[5];
+    int expected_count = snprintf(truncated_expected, sizeof(truncated_expected), "%s", "abcdef");
+    int actual_count = cos_snprintf(truncated_actual, sizeof(truncated_actual), "%s", "abcdef");
+    if (expected_count != actual_count || strcmp(truncated_expected, truncated_actual) != 0)
+        return fail("truncated buffer", truncated_expected, truncated_actual,
+                    expected_count, actual_count);
 
+    char expected[256];
+    char actual[256];
     expected_count = sprintf(expected, "formatted %u", 17U);
     actual_count = cos_sprintf(actual, "formatted %u", 17U);
     if (expected_count != actual_count || strcmp(expected, actual) != 0)
