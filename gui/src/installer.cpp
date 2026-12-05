@@ -123,78 +123,57 @@ static void draw_button(int x, int y, int w, int h, const char* label, bool prim
 
 static void draw_paragraph(const char* text, int x, int y, int width, int max_lines,
                            int size, uint32_t color) {
-    if (!text) return;
+    if (!text || width <= 0 || max_lines <= 0) return;
     int line_h = cos_gfx::font_line_height(size);
     char line[256];
     size_t used = 0;
     const char* p = text;
     int drawn = 0;
-#ifdef VECTRAS_BOOT_TEST
-    const bool trace_paragraph = g_flow == INSTALL_FLOW && g_page == 1;
-    int paragraph_steps = 0;
-#endif
     while (*p && drawn < max_lines) {
-#ifdef VECTRAS_BOOT_TEST
-        if (trace_paragraph && (paragraph_steps++ % 8) == 0)
-            vectras_boot_test_report("installer-paragraph-progress");
-#endif
+        if (*p == '\r') { ++p; continue; }
         if (*p == '\n') {
             line[used] = '\0';
-#ifdef VECTRAS_BOOT_TEST
-            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-start");
-#endif
             cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
-#ifdef VECTRAS_BOOT_TEST
-            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-done");
-#endif
             ++drawn; used = 0; ++p; continue;
         }
         if (*p == ' ' || *p == '\t') {
-            if (used && line[used - 1] != ' ') line[used++] = ' ';
+            if (used && line[used - 1] != ' ' && used < sizeof(line) - 1)
+                line[used++] = ' ';
             ++p; continue;
         }
         const char* start = p;
         while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') ++p;
         size_t n = (size_t)(p - start);
-        if (n > sizeof(line) - used - 2) n = sizeof(line) - used - 2;
-        char test[256];
+
+        /* Keep both scratch strings bounded even for a single oversized word. */
+        if (used >= sizeof(line) - 2) {
+            line[used] = '\0';
+            cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+            ++drawn; used = 0;
+            if (drawn >= max_lines) break;
+        }
+        char test[sizeof(line)];
         size_t test_len = used;
         if (test_len) test[test_len++] = ' ';
-        memcpy(test + test_len, start, n); test[test_len + n] = '\0';
-        bool wraps = false;
-        if (used) {
-#ifdef VECTRAS_BOOT_TEST
-            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-width-start");
-#endif
-            wraps = cos_gfx::text_width(test, size) > width;
-#ifdef VECTRAS_BOOT_TEST
-            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-width-done");
-#endif
-        }
-        if (wraps) {
+        size_t test_copy = sizeof(test) - test_len - 1;
+        if (n > test_copy) n = test_copy;
+        memcpy(test + test_len, start, n);
+        test[test_len + n] = '\0';
+        if (used && cos_gfx::text_width(test, size) > width) {
             line[used] = '\0';
-#ifdef VECTRAS_BOOT_TEST
-            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-start");
-#endif
             cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
-#ifdef VECTRAS_BOOT_TEST
-            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-done");
-#endif
             ++drawn; used = 0;
+            if (drawn >= max_lines) break;
         }
         if (used) line[used++] = ' ';
-        if (n > sizeof(line) - used - 1) n = sizeof(line) - used - 1;
-        memcpy(line + used, start, n); used += n;
+        size_t line_copy = sizeof(line) - used - 1;
+        if (n > line_copy) n = line_copy;
+        memcpy(line + used, start, n);
+        used += n;
     }
     if (used && drawn < max_lines) {
         line[used] = '\0';
-#ifdef VECTRAS_BOOT_TEST
-        if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-start");
-#endif
         cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
-#ifdef VECTRAS_BOOT_TEST
-        if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-done");
-#endif
     }
 }
 
@@ -330,14 +309,52 @@ static void draw_setup() {
 #ifdef VECTRAS_BOOT_TEST
         vectras_boot_test_report("installer-page-1-panel-drawn");
 #endif
-        draw_paragraph(storage_get_state() == STORAGE_STATE_IO_ERROR
-            ? tr("Это предварительная Live-сборка C_OS. ATA сообщил об ошибке; проверьте диск и резервные копии. Нераспознанные носители не изменяются. Это не полноценная установка ОС.",
-                 "This is a preview Live build. ATA reported an I/O error; check your disk and backups. Unrecognized media is not modified. This is not a full OS installation.")
-            : tr("Это предварительная Live-сборка C_OS. Если подключен пустой raw IDE-диск до 64 МиБ, C_OS может сохранять VFS-снимки и параметры в C_OSFS. ОС продолжает загружаться с ISO. Нераспознанные диски не изменяются. Это не полноценная установка и не резервная копия.",
-                 "This is a preview Live build. If a blank raw IDE disk up to 64 MiB is attached, C_OS can store VFS snapshots and preferences in C_OSFS. The OS still boots from ISO. Unrecognized disks are left untouched. This is not a full install or a backup."),
-            content_x + 16, content_y + 64, content_w - 32, 8, 14, 0x4E5E72U);
+        const char* terms_lines[8];
+        int terms_line_count = 0;
+        if (storage_get_state() == STORAGE_STATE_IO_ERROR) {
+            if (g_language_russian) {
+                terms_lines[0] = "Live-сборка C_OS.";
+                terms_lines[1] = "ATA сообщил об ошибке.";
+                terms_lines[2] = "Проверьте диск и резервные";
+                terms_lines[3] = "копии. Неизвестный носитель";
+                terms_lines[4] = "не изменяется.";
+                terms_lines[5] = "Это не полноценная установка.";
+                terms_line_count = 6;
+            } else {
+                terms_lines[0] = "Preview Live build.";
+                terms_lines[1] = "ATA reported an I/O error.";
+                terms_lines[2] = "Check the disk and backups.";
+                terms_lines[3] = "Unknown media stays unchanged.";
+                terms_lines[4] = "Not a full OS installation.";
+                terms_line_count = 5;
+            }
+        } else if (g_language_russian) {
+            terms_lines[0] = "Live-сборка C_OS.";
+            terms_lines[1] = "Пустой raw IDE-диск до 64 МиБ";
+            terms_lines[2] = "может хранить снимки C_OSFS";
+            terms_lines[3] = "и параметры.";
+            terms_lines[4] = "ОС загружается с ISO.";
+            terms_lines[5] = "Неизвестные диски остаются";
+            terms_lines[6] = "без изменений.";
+            terms_lines[7] = "Это не установка и не копия.";
+            terms_line_count = 8;
+        } else {
+            terms_lines[0] = "Preview Live build.";
+            terms_lines[1] = "Blank raw IDE disks up to 64 MiB";
+            terms_lines[2] = "may store C_OSFS snapshots";
+            terms_lines[3] = "and settings.";
+            terms_lines[4] = "The OS still boots from ISO.";
+            terms_lines[5] = "Unrecognized disks are left";
+            terms_lines[6] = "unchanged.";
+            terms_lines[7] = "Not a full install or backup.";
+            terms_line_count = 8;
+        }
+        for (int i = 0; i < terms_line_count; ++i) {
+            cos_gfx::draw_text(content_x + 16, content_y + 64 + i * 20,
+                               terms_lines[i], 12, 0x4E5E72U);
+        }
 #ifdef VECTRAS_BOOT_TEST
-        vectras_boot_test_report("installer-page-1-paragraph-drawn");
+        vectras_boot_test_report("installer-page-1-copy-drawn");
 #endif
         cos_gfx::fill_round_rect({content_x, content_y + 256, 26, 26}, 6,
                                   g_license_accepted ? 0x176FE5U : 0xFFFFFFFFU);
