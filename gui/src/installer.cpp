@@ -578,8 +578,8 @@ static void pump(bool installer) {
             g_last_draw = now;
         }
 #ifdef VECTRAS_BOOT_TEST
-        /* Drive one logical Enter per rendered UI state; CI must not rely on
-           QEMU key routing or PIT timing to advance the first-run screens. */
+        /* Simulate one UI click per rendered state; CI must not rely on QEMU
+           input routing or PIT timing to advance the first-run screens. */
         int test_flow = g_flow == INSTALL_FLOW ? 0 : 1;
         bool test_terms_accepted =
             g_flow == INSTALL_FLOW && g_page == 1 && g_license_accepted;
@@ -588,10 +588,20 @@ static void pump(bool installer) {
             test_last_auto_flow = test_flow;
             test_last_auto_page = g_page;
             test_last_auto_terms_accepted = test_terms_accepted;
-            key_event_t test_key = {};
-            test_key.ascii = '\n';
-            test_key.pressed = true;
-            handle_key(test_key);
+
+            const int card_w = min_i(940, g_screen_w - 36);
+            const int card_h = min_i(570, g_screen_h - 36);
+            const int card_x = (g_screen_w - card_w) / 2;
+            const int card_y = (g_screen_h - card_h) / 2;
+            const int footer_y = card_y + card_h - 68;
+            if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
+                const int content_x = card_x + 40;
+                const int content_y = card_y + 158;
+                click_at(content_x + 10, content_y + 260);
+            } else {
+                click_at(card_x + card_w - 102, footer_y + 21);
+            }
+            vectras_boot_test_report("setup-test-input");
         }
 #else
         __asm__ volatile("hlt");
