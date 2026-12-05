@@ -539,6 +539,37 @@ static void click_at(int x, int y) {
     g_dirty = true;
 }
 
+#ifdef VECTRAS_BOOT_TEST
+static void test_click_language_russian() {
+    int card_w = min_i(940, g_screen_w - 36);
+    int card_x = (g_screen_w - card_w) / 2;
+    int content_x = card_x + 40;
+    int card_h = min_i(570, g_screen_h - 36);
+    int content_y = (g_screen_h - card_h) / 2 + 158;
+    int choice_w = (card_w - 80 - 16) / 2;
+    int choice_y = content_y + 112;
+    click_at(content_x + choice_w / 2, choice_y + 47);
+}
+
+static void test_click_terms_checkbox() {
+    int card_w = min_i(940, g_screen_w - 36);
+    int card_x = (g_screen_w - card_w) / 2;
+    int content_x = card_x + 40;
+    int card_h = min_i(570, g_screen_h - 36);
+    int content_y = (g_screen_h - card_h) / 2 + 158;
+    click_at(content_x + 10, content_y + 270);
+}
+
+static void test_click_next_button() {
+    int card_w = min_i(940, g_screen_w - 36);
+    int card_x = (g_screen_w - card_w) / 2;
+    int card_h = min_i(570, g_screen_h - 36);
+    int card_y = (g_screen_h - card_h) / 2;
+    int footer_y = card_y + card_h - 68;
+    click_at(card_x + card_w - 102, footer_y + 21);
+}
+#endif
+
 static void handle_key(const key_event_t& ev) {
     if (!ev.pressed) return;
     if (ev.key == KEY_LEFT || ev.key == KEY_UP) {
@@ -661,19 +692,11 @@ static void pump(bool installer) {
             (uint32_t)(pit_get_ticks() - test_auto_idle_start) >= 5000U) {
             test_auto_idle_pending = false;
             if (g_flow == INSTALL_FLOW && g_page == 0 && !g_language_russian) {
-                int card_w = min_i(940, g_screen_w - 36);
-                int card_x = (g_screen_w - card_w) / 2;
-                int content_x = card_x + 40;
-                int content_y = (g_screen_h - min_i(570, g_screen_h - 36)) / 2 + 158;
-                int content_w = card_w - 80;
-                int choice_w = (content_w - 16) / 2;
-                int choice_y = content_y + 112;
-                click_at(content_x + choice_w / 2, choice_y + 47);
+                test_click_language_russian();
             } else if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
-                g_license_accepted = true;
-                g_dirty = true;
+                test_click_terms_checkbox();
             } else {
-                next_page();
+                test_click_next_button();
             }
         }
 #endif
