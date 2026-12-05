@@ -538,9 +538,9 @@ static void pump(bool installer) {
 #ifdef VECTRAS_BOOT_TEST
     int test_last_reported_page = -1;
     bool test_terms_reported = false;
-    bool test_auto_input_scheduled = false;
-    int test_auto_inputs_remaining = installer ? 4 : 3;
-    uint32_t test_next_auto_input_tick = 0;
+    int test_last_auto_flow = -1;
+    int test_last_auto_page = -1;
+    bool test_last_auto_terms_accepted = false;
     static const char* install_page_events[] = {
         "installer-page-0", "installer-page-1", "installer-page-2"
     };
@@ -573,27 +573,29 @@ static void pump(bool installer) {
                 vectras_boot_test_report("installer-terms-accepted");
                 test_terms_reported = true;
             }
-            if (!test_auto_input_scheduled) {
-                test_next_auto_input_tick = now + 50U;
-                test_auto_input_scheduled = true;
-            }
 #endif
             g_dirty = false;
             g_last_draw = now;
         }
 #ifdef VECTRAS_BOOT_TEST
-        /* Deterministically traverse setup pages in CI without QEMU input routing. */
-        if (test_auto_inputs_remaining > 0 &&
-            (int32_t)(now - test_next_auto_input_tick) >= 0) {
+        /* Drive one logical Enter per rendered UI state; CI must not rely on
+           QEMU key routing or PIT timing to advance the first-run screens. */
+        int test_flow = g_flow == INSTALL_FLOW ? 0 : 1;
+        bool test_terms_accepted =
+            g_flow == INSTALL_FLOW && g_page == 1 && g_license_accepted;
+        if (test_flow != test_last_auto_flow || g_page != test_last_auto_page ||
+            test_terms_accepted != test_last_auto_terms_accepted) {
+            test_last_auto_flow = test_flow;
+            test_last_auto_page = g_page;
+            test_last_auto_terms_accepted = test_terms_accepted;
             key_event_t test_key = {};
             test_key.ascii = '\n';
             test_key.pressed = true;
             handle_key(test_key);
-            --test_auto_inputs_remaining;
-            test_next_auto_input_tick = now + 100U;
         }
-#endif
+#else
         __asm__ volatile("hlt");
+#endif
     }
 }
 
