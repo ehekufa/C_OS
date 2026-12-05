@@ -93,7 +93,19 @@ jobs:
             -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
           echo "QEMU bare-metal boot smoke test passed!"
 
-      - name: Exercise Vectras-profile first-run setup in QEMU
+      - name: Download pinned Vectras Community BIOS test fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bios_path=build/test-fixtures/bios-vectras.bin
+          mkdir -p "$(dirname "$bios_path")"
+          gh api 'repos/xoureldeen/Vectras-VM-Android/contents/app/src/main/assets/firmware/bios-vectras.bin?ref=99d91669b87e8e7923f71d690bb20339cbd1b6a3' \
+            --jq '.content' | base64 --decode > "$bios_path"
+          echo '9006773e8d2f0b4e4c74a4831e1c45a59ff61fd0c0978c3b2a7da2c9b7370ecb  '"$bios_path" | sha256sum --check
+          test "$(stat -c '%s' "$bios_path")" -eq 262144
+          echo "VECTRAS_BIOS=$bios_path" >> "$GITHUB_ENV"
+
+      - name: Exercise actual Vectras CVBI boot profile in QEMU
         run: make vectras-boot-test
 
       - name: Run CPL3 process-boundary smoke tests in QEMU

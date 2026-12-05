@@ -113,7 +113,7 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
         process.wait(timeout=5)
 
 
-def run_boot_phase(iso: Path, qemu: str, disk_path: Path, root: Path,
+def run_boot_phase(iso: Path, qemu: str, bios: Path | None, disk_path: Path, root: Path,
                    phase: str, timeout: float, first_run: bool) -> str:
     qmp_path = root / f"qmp-{phase}.sock"
     serial_log = root / f"serial-{phase}.log"
@@ -124,7 +124,19 @@ def run_boot_phase(iso: Path, qemu: str, disk_path: Path, root: Path,
         "-cpu", "qemu32",
         "-smp", "sockets=1,cores=1,threads=1",
         "-m", "512M",
-        "-vga", "std",
+    ]
+    if bios is not None:
+        # Match Vectras Community's CVBI selectors: its bundled SeaBIOS,
+        # explicit VGA device, and single-threaded TCG acceleration.
+        command.extend([
+            "-accel", "tcg,thread=single",
+            "-device", "VGA",
+            "-bios", os.fspath(bios),
+            "-rtc", "base=localtime",
+        ])
+    else:
+        command.extend(["-vga", "std"])
+    command.extend([
         "-display", "none",
         "-serial", f"file:{serial_log}",
         "-qmp", f"unix:{qmp_path},server=on,wait=off",
@@ -132,7 +144,7 @@ def run_boot_phase(iso: Path, qemu: str, disk_path: Path, root: Path,
         "-boot", "order=d",
         "-cdrom", os.fspath(iso),
         "-drive", f"file={disk_path},format=raw,if=ide,index=0",
-    ]
+    ])
 
     process: subprocess.Popen[bytes] | None = None
     qmp: QMPClient | None = None
@@ -210,10 +222,14 @@ def run_boot_phase(iso: Path, qemu: str, disk_path: Path, root: Path,
     return read_text(serial_log)
 
 
-def run_test(iso: Path, qemu: str, timeout: float) -> None:
+def run_test(iso: Path, qemu: str, timeout: float, bios: Path | None = None) -> None:
     iso = iso.resolve()
     if not iso.is_file() or iso.stat().st_size == 0:
         raise ValueError(f"boot-test ISO is missing or empty: {iso}")
+    if bios is not None:
+        bios = bios.resolve()
+        if not bios.is_file() or bios.stat().st_size != 256 * 1024:
+            raise ValueError(f"Vectras BIOS fixture is missing or has the wrong size: {bios}")
 
     with tempfile.TemporaryDirectory(prefix="c_os_vb_") as temp_dir:
         root = Path(temp_dir)
@@ -221,21 +237,24 @@ def run_test(iso: Path, qemu: str, timeout: float) -> None:
         with disk_path.open("wb") as disk:
             disk.truncate(DATA_DISK_SIZE)
 
-        run_boot_phase(iso, qemu, disk_path, root, "first", timeout, first_run=True)
-        run_boot_phase(iso, qemu, disk_path, root, "persisted", timeout, first_run=False)
+        run_boot_phase(iso, qemu, bios, disk_path, root, "first", timeout, first_run=True)
+        run_boot_phase(iso, qemu, bios, disk_path, root, "persisted", timeout, first_run=False)
 
-    print("Vectras-profile setup completed, persisted across a cold boot, and the desktop stayed running.")
+    profile = "Vectras CVBI" if bios is not None else "generic VGA"
+    print(f"{profile} setup completed, persisted across a cold boot, and the desktop stayed running.")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso", type=Path, required=True, help="boot-test C_OS ISO")
     parser.add_argument("--qemu", default="qemu-system-i386", help="QEMU system emulator")
+    parser.add_argument("--bios", type=Path,
+                        help="optional Vectras Community BIOS; enables its exact VGA/TCG profile")
     parser.add_argument("--timeout", type=float, default=120.0,
                         help="maximum seconds to wait for each boot/UI stage")
     args = parser.parse_args()
     try:
-        run_test(args.iso, args.qemu, args.timeout)
+        run_test(args.iso, args.qemu, args.timeout, args.bios)
     except Exception as exc:
         message = str(exc)
         print(message, file=sys.stderr)

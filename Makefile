@@ -377,7 +377,7 @@ vectras-boot-iso:
 
 vectras-boot-test: vectras-boot-iso
 	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
-	python3 tests/vectras_boot_smoke.py --iso "$(VECTRAS_BOOT_ISO)"
+	python3 tests/vectras_boot_smoke.py --iso "$(VECTRAS_BOOT_ISO)" $(if $(strip $(VECTRAS_BIOS)),--bios "$(VECTRAS_BIOS)")
 
 clean:
 	rm -rf $(BUILD_DIR) $(ISO)
