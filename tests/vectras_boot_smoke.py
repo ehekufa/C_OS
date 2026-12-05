@@ -55,7 +55,7 @@ class QMPClient:
             if "return" in response:
                 return response["return"]
 
-    def send_key(self, qcode: str = "ret") -> None:
+    def send_key(self, qcode: str = "enter") -> None:
         self.command("send-key", {
             "keys": [{"type": "qcode", "data": qcode}],
             "hold-time": 100,
