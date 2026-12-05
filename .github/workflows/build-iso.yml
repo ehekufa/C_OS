@@ -37,7 +37,26 @@ jobs:
             qemu-system-x86
 
       - name: Run hosted test suites
-        run: make test
+        shell: bash
+        run: |
+          set -o pipefail
+          test_log="$RUNNER_TEMP/c_os-tests.log"
+          if make test 2>&1 | tee "$test_log"; then
+            echo "Hosted test suites passed."
+          else
+            status=$?
+            diagnostics="$(grep -Ei 'error:|failed|assertion|undefined reference|no such file|not found|fatal|make: \\*\\*\\*|Error [0-9]+' "$test_log" | tail -n 30 || true)"
+            if [[ -z "$diagnostics" ]]; then
+              diagnostics="$(tail -n 10 "$test_log")"
+            fi
+            echo "::error title=C_OS hosted tests failed::Exit $status"
+            while IFS= read -r line; do
+              [[ -z "$line" ]] && continue
+              line="${line//%/%25}"
+              echo "::error title=C_OS test diagnostic::$line"
+            done <<< "$diagnostics"
+            exit "$status"
+          fi
 
       - name: Build bare-metal Kernel & Bootable ISO
         shell: bash
