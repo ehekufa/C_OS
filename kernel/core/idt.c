@@ -1,5 +1,6 @@
 #include "idt.h"
 #include "io.h"
+#include "process.h"
 #include "string.h"
 
 extern void idt_flush(uint32_t ptr);
@@ -12,6 +13,7 @@ extern void isr16(void); extern void isr17(void); extern void isr18(void); exter
 extern void isr20(void); extern void isr21(void); extern void isr22(void); extern void isr23(void);
 extern void isr24(void); extern void isr25(void); extern void isr26(void); extern void isr27(void);
 extern void isr28(void); extern void isr29(void); extern void isr30(void); extern void isr31(void);
+extern void isr128(void);
 
 extern void irq0(void);  extern void irq1(void);  extern void irq2(void);  extern void irq3(void);
 extern void irq4(void);  extern void irq5(void);  extern void irq6(void);  extern void irq7(void);
@@ -22,6 +24,7 @@ static struct idt_entry idt[256];
 static struct idt_ptr   idtp;
 static irq_callback_t   irq_handlers[16];
 static volatile uint32_t irq_counts[16];
+static bool              idt_ready;
 
 static void idt_set_gate(uint8_t num, uint32_t base, uint16_t sel, uint8_t flags) {
     idt[num].base_lo = (uint16_t)(base & 0xFFFF);
@@ -51,6 +54,7 @@ static void pic_remap(void) {
 }
 
 void idt_init(void) {
+    idt_ready = false;
     idtp.limit = (uint16_t)(sizeof(struct idt_entry) * 256 - 1);
     idtp.base  = (uint32_t)&idt;
 
@@ -110,7 +114,15 @@ void idt_init(void) {
     idt_set_gate(46, (uint32_t)irq14, 0x08, 0x8E);
     idt_set_gate(47, (uint32_t)irq15, 0x08, 0x8E);
 
+    /* Only the initial syscall vector is callable from CPL3. */
+    idt_set_gate(128, (uint32_t)isr128, 0x08, 0xEE);
+
     idt_flush((uint32_t)&idtp);
+    idt_ready = true;
+}
+
+bool idt_is_initialized(void) {
+    return idt_ready;
 }
 
 void irq_register_handler(uint8_t irq, irq_callback_t handler) {
@@ -150,6 +162,11 @@ static void serial_hex32(uint32_t v) {
 }
 
 void isr_handler(registers_t* regs) {
+    if ((regs->cs & 0x3U) != 0) {
+        process_handle_user_trap(regs);
+        return; /* Only unsupported syscalls return; faults and exit longjmp to the kernel. */
+    }
+
     /* Non-fatal breakpoint/debug return; halt cleanly on CPU fault */
     if (regs->int_no == 3 || regs->int_no == 1) {
         return;
@@ -178,4 +195,7 @@ void irq_handler(registers_t* regs) {
         outb(0xA0, 0x20);
     }
     outb(0x20, 0x20);
+
+    /* A bounded user run must be interrupted only after the PIC has been acked. */
+    if (irq == 0) process_on_timer_tick();
 }

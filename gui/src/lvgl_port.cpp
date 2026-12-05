@@ -22,6 +22,7 @@ static bool          g_inited    = false;
 static int           g_scr_w     = 1920;
 static int           g_scr_h     = 1080;
 static lv_display_t* g_disp      = nullptr;
+static bool          g_direct_lfb = false;
 static lv_indev_t*   g_mouse_dev = nullptr;
 static lv_indev_t*   g_kbd_dev   = nullptr;
 static lv_group_t*   g_kbd_group = nullptr;
@@ -37,7 +38,8 @@ static uint32_t tick_get_cb(void) {
 /* Bare-metal VBE/BGA Linear Framebuffer flush callback */
 static void disp_flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map) {
     const vbe_mode_t* mode = vbe_get_mode();
-    if (!mode || !mode->fb_ptr || !area || !px_map) {
+    if (g_direct_lfb || !mode || !mode->fb_ptr || !area || !px_map) {
+        /* Direct mode has already drawn the invalidated rectangle into the LFB. */
         lv_display_flush_ready(disp);
         return;
     }
@@ -156,12 +158,31 @@ void init_hal(int scr_w, int scr_h) {
     lv_init();
     lv_tick_set_cb(tick_get_cb);
 
-    /* Create Full HD Partial-Refresh Display (180-line strip buffer ~1.38 MB) */
+    /*
+     * Render directly into the linear framebuffer when its memory-mapped address
+     * is available. LVGL still invalidates and redraws only dirty rectangles, so
+     * this removes the large strip buffer and the per-pixel flush copy. Keep the
+     * partial-buffer path as a safe fallback for non-LFB boot modes.
+     */
     g_disp = lv_display_create(scr_w, scr_h);
     lv_display_set_color_format(g_disp, LV_COLOR_FORMAT_XRGB8888);
+    uint32_t stride = lv_draw_buf_width_to_stride((uint32_t)scr_w, LV_COLOR_FORMAT_XRGB8888);
+    const vbe_mode_t* mode = vbe_get_mode();
+    uint64_t framebuffer_bytes = mode ? (uint64_t)mode->pitch * mode->height : 0;
     uint32_t buf_bytes = (uint32_t)scr_w * 180U * 4U;
-    void* buf1 = kmalloc(buf_bytes);
-    lv_display_set_buffers(g_disp, buf1, nullptr, buf_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    if (mode && mode->fb_ptr && mode->bpp == 32 &&
+        mode->width == (uint32_t)scr_w && mode->height == (uint32_t)scr_h &&
+        mode->pitch >= stride && framebuffer_bytes <= 0xFFFFFFFFULL) {
+        lv_display_set_buffers_with_stride(g_disp, mode->fb_ptr, nullptr,
+                                           (uint32_t)framebuffer_bytes, mode->pitch,
+                                           LV_DISPLAY_RENDER_MODE_DIRECT);
+        g_direct_lfb = true;
+    } else {
+        void* buf1 = kmalloc(buf_bytes);
+        if (!buf1) return;
+        lv_display_set_buffers(g_disp, buf1, nullptr, buf_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+        g_direct_lfb = false;
+    }
     lv_display_set_flush_cb(g_disp, disp_flush_cb);
 
     /* Load Ubuntu TrueType (.ttf) Vector Fonts via LVGL TinyTTF (stb_truetype) */
@@ -191,7 +212,7 @@ void init_hal(int scr_w, int scr_h) {
         if (tiny_fonts[i]) tiny_fonts[i]->fallback = &lv_font_montserrat_14;
     }
 
-    /* Build PlutoVG Vector SVG Icons, Cursor & Silk Wallpaper */
+    /* Load embedded generated artwork plus the remaining compact PlutoVG system glyphs. */
     cos_svg::init_assets(scr_w, scr_h);
 
     /* Register PS/2 Mouse Input Device + PlutoVG Vector Cursor on lv_layer_sys() */

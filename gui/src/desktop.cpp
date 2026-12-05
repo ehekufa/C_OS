@@ -1,763 +1,928 @@
 #include "desktop.hpp"
-#include "cos_lvgl.hpp"
+#include "cos_gfx.hpp"
+#include "native_apps.hpp"
+#include "native_browser.hpp"
 #include "network.h"
 #include "vbe.h"
 #include "pit.h"
 #include "rtc.h"
 #include "cpu.h"
+#include "mouse.h"
+#include "keyboard.h"
 #include "speaker.h"
+#include "vfs.h"
 #include "string.h"
 #include "stdio.h"
 
-/* Global Material Design 3 system theme instance */
 SystemTheme g_theme = {
-    false, /* dark_mode (Light Material You default matching HTML reference) */
-    0,     /* accent_idx: Baseline Material Violet (#6750A4) */
-    1,     /* wallpaper_idx: blue Windows-inspired desktop wallpaper */
-    42,    /* dock_icon_size */
-    false, /* dock_autohide */
-    false, /* night_light */
-    true,  /* show_desktop_icons */
-    true,  /* russian_ui */
-    0      /* active_workspace */
+    false, /* light appearance */
+    ACCENT_INDIGO,
+    0,
+    42,
+    false,
+    false,
+    true,
+    true,
+    0
 };
 
 namespace cos_desktop {
+namespace {
 
-static inline lv_color_t mcol(uint32_t c) {
-    return lv_color_hex(c & 0xFFFFFFU);
-}
+static constexpr int APP_COUNT = 9;
+static constexpr int PANEL_H = 48;
+static constexpr int WINDOW_TITLE_H = 38;
+static constexpr int MENU_W = 430;
+static constexpr int MENU_H = 470;
+static constexpr int MAX_ZORDER = APP_COUNT;
 
-static lv_obj_t* g_desk_scr      = nullptr;
-static lv_obj_t* g_wp_img        = nullptr;
-static lv_obj_t* g_clock_lbl     = nullptr;
-static lv_obj_t* g_win_layer     = nullptr;
-static lv_obj_t* g_dock_pill     = nullptr;
-static lv_obj_t* g_qs_panel      = nullptr;
-static lv_obj_t* g_drawer_panel  = nullptr;
-static lv_obj_t* g_dock_dots[9]  = {};
+struct WindowState {
+    int x, y, w, h;
+    int saved_x, saved_y, saved_w, saved_h;
+    bool open;
+    bool minimized;
+    bool maximized;
+};
 
-static CosWindow g_wins[9] = {};
+static WindowState g_windows[APP_COUNT];
+static int g_zorder[MAX_ZORDER];
+static int g_zcount;
+static int g_active_app = -1;
+static int g_screen_w = 1280;
+static int g_screen_h = 720;
+static int g_mouse_x = -1;
+static int g_mouse_y = -1;
+static uint8_t g_previous_buttons;
+static int g_drag_app = -1;
+static int g_drag_dx;
+static int g_drag_dy;
+static bool g_menu_open;
+static bool g_quick_open;
+static bool g_menu_search_focused;
+static int g_menu_selection;
+static char g_menu_search[64];
+static uint32_t g_last_clock_second = 0xFFFFFFFFU;
+static uint32_t g_last_sysmon_second = 0xFFFFFFFFU;
+static char g_clock[32] = "00:00";
+static char g_date[48] = "";
+static bool g_initialized;
 
-static const char* app_title(AppIconId id) {
-    bool ru = g_theme.russian_ui;
-    switch (id) {
-        case ICON_MATERIAL_YOU: return ru ? "Моё приложение (Material 3)" : "My App";
-        case ICON_BROWSER:      return "Mozilla Firefox";
-        case ICON_FILES:        return ru ? "Файлы" : "Files";
-        case ICON_MUSIC:        return ru ? "Синтезатор" : "Music Synth";
-        case ICON_EDITOR:       return ru ? "Редактор кода" : "Text Editor";
-        case ICON_APPCENTER:    return ru ? "Каталог приложений" : "App Store";
-        case ICON_SETTINGS:     return ru ? "Настройки" : "Settings";
-        case ICON_TERMINAL:     return ru ? "Терминал" : "Terminal";
-        case ICON_SYSMON:       return ru ? "Монитор ресурсов" : "System Monitor";
-        default:                return "App";
-    }
-}
+static int min_i(int a, int b) { return a < b ? a : b; }
 
-static void update_dock_indicators() {
-    for (int i = 0; i < 9; i++) {
-        if (!g_dock_dots[i]) continue;
-        bool open = (g_wins[i].frame != nullptr &&
-                     !lv_obj_has_flag(g_wins[i].frame, LV_OBJ_FLAG_HIDDEN));
-        if (open) lv_obj_remove_flag(g_dock_dots[i], LV_OBJ_FLAG_HIDDEN);
-        else      lv_obj_add_flag(g_dock_dots[i], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_bg_color(g_dock_dots[i], mcol(g_theme.md_primary()), 0);
-    }
-}
+static const AppIconId g_app_order[APP_COUNT] = {
+    ICON_MATERIAL_YOU, ICON_BROWSER, ICON_FILES, ICON_MUSIC, ICON_EDITOR,
+    ICON_APPCENTER, ICON_SETTINGS, ICON_TERMINAL, ICON_SYSMON
+};
 
-/* Window Frame Callbacks */
-static void on_win_focus_cb(lv_event_t* e) {
-    CosWindow* w = (CosWindow*)lv_event_get_user_data(e);
-    if (w && w->frame) {
-        lv_obj_move_foreground(w->frame);
-    }
-}
-
-static void on_titlebar_drag_cb(lv_event_t* e) {
-    CosWindow* w = (CosWindow*)lv_event_get_user_data(e);
-    if (!w || !w->frame || w->maximized) return;
-
-    lv_obj_move_foreground(w->frame);
-    lv_indev_t* indev = lv_indev_active();
-    if (!indev) return;
-    lv_point_t vect;
-    lv_indev_get_vect(indev, &vect);
-    if (vect.x == 0 && vect.y == 0) return;
-
-    int32_t nx = lv_obj_get_x(w->frame) + vect.x;
-    int32_t ny = lv_obj_get_y(w->frame) + vect.y;
-    if (ny < 8) ny = 8;
-    if (ny > cos_lvgl::screen_h() - 120) ny = cos_lvgl::screen_h() - 120;
-    lv_obj_set_pos(w->frame, nx, ny);
-}
-
-static void on_win_min_cb(lv_event_t* e) {
-    CosWindow* w = (CosWindow*)lv_event_get_user_data(e);
-    if (!w || !w->frame) return;
-    lv_obj_add_flag(w->frame, LV_OBJ_FLAG_HIDDEN);
-    update_dock_indicators();
-}
-
-static void on_win_max_cb(lv_event_t* e) {
-    CosWindow* w = (CosWindow*)lv_event_get_user_data(e);
-    if (!w || !w->frame) return;
-    int sw = cos_lvgl::screen_w();
-    int sh = cos_lvgl::screen_h();
-
-    if (!w->maximized) {
-        w->saved_x = lv_obj_get_x(w->frame);
-        w->saved_y = lv_obj_get_y(w->frame);
-        w->saved_w = lv_obj_get_width(w->frame);
-        w->saved_h = lv_obj_get_height(w->frame);
-        w->maximized = true;
-        lv_obj_set_pos(w->frame, 12, 12);
-        lv_obj_set_size(w->frame, sw - 24, sh - 92);
-    } else {
-        w->maximized = false;
-        lv_obj_set_pos(w->frame, w->saved_x, w->saved_y);
-        lv_obj_set_size(w->frame, w->saved_w, w->saved_h);
-    }
-    lv_obj_move_foreground(w->frame);
-}
-
-static void on_win_close_cb(lv_event_t* e) {
-    CosWindow* w = (CosWindow*)lv_event_get_user_data(e);
-    if (!w || !w->frame) return;
-    /* Hide window instead of destroying state so re-opening is instant & preserves tabs/files */
-    lv_obj_add_flag(w->frame, LV_OBJ_FLAG_HIDDEN);
-    update_dock_indicators();
-}
-
-static void style_window_frame(CosWindow& w) {
-    if (!w.frame) return;
-    lv_obj_set_style_bg_color(w.frame, mcol(g_theme.md_surface()), 0);
-    lv_obj_set_style_border_color(w.frame, mcol(g_theme.md_outline_variant()), 0);
-    if (w.titlebar) {
-        lv_obj_set_style_bg_color(w.titlebar, mcol(g_theme.md_surface_container()), 0);
-    }
-    if (w.title_lbl) {
-        lv_label_set_text(w.title_lbl, app_title(w.app_id));
-        lv_obj_set_style_text_color(w.title_lbl, mcol(g_theme.md_on_surface()), 0);
-    }
-}
-
-static void create_app_window(AppIconId id, int32_t x, int32_t y, int32_t w, int32_t h) {
-    const cos_lvgl::Fonts& f = cos_lvgl::fonts();
-    CosWindow& win = g_wins[(int)id];
-    win.app_id    = id;
-    win.maximized = false;
-    win.saved_x   = x;
-    win.saved_y   = y;
-    win.saved_w   = w;
-    win.saved_h   = h;
-
-    lv_obj_t* frame = lv_obj_create(g_win_layer);
-    win.frame = frame;
-    lv_obj_set_pos(frame, x, y);
-    lv_obj_set_size(frame, w, h);
-    lv_obj_set_style_radius(frame, 14, 0);
-    lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(frame, 1, 0);
-    lv_obj_set_style_shadow_width(frame, 26, 0);
-    lv_obj_set_style_shadow_opa(frame, LV_OPA_30, 0);
-    lv_obj_set_style_shadow_color(frame, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_shadow_offset_y(frame, 8, 0);
-    lv_obj_set_style_pad_all(frame, 0, 0);
-    lv_obj_set_style_pad_row(frame, 0, 0);
-    lv_obj_set_style_clip_corner(frame, true, 0);
-    lv_obj_set_flex_flow(frame, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(frame, on_win_focus_cb, LV_EVENT_PRESSED, &win);
-
-    /* Material 3 Window Titlebar */
-    lv_obj_t* tbar = lv_obj_create(frame);
-    win.titlebar = tbar;
-    lv_obj_set_size(tbar, lv_pct(100), 44);
-    lv_obj_set_style_radius(tbar, 0, 0);
-    lv_obj_set_style_border_width(tbar, 0, 0);
-    lv_obj_set_style_pad_hor(tbar, 14, 0);
-    lv_obj_set_flex_flow(tbar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(tbar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(tbar, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(tbar, on_titlebar_drag_cb, LV_EVENT_PRESSING, &win);
-
-    /* Left: PlutoVG icon + Title */
-    lv_obj_t* tleft = lv_obj_create(tbar);
-    lv_obj_set_size(tleft, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(tleft, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(tleft, 0, 0);
-    lv_obj_set_style_pad_all(tleft, 0, 0);
-    lv_obj_set_flex_flow(tleft, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(tleft, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(tleft, 10, 0);
-    lv_obj_remove_flag(tleft, LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t* ic = lv_image_create(tleft);
-    lv_image_set_src(ic, (id == ICON_BROWSER) ? cos_svg::firefox_logo_24() : cos_svg::app_icon_40(id));
-    if (id != ICON_BROWSER) {
-        lv_image_set_scale(ic, 154); /* ~24px */
-    }
-
-    win.title_lbl = lv_label_create(tleft);
-    lv_obj_set_style_text_font(win.title_lbl, f.med_15, 0);
-
-    /* Right: Minimize, Maximize, Close circular buttons */
-    lv_obj_t* tright = lv_obj_create(tbar);
-    lv_obj_set_size(tright, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(tright, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(tright, 0, 0);
-    lv_obj_set_style_pad_all(tright, 0, 0);
-    lv_obj_set_flex_flow(tright, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(tright, 8, 0);
-
-    struct WBtn { const char* sym; uint32_t bg; uint32_t fg; lv_event_cb_t cb; };
-    WBtn wbs[3] = {
-        {LV_SYMBOL_MINUS,    0xE9EEF5, 0x36465A, on_win_min_cb},
-        {LV_SYMBOL_NEW_LINE, 0xE9EEF5, 0x36465A, on_win_max_cb},
-        {LV_SYMBOL_CLOSE,    0xD94B4B, 0xFFFFFF, on_win_close_cb}
-    };
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t* b = lv_button_create(tright);
-        lv_obj_set_size(b, 30, 28);
-        lv_obj_set_style_radius(b, 6, 0);
-        lv_obj_set_style_bg_color(b, lv_color_hex(wbs[i].bg), 0);
-        lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_set_style_pad_all(b, 0, 0);
-        lv_obj_add_event_cb(b, wbs[i].cb, LV_EVENT_CLICKED, &win);
-
-        lv_obj_t* l = lv_label_create(b);
-        lv_label_set_text(l, wbs[i].sym);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(wbs[i].fg), 0);
-        lv_obj_center(l);
-    }
-
-    /* Window Content Root */
-    lv_obj_t* content = lv_obj_create(frame);
-    win.content = content;
-    lv_obj_set_width(content, lv_pct(100));
-    lv_obj_set_flex_grow(content, 1);
-    lv_obj_set_style_radius(content, 0, 0);
-    lv_obj_set_style_border_width(content, 0, 0);
-
-    style_window_frame(win);
-
-    switch (id) {
-        case ICON_MATERIAL_YOU: cos_apps::build_material_you(content); break;
-        case ICON_BROWSER:      cos_apps::build_firefox(content);      break;
-        case ICON_SETTINGS:     cos_apps::build_settings(content);     break;
-        case ICON_FILES:        cos_apps::build_files(content);        break;
-        case ICON_TERMINAL:     cos_apps::build_terminal(content);     break;
-        case ICON_EDITOR:       cos_apps::build_editor(content);       break;
-        case ICON_SYSMON:       cos_apps::build_sysmon(content);       break;
-        case ICON_APPCENTER:    cos_apps::build_appcenter(content);    break;
-        case ICON_MUSIC:        cos_apps::build_music(content);        break;
-    }
-
-    update_dock_indicators();
-}
-
-void open_or_focus_app(AppIconId app_id) {
-    /* Ignore hotkeys while the installer/OOBE is active. */
-    if (!g_desk_scr || (int)app_id < 0 || (int)app_id >= 9) return;
-    if (g_drawer_panel) lv_obj_add_flag(g_drawer_panel, LV_OBJ_FLAG_HIDDEN);
-    if (g_qs_panel)     lv_obj_add_flag(g_qs_panel, LV_OBJ_FLAG_HIDDEN);
-
-    CosWindow& w = g_wins[(int)app_id];
-    if (w.frame) {
-        lv_obj_remove_flag(w.frame, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(w.frame);
-        update_dock_indicators();
-        return;
-    }
-
-    int sw = cos_lvgl::screen_w();
-    int sh = cos_lvgl::screen_h();
-    int idx = (int)app_id;
-    int32_t ww = (app_id == ICON_BROWSER) ? (sw * 56 / 100) : (sw * 42 / 100);
-    int32_t wh = sh * 78 / 100;
-    int32_t wx = 180 + (idx % 4) * 46;
-    int32_t wy = 56  + (idx % 3) * 28;
-    if (wx + ww > sw - 20) wx = sw - ww - 20;
-    if (wy + wh > sh - 100) wy = 52;
-
-    create_app_window(app_id, wx, wy, ww, wh);
-}
-
-static void on_dock_app_cb(lv_event_t* e) {
-    AppIconId id = (AppIconId)(intptr_t)lv_event_get_user_data(e);
-    if ((int)id < 0 || (int)id >= 9) return;
-    if (g_drawer_panel) lv_obj_add_flag(g_drawer_panel, LV_OBJ_FLAG_HIDDEN);
-    if (g_qs_panel) lv_obj_add_flag(g_qs_panel, LV_OBJ_FLAG_HIDDEN);
-    CosWindow& w = g_wins[(int)id];
-    if (w.frame && !lv_obj_has_flag(w.frame, LV_OBJ_FLAG_HIDDEN)) {
-        /* If already front-most, focus; otherwise bring to front */
-        lv_obj_move_foreground(w.frame);
-        return;
-    }
-    open_or_focus_app(id);
-}
-
-static void on_toggle_drawer_cb(lv_event_t* e) {
-    (void)e;
-    if (!g_drawer_panel) return;
-    if (lv_obj_has_flag(g_drawer_panel, LV_OBJ_FLAG_HIDDEN)) {
-        if (g_qs_panel) lv_obj_add_flag(g_qs_panel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(g_drawer_panel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(g_drawer_panel);
-    } else {
-        lv_obj_add_flag(g_drawer_panel, LV_OBJ_FLAG_HIDDEN);
-    }
-}
-
-static void on_toggle_qs_cb(lv_event_t* e) {
-    (void)e;
-    if (!g_qs_panel) return;
-    if (lv_obj_has_flag(g_qs_panel, LV_OBJ_FLAG_HIDDEN)) {
-        if (g_drawer_panel) lv_obj_add_flag(g_drawer_panel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(g_qs_panel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(g_qs_panel);
-    } else {
-        lv_obj_add_flag(g_qs_panel, LV_OBJ_FLAG_HIDDEN);
-    }
-}
-
-static void on_qs_dark_cb(lv_event_t* e) {
-    lv_obj_t* sw = (lv_obj_t*)lv_event_get_target(e);
-    g_theme.dark_mode = lv_obj_has_state(sw, LV_STATE_CHECKED);
-    cos_svg::rebuild_wallpaper(cos_lvgl::screen_w(), cos_lvgl::screen_h(),
-                               g_theme.wallpaper_idx, g_theme.dark_mode);
-    refresh_theme();
-}
-
-static void on_qs_vol_cb(lv_event_t* e) {
-    lv_obj_t* sl = (lv_obj_t*)lv_event_get_target(e);
-    speaker_set_volume((int)lv_slider_get_value(sl));
-}
-
-static void on_qs_reboot_cb(lv_event_t* e)   { (void)e; system_reboot(); }
-static void on_qs_poweroff_cb(lv_event_t* e) { (void)e; system_poweroff(); }
-
-static void clock_timer_cb(lv_timer_t* t) {
-    (void)t;
-    rtc_time_t rt;
-    rtc_read(&rt);
-    char cbuf[48];
-    snprintf(cbuf, sizeof(cbuf), "%02u:%02u\n%02u/%02u/%04u",
-             rt.hour, rt.minute, rt.month, rt.day, rt.year);
-    if (g_clock_lbl) lv_label_set_text(g_clock_lbl, cbuf);
-}
-
-void refresh_theme() {
-    cos_svg::rebuild_wallpaper(cos_lvgl::screen_w(), cos_lvgl::screen_h(),
-                               g_theme.wallpaper_idx, g_theme.dark_mode);
-    if (g_wp_img) {
-        lv_image_set_src(g_wp_img, cos_svg::wallpaper_img());
-        lv_obj_invalidate(g_wp_img);
-    }
-    if (g_dock_pill) {
-        lv_obj_set_style_bg_color(g_dock_pill, lv_color_hex(0xE9F1FA), 0);
-        lv_obj_set_style_border_color(g_dock_pill, lv_color_hex(0xD6DFE9), 0);
-    }
-    if (g_qs_panel) {
-        lv_obj_set_style_bg_color(g_qs_panel, lv_color_hex(0xF5F8FC), 0);
-    }
-    if (g_drawer_panel) {
-        lv_obj_set_style_bg_color(g_drawer_panel, lv_color_hex(0xF5F8FC), 0);
-    }
-
-    for (int i = 0; i < 9; i++) {
-        style_window_frame(g_wins[i]);
-    }
-    cos_apps::restyle_material_you();
-    cos_apps::restyle_firefox();
-    cos_apps::restyle_settings();
-    cos_apps::restyle_files();
-    update_dock_indicators();
-}
-
-static void add_windows_mark(lv_obj_t* parent, int x, int y, int size, uint32_t rgb) {
-    lv_obj_t* mark = lv_obj_create(parent);
-    lv_obj_set_pos(mark, x, y);
-    lv_obj_set_size(mark, size, size);
-    lv_obj_set_style_bg_opa(mark, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(mark, 0, 0);
-    lv_obj_set_style_pad_all(mark, 0, 0);
-    lv_obj_remove_flag(mark, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(mark, LV_OBJ_FLAG_SCROLLABLE);
-
-    int gap = size / 10;
-    int pane = (size - gap) / 2;
-    for (int i = 0; i < 4; i++) {
-        lv_obj_t* square = lv_obj_create(mark);
-        lv_obj_set_pos(square, (i & 1) ? pane + gap : 0,
-                       (i & 2) ? pane + gap : 0);
-        lv_obj_set_size(square, pane, pane);
-        lv_obj_set_style_bg_color(square, lv_color_hex(rgb), 0);
-        lv_obj_set_style_bg_opa(square, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(square, 0, 0);
-        lv_obj_set_style_radius(square, 1, 0);
-        lv_obj_set_style_pad_all(square, 0, 0);
-        lv_obj_remove_flag(square, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(square, LV_OBJ_FLAG_SCROLLABLE);
-    }
-}
-
-static const char* shell_text(const char* ru, const char* en) {
+static const char* tr(const char* ru, const char* en) {
     return g_theme.russian_ui ? ru : en;
 }
 
-void init(int sw, int sh) {
-    cos_lvgl::init_hal(sw, sh);
-    const cos_lvgl::Fonts& f = cos_lvgl::fonts();
+static uint32_t rgb(uint32_t c) { return c & 0x00FFFFFFU; }
+static uint32_t panel_bg() { return g_theme.dark_mode ? 0x171B23U : 0xE9EDF3U; }
+static uint32_t text_primary() { return rgb(g_theme.md_on_surface()); }
+static uint32_t text_secondary() { return rgb(g_theme.md_on_surface_variant()); }
+static uint32_t accent() { return rgb(g_theme.md_primary()); }
 
-    /* Start with the blue, flowing wallpaper used by the Windows-inspired shell. */
-    cos_svg::rebuild_wallpaper(sw, sh, g_theme.wallpaper_idx, g_theme.dark_mode);
+static bool point_in(int x, int y, int rx, int ry, int rw, int rh) {
+    return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
+}
 
-    g_desk_scr = lv_obj_create(nullptr);
-    lv_obj_remove_flag(g_desk_scr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_pad_all(g_desk_scr, 0, 0);
-    lv_obj_set_style_border_width(g_desk_scr, 0, 0);
+static const char* app_title(AppIconId id) {
+    switch (id) {
+        case ICON_MATERIAL_YOU: return tr("Материальный стиль", "Material You");
+        case ICON_BROWSER: return tr("Браузер", "Browser");
+        case ICON_FILES: return tr("Файлы", "Files");
+        case ICON_MUSIC: return tr("Музыкальный синтезатор", "Music Synth");
+        case ICON_EDITOR: return tr("Текстовый редактор", "Text Editor");
+        case ICON_APPCENTER: return tr("Каталог приложений", "App Center");
+        case ICON_SETTINGS: return tr("Настройки", "Settings");
+        case ICON_TERMINAL: return tr("Терминал", "Terminal");
+        case ICON_SYSMON: return tr("Монитор системы", "System Monitor");
+        default: return "Application";
+    }
+}
 
-    g_wp_img = lv_image_create(g_desk_scr);
-    lv_image_set_src(g_wp_img, cos_svg::wallpaper_img());
-    lv_obj_set_pos(g_wp_img, 0, 0);
+static AppIconId app_at(int index) {
+    if (index < 0 || index >= APP_COUNT) return ICON_MATERIAL_YOU;
+    return g_app_order[index];
+}
 
-    /* Familiar desktop shortcuts down the left edge. */
-    struct DeskIcon { AppIconId id; const char* ru; const char* en; };
-    static const DeskIcon desktop_icons[4] = {
-        {ICON_FILES,    "Файлы",         "Files"},
-        {ICON_BROWSER,  "Firefox",       "Firefox"},
-        {ICON_TERMINAL, "Терминал",      "Terminal"},
-        {ICON_SETTINGS, "Параметры",     "Settings"}
+static int app_index(AppIconId id) {
+    int value = (int)id;
+    return value >= 0 && value < APP_COUNT ? value : -1;
+}
+
+static bool parse_config_integer(const vfs_node_t* node, const char* key,
+                                 int minimum, int maximum, int* value_out) {
+    if (!node || !key || !value_out || node->type != VFS_TYPE_FILE ||
+        (node->flags & VFS_NODE_FLAG_BINARY) || !node->data) return false;
+    size_t key_size = strlen(key);
+    uint32_t cursor = 0;
+    while (cursor < node->size) {
+        uint32_t end = cursor;
+        while (end < node->size && node->data[end] != '\n' && node->data[end] != '\r') ++end;
+        if (end - cursor > key_size && memcmp(node->data + cursor, key, key_size) == 0 &&
+            node->data[cursor + key_size] == '=') {
+            uint32_t pos = cursor + (uint32_t)key_size + 1U;
+            if (pos == end) return false;
+            int parsed = 0;
+            while (pos < end) {
+                char c = node->data[pos++];
+                if (c < '0' || c > '9') return false;
+                parsed = parsed * 10 + c - '0';
+                if (parsed > maximum) return false;
+            }
+            if (parsed < minimum || parsed > maximum) return false;
+            *value_out = parsed;
+            return true;
+        }
+        cursor = end;
+        while (cursor < node->size && (node->data[cursor] == '\n' || node->data[cursor] == '\r')) ++cursor;
+    }
+    return false;
+}
+
+static int ensure_etc_directory() {
+    int idx = vfs_resolve("/etc", 0);
+    if (idx < 0) idx = vfs_mkdir(0, "etc");
+    return idx;
+}
+
+static void load_theme_preferences() {
+    const vfs_node_t* node = vfs_get_node(vfs_resolve("/etc/appearance.conf", 0));
+    int value = 0;
+    if (parse_config_integer(node, "DARK_MODE", 0, 1, &value)) g_theme.dark_mode = value != 0;
+    if (parse_config_integer(node, "ACCENT", 0, ACCENT_COUNT - 1, &value)) g_theme.accent_idx = value;
+    if (parse_config_integer(node, "WALLPAPER", 0, 3, &value)) g_theme.wallpaper_idx = value;
+}
+
+static void save_theme_preferences() {
+    int etc = ensure_etc_directory();
+    if (etc < 0) return;
+    int node = vfs_resolve("/etc/appearance.conf", 0);
+    if (node < 0) node = vfs_create_file(etc, "appearance.conf", "");
+    if (node < 0) return;
+    char config[128];
+    int count = snprintf(config, sizeof(config), "DARK_MODE=%u\nACCENT=%d\nWALLPAPER=%d\n",
+                         g_theme.dark_mode ? 1U : 0U, g_theme.accent_idx, g_theme.wallpaper_idx);
+    if (count > 0 && (size_t)count < sizeof(config))
+        (void)vfs_write_file(node, config, (uint32_t)count);
+}
+
+static void save_locale_config() {
+    char source[512];
+    size_t source_size = 0;
+    const vfs_node_t* current = vfs_get_node(vfs_resolve("/etc/locale.conf", 0));
+    if (current && current->type == VFS_TYPE_FILE && current->data &&
+        !(current->flags & VFS_NODE_FLAG_BINARY) && current->size < sizeof(source)) {
+        source_size = current->size;
+        memcpy(source, current->data, source_size);
+    }
+
+    const char* language = g_theme.russian_ui ? "LANG=ru_RU.UTF-8\n" : "LANG=en_US.UTF-8\n";
+    size_t language_size = strlen(language);
+    char output[512];
+    size_t output_size = 0;
+    size_t cursor = 0;
+    bool replaced = false;
+    while (cursor < source_size) {
+        size_t start = cursor;
+        while (cursor < source_size && source[cursor] != '\n') ++cursor;
+        size_t line_size = cursor - start;
+        if (line_size >= 5 && memcmp(source + start, "LANG=", 5) == 0) {
+            if (output_size + language_size > sizeof(output)) return;
+            memcpy(output + output_size, language, language_size);
+            output_size += language_size;
+            replaced = true;
+        } else {
+            if (output_size + line_size + 1 > sizeof(output)) return;
+            if (line_size) memcpy(output + output_size, source + start, line_size);
+            output_size += line_size;
+            if (cursor < source_size) output[output_size++] = '\n';
+        }
+        if (cursor < source_size) ++cursor;
+    }
+    if (!replaced) {
+        if (output_size + language_size > sizeof(output)) return;
+        memcpy(output + output_size, language, language_size);
+        output_size += language_size;
+    }
+    int etc = ensure_etc_directory();
+    if (etc < 0) return;
+    int node = vfs_resolve("/etc/locale.conf", 0);
+    if (node < 0) node = vfs_create_file(etc, "locale.conf", "");
+    if (node >= 0) (void)vfs_write_file(node, output, (uint32_t)output_size);
+}
+
+static void update_clock() {
+    uint32_t second = pit_get_seconds();
+    if (second == g_last_clock_second) return;
+    g_last_clock_second = second;
+    rtc_time_t now;
+    rtc_read(&now);
+    snprintf(g_clock, sizeof(g_clock), "%02u:%02u", now.hour, now.minute);
+    snprintf(g_date, sizeof(g_date), "%04u-%02u-%02u", now.year, now.month, now.day);
+}
+
+static void bring_to_front(int index) {
+    if (index < 0 || index >= APP_COUNT) return;
+    int found = -1;
+    for (int i = 0; i < g_zcount; ++i) if (g_zorder[i] == index) { found = i; break; }
+    if (found >= 0) {
+        for (int i = found; i + 1 < g_zcount; ++i) g_zorder[i] = g_zorder[i + 1];
+        --g_zcount;
+    }
+    if (g_zcount < MAX_ZORDER) g_zorder[g_zcount++] = index;
+    g_active_app = index;
+    g_windows[index].minimized = false;
+}
+
+static void choose_active_fallback(int excluded) {
+    g_active_app = -1;
+    for (int i = g_zcount - 1; i >= 0; --i) {
+        int idx = g_zorder[i];
+        if (idx == excluded || !g_windows[idx].open || g_windows[idx].minimized) continue;
+        g_active_app = idx;
+        break;
+    }
+}
+
+static void remove_from_zorder(int index) {
+    for (int i = 0; i < g_zcount; ++i) {
+        if (g_zorder[i] == index) {
+            for (int j = i; j + 1 < g_zcount; ++j) g_zorder[j] = g_zorder[j + 1];
+            --g_zcount;
+            return;
+        }
+    }
+}
+
+static void open_window(AppIconId app) {
+    int idx = app_index(app);
+    if (idx < 0) return;
+    WindowState& w = g_windows[idx];
+    if (!w.open) {
+        int default_w = g_screen_w > 960 ? 900 : g_screen_w - 64;
+        int default_h = g_screen_h > 680 ? 570 : g_screen_h - PANEL_H - 56;
+        if (default_w < 360) default_w = g_screen_w - 24;
+        if (default_h < 240) default_h = g_screen_h - PANEL_H - 24;
+        int stagger = (idx % 4) * 24;
+        w.w = default_w;
+        w.h = default_h;
+        w.x = (g_screen_w - w.w) / 2 + stagger - 36;
+        w.y = (g_screen_h - PANEL_H - w.h) / 2 + stagger - 12;
+        if (w.x < 4) w.x = 4;
+        if (w.y < 4) w.y = 4;
+        w.saved_x = w.x; w.saved_y = w.y; w.saved_w = w.w; w.saved_h = w.h;
+        w.open = true;
+        w.minimized = false;
+        w.maximized = false;
+        if (app == ICON_BROWSER) cos_browser::activate();
+    }
+    bring_to_front(idx);
+    g_menu_open = false;
+    g_quick_open = false;
+    g_menu_search_focused = false;
+}
+
+static void toggle_window(AppIconId app) {
+    int idx = app_index(app);
+    if (idx < 0) return;
+    WindowState& w = g_windows[idx];
+    if (!w.open) { open_window(app); return; }
+    if (w.minimized || g_active_app != idx) bring_to_front(idx);
+    else {
+        w.minimized = true;
+        choose_active_fallback(idx);
+    }
+}
+
+static void close_window(int idx) {
+    if (idx < 0 || idx >= APP_COUNT || !g_windows[idx].open) return;
+    g_windows[idx].open = false;
+    g_windows[idx].minimized = false;
+    remove_from_zorder(idx);
+    if (g_active_app == idx) choose_active_fallback(idx);
+    if (idx == ICON_BROWSER) {
+        /* Keep an in-flight page alive until the network layer resolves it. */
+    }
+}
+
+static void toggle_maximize(int idx) {
+    if (idx < 0 || idx >= APP_COUNT) return;
+    WindowState& w = g_windows[idx];
+    if (!w.maximized) {
+        w.saved_x = w.x; w.saved_y = w.y; w.saved_w = w.w; w.saved_h = w.h;
+        w.x = 8; w.y = 8; w.w = g_screen_w - 16; w.h = g_screen_h - PANEL_H - 16;
+        w.maximized = true;
+    } else {
+        w.x = w.saved_x; w.y = w.saved_y; w.w = w.saved_w; w.h = w.saved_h;
+        w.maximized = false;
+    }
+}
+
+static void draw_wallpaper() {
+    const bool dark = g_theme.dark_mode;
+    const int h = g_screen_h - PANEL_H;
+    uint32_t top = dark ? 0x071426U : 0x456FA9U;
+    uint32_t bottom = dark ? 0x142C49U : 0x9CC7E2U;
+    for (int y = 0; y < h; y += 4) {
+        uint32_t t = (uint32_t)y * 255U / (uint32_t)(h ? h : 1);
+        uint32_t r1 = (top >> 16) & 255U, g1 = (top >> 8) & 255U, b1 = top & 255U;
+        uint32_t r2 = (bottom >> 16) & 255U, g2 = (bottom >> 8) & 255U, b2 = bottom & 255U;
+        uint32_t r = (r1 * (255U - t) + r2 * t) / 255U;
+        uint32_t g = (g1 * (255U - t) + g2 * t) / 255U;
+        uint32_t b = (b1 * (255U - t) + b2 * t) / 255U;
+        uint32_t color = (r << 16) | (g << 8) | b;
+        cos_gfx::fill_rect({0, y, g_screen_w, min_i(4, h - y)}, color);
+    }
+    int cx = g_screen_w * 3 / 4;
+    int cy = h * 2 / 5;
+    cos_gfx::draw_circle(cx, cy, g_screen_h * 2 / 3, dark ? 0x255084U : 0x6BA7D3U, 22);
+    cos_gfx::draw_circle(cx - 80, cy - 60, g_screen_h / 2, dark ? 0x3275A7U : 0xA7D9E9U, 22);
+    cos_gfx::draw_circle(cx + 120, cy + 100, g_screen_h / 3, dark ? 0x4B6FB2U : 0xE8D4D2U, 17);
+
+    if (!g_theme.show_desktop_icons) return;
+    struct DesktopIcon { const char* label; AppIconId app; cos_gfx::IconId icon; };
+    const DesktopIcon icons[4] = {
+        {tr("Домашняя папка", "Home"), ICON_FILES, cos_gfx::ICON_FILES},
+        {tr("Браузер", "Browser"), ICON_BROWSER, cos_gfx::ICON_BROWSER},
+        {tr("Добро пожаловать", "Welcome"), ICON_EDITOR, cos_gfx::ICON_EDITOR},
+        {tr("Каталог приложений", "App Center"), ICON_APPCENTER, cos_gfx::ICON_STORE}
     };
-    for (int i = 0; i < 4; i++) {
-        lv_obj_t* tile = lv_button_create(g_desk_scr);
-        lv_obj_set_pos(tile, 18, 24 + i * 104);
-        lv_obj_set_size(tile, 94, 94);
-        lv_obj_set_style_radius(tile, 12, 0);
-        lv_obj_set_style_bg_color(tile, lv_color_hex(0x102A49), 0);
-        lv_obj_set_style_bg_opa(tile, LV_OPA_20, 0);
-        lv_obj_set_style_border_width(tile, 0, 0);
-        lv_obj_set_style_shadow_width(tile, 0, 0);
-        lv_obj_set_style_pad_all(tile, 4, 0);
-        lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(tile, 3, 0);
-        lv_obj_add_event_cb(tile, on_dock_app_cb, LV_EVENT_CLICKED,
-                            (void*)(intptr_t)desktop_icons[i].id);
+    for (int i = 0; i < 4; ++i) {
+        int ix = 28, iy = 28 + i * 92;
+        cos_gfx::draw_icon(icons[i].icon, ix + 14, iy, 42);
+        int tw = cos_gfx::text_width(icons[i].label, 11);
+        cos_gfx::draw_text(ix + 35 - tw / 2, iy + 48, icons[i].label, 11, 0xFFFFFFU);
+    }
+}
 
-        lv_obj_t* icon = lv_image_create(tile);
-        lv_image_set_src(icon, cos_svg::app_icon_40(desktop_icons[i].id));
-        lv_obj_t* label = lv_label_create(tile);
-        lv_label_set_text(label, g_theme.russian_ui ? desktop_icons[i].ru : desktop_icons[i].en);
-        lv_obj_set_width(label, 84);
-        lv_obj_set_style_text_font(label, f.reg_12, 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
-        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+static void draw_window(int idx) {
+    if (idx < 0 || idx >= APP_COUNT) return;
+    WindowState& w = g_windows[idx];
+    if (!w.open || w.minimized) return;
+    const bool active = idx == g_active_app;
+    uint32_t frame = rgb(g_theme.md_surface());
+    uint32_t title_bg = rgb(g_theme.md_surface_container());
+    uint32_t title_fg = text_primary();
+    cos_gfx::fill_round_rect({w.x + 4, w.y + 6, w.w, w.h}, 13, 0x18000000U, 90);
+    cos_gfx::fill_round_rect({w.x, w.y, w.w, w.h}, 13, frame);
+    cos_gfx::stroke_round_rect({w.x, w.y, w.w, w.h}, 13,
+                               active ? accent() : rgb(g_theme.md_outline_variant()), active ? 2 : 1);
+    cos_gfx::fill_round_rect({w.x + 1, w.y + 1, w.w - 2, WINDOW_TITLE_H}, 12, title_bg);
+    cos_gfx::fill_rect({w.x + 1, w.y + WINDOW_TITLE_H - 8, w.w - 2, 8}, title_bg);
+    cos_gfx::draw_icon((cos_gfx::IconId)(idx + 1), w.x + 14, w.y + 7, 24);
+    cos_gfx::draw_text(w.x + 48, w.y + 12, app_title((AppIconId)idx), 14,
+                       title_fg, cos_gfx::FONT_MEDIUM);
+
+    const int control_w = 42;
+    int x_close = w.x + w.w - control_w - 4;
+    int x_max = x_close - control_w;
+    int x_min = x_max - control_w;
+    cos_gfx::fill_round_rect({x_min, w.y + 3, control_w, WINDOW_TITLE_H - 5}, 6, title_bg);
+    cos_gfx::fill_round_rect({x_max, w.y + 3, control_w, WINDOW_TITLE_H - 5}, 6, title_bg);
+    cos_gfx::fill_round_rect({x_close, w.y + 3, control_w, WINDOW_TITLE_H - 5}, 6, title_bg);
+    cos_gfx::draw_line(x_min + 15, w.y + 19, x_min + 27, w.y + 19, title_fg, 1);
+    if (w.maximized) {
+        cos_gfx::stroke_round_rect({x_max + 15, w.y + 12, 12, 12}, 2, title_fg, 1);
+        cos_gfx::draw_line(x_max + 15, w.y + 15, x_max + 27, w.y + 15, title_fg, 1);
+    } else {
+        cos_gfx::stroke_round_rect({x_max + 15, w.y + 11, 12, 12}, 1, title_fg, 1);
+    }
+    cos_gfx::draw_line(x_close + 16, w.y + 11, x_close + 26, w.y + 21,
+                       active ? 0xD64D57U : title_fg, 1);
+    cos_gfx::draw_line(x_close + 26, w.y + 11, x_close + 16, w.y + 21,
+                       active ? 0xD64D57U : title_fg, 1);
+
+    int cx = w.x + 1;
+    int cy = w.y + WINDOW_TITLE_H;
+    int cw = w.w - 2;
+    int ch = w.h - WINDOW_TITLE_H - 1;
+    cos_gfx::fill_rect({cx, cy, cw, ch}, frame);
+    if ((AppIconId)idx == ICON_BROWSER)
+        cos_browser::draw(cx, cy, cw, ch);
+    else
+        cos_apps::draw((AppIconId)idx, cx, cy, cw, ch);
+}
+
+static bool app_matches(AppIconId id, const char* query) {
+    if (!query || !query[0]) return true;
+    const char* name = app_title(id);
+    size_t query_len = strlen(query);
+    if (query_len == 0) return true;
+    for (const char* p = name; *p; ++p) {
+        size_t i = 0;
+        while (i < query_len && p[i] &&
+               ((p[i] >= 'A' && p[i] <= 'Z' ? p[i] + ('a' - 'A') : p[i]) ==
+                (query[i] >= 'A' && query[i] <= 'Z' ? query[i] + ('a' - 'A') : query[i]))) ++i;
+        if (i == query_len) return true;
+    }
+    return false;
+}
+
+static int filtered_app_count() {
+    int count = 0;
+    for (int i = 0; i < APP_COUNT; ++i) if (app_matches(app_at(i), g_menu_search)) ++count;
+    return count;
+}
+
+static int filtered_app_at(int selected) {
+    int count = 0;
+    for (int i = 0; i < APP_COUNT; ++i) {
+        if (!app_matches(app_at(i), g_menu_search)) continue;
+        if (count++ == selected) return i;
+    }
+    return -1;
+}
+
+static void draw_menu() {
+    int x = 16;
+    int y = g_screen_h - PANEL_H - MENU_H - 12;
+    int w = min_i(MENU_W, g_screen_w - 32);
+    int h = min_i(MENU_H, g_screen_h - PANEL_H - 28);
+    if (y < 8) y = 8;
+    cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 20, 0x24000000U, 160);
+    cos_gfx::fill_round_rect({x, y, w, h}, rgb(g_theme.md_surface()), 248);
+    cos_gfx::stroke_round_rect({x, y, w, h}, 20, rgb(g_theme.md_outline_variant()), 1, 220);
+    cos_gfx::draw_text(x + 22, y + 20, tr("Добро пожаловать", "Welcome"), 20,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 22, y + 48, tr("Приложения и поиск", "Apps and search"), 12,
+                       text_secondary());
+    int sx = x + 18, sy = y + 76, sw = w - 36;
+    cos_gfx::fill_round_rect({sx, sy, sw, 40}, 12,
+                              g_menu_search_focused ? rgb(g_theme.md_primary_container()) : rgb(g_theme.md_surface_container_high()));
+    const char* placeholder = tr("Поиск приложений…", "Search apps…");
+    cos_gfx::draw_text(sx + 14, sy + 12, g_menu_search[0] ? g_menu_search : placeholder,
+                       13, g_menu_search[0] ? text_primary() : text_secondary());
+
+    static const int cols = 3;
+    int cell_w = (w - 44) / cols;
+    int cell_h = 86;
+    int grid_y = sy + 54;
+    int drawn = 0;
+    for (int i = 0; i < APP_COUNT; ++i) {
+        AppIconId id = app_at(i);
+        if (!app_matches(id, g_menu_search)) continue;
+        int col = drawn % cols, row = drawn / cols;
+        int xx = x + 18 + col * cell_w;
+        int yy = grid_y + row * cell_h;
+        bool selected = drawn == g_menu_selection;
+        cos_gfx::fill_round_rect({xx, yy, cell_w - 8, cell_h - 8}, 14,
+                                  selected ? rgb(g_theme.md_secondary_container()) : rgb(g_theme.md_surface_container()));
+        cos_gfx::draw_icon((cos_gfx::IconId)((int)id + 1), xx + (cell_w - 8 - 38) / 2, yy + 7, 38);
+        const char* title = app_title(id);
+        int text_w = cos_gfx::text_width(title, 11);
+        if (text_w > cell_w - 12) text_w = cell_w - 12;
+        cos_gfx::draw_text(xx + ((cell_w - 8) - text_w) / 2, yy + 53, title, 11,
+                           selected ? rgb(g_theme.md_on_secondary_container()) : text_primary());
+        ++drawn;
+    }
+    if (drawn == 0) {
+        cos_gfx::draw_text(x + 24, grid_y + 22, tr("Приложения не найдены", "No apps found"), 13,
+                           text_secondary());
     }
 
-    /* Windows and app content live underneath the taskbar, Start menu and tray. */
-    g_win_layer = lv_obj_create(g_desk_scr);
-    lv_obj_set_pos(g_win_layer, 0, 0);
-    lv_obj_set_size(g_win_layer, sw, sh);
-    lv_obj_set_style_bg_opa(g_win_layer, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(g_win_layer, 0, 0);
-    lv_obj_set_style_pad_all(g_win_layer, 0, 0);
-    lv_obj_remove_flag(g_win_layer, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(g_win_layer, LV_OBJ_FLAG_SCROLLABLE);
+    int footer_y = y + h - 46;
+    cos_gfx::draw_line(x + 16, footer_y, x + w - 16, footer_y, rgb(g_theme.md_outline_variant()), 1);
+    cos_gfx::draw_icon(cos_gfx::ICON_START, x + 22, footer_y + 10, 26);
+    cos_gfx::draw_text(x + 58, footer_y + 16, "C_OS", 13, text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + w - 112, footer_y + 16, tr("Питание", "Power"), 12,
+                       text_secondary());
+}
 
-    /* Full-width, centered Windows 11-inspired taskbar. */
-    g_dock_pill = lv_obj_create(g_desk_scr);
-    lv_obj_set_pos(g_dock_pill, 0, sh - 68);
-    lv_obj_set_size(g_dock_pill, sw, 68);
-    lv_obj_set_style_radius(g_dock_pill, 0, 0);
-    lv_obj_set_style_bg_color(g_dock_pill, lv_color_hex(0xE9F1FA), 0);
-    lv_obj_set_style_bg_opa(g_dock_pill, LV_OPA_90, 0);
-    lv_obj_set_style_border_width(g_dock_pill, 1, 0);
-    lv_obj_set_style_border_color(g_dock_pill, lv_color_hex(0xD6DFE9), 0);
-    lv_obj_set_style_shadow_width(g_dock_pill, 10, 0);
-    lv_obj_set_style_shadow_opa(g_dock_pill, LV_OPA_20, 0);
-    lv_obj_set_style_pad_all(g_dock_pill, 0, 0);
-    lv_obj_remove_flag(g_dock_pill, LV_OBJ_FLAG_SCROLLABLE);
+static void draw_panel_button(int x, int y, int w, int h, const char* label, bool active) {
+    uint32_t bg = active ? rgb(g_theme.md_primary_container()) : rgb(g_theme.md_surface_container_high());
+    uint32_t fg = active ? rgb(g_theme.md_on_primary_container()) : text_primary();
+    cos_gfx::fill_round_rect({x, y, w, h}, 11, bg);
+    cos_gfx::stroke_round_rect({x, y, w, h}, 11, rgb(g_theme.md_outline_variant()), 1);
+    int tw = cos_gfx::text_width(label, 12);
+    int th = cos_gfx::font_line_height(12);
+    cos_gfx::draw_text(x + (w - tw) / 2, y + (h - th) / 2, label, 12, fg,
+                       cos_gfx::FONT_MEDIUM);
+}
 
-    lv_obj_t* task_center = lv_obj_create(g_dock_pill);
-    lv_obj_set_size(task_center, LV_SIZE_CONTENT, 56);
-    lv_obj_align(task_center, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_set_style_bg_opa(task_center, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(task_center, 0, 0);
-    lv_obj_set_style_pad_all(task_center, 0, 0);
-    lv_obj_set_flex_flow(task_center, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(task_center, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(task_center, 7, 0);
-    lv_obj_remove_flag(task_center, LV_OBJ_FLAG_SCROLLABLE);
+static void draw_quick_panel() {
+    int w = min_i(330, g_screen_w - 24);
+    int h = 290;
+    int x = g_screen_w - w - 12;
+    int y = g_screen_h - PANEL_H - h - 10;
+    if (y < 8) y = 8;
+    cos_gfx::fill_round_rect({x + 4, y + 5, w, h}, 18, 0x26000000U, 170);
+    cos_gfx::fill_round_rect({x, y, w, h}, rgb(g_theme.md_surface()), 248);
+    cos_gfx::stroke_round_rect({x, y, w, h}, 18, rgb(g_theme.md_outline_variant()), 1, 220);
+    cos_gfx::draw_text(x + 20, y + 18, tr("Быстрые настройки", "Quick settings"), 18,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    char ip[32];
+    bool ip_ok = network_get_ipv4(ip, sizeof(ip));
+    cos_gfx::fill_round_rect({x + 16, y + 52, w - 32, 54}, 14,
+                              ip_ok ? rgb(g_theme.md_primary_container()) : rgb(g_theme.md_surface_container()));
+    cos_gfx::draw_text(x + 30, y + 63, ip_ok ? tr("Сеть подключена", "Network connected") : network_status_text(),
+                       13, ip_ok ? rgb(g_theme.md_on_primary_container()) : text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 30, y + 83, ip_ok ? ip : tr("Проверьте адаптер VM", "Check the VM adapter"),
+                       11, text_secondary());
 
-    lv_obj_t* start_button = lv_button_create(task_center);
-    lv_obj_set_size(start_button, 46, 46);
-    lv_obj_set_style_radius(start_button, 12, 0);
-    lv_obj_set_style_bg_color(start_button, lv_color_hex(0xD9EAFB), 0);
-    lv_obj_set_style_shadow_width(start_button, 0, 0);
-    lv_obj_set_style_pad_all(start_button, 0, 0);
-    lv_obj_add_event_cb(start_button, on_toggle_drawer_cb, LV_EVENT_CLICKED, nullptr);
-    add_windows_mark(start_button, 11, 11, 24, 0x1673D1);
+    const char* dark = g_theme.dark_mode ? tr("Тёмная тема: вкл.", "Dark theme: on")
+                                         : tr("Тёмная тема: выкл.", "Dark theme: off");
+    const char* mute = speaker_is_muted() ? tr("Звук: выкл.", "Sound: muted")
+                                          : tr("Звук: вкл.", "Sound: on");
+    draw_panel_button(x + 16, y + 120, (w - 40) / 2, 46, dark, g_theme.dark_mode);
+    draw_panel_button(x + 24 + (w - 40) / 2, y + 120, (w - 40) / 2, 46, mute, speaker_is_muted());
+    draw_panel_button(x + 16, y + 176, (w - 40) / 2, 42,
+                      g_theme.russian_ui ? "Русский" : "English", false);
+    draw_panel_button(x + 24 + (w - 40) / 2, y + 176, (w - 40) / 2, 42,
+                      tr("Настройки", "Settings"), false);
+    draw_panel_button(x + 16, y + 230, w - 32, 42, tr("Перезапустить", "Restart"), false);
+}
 
-    const int search_width = sw < 900 ? 100 : (sw < 1250 ? 126 : 150);
-    lv_obj_t* search_button = lv_button_create(task_center);
-    lv_obj_set_size(search_button, search_width, 40);
-    lv_obj_set_style_radius(search_button, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(search_button, lv_color_hex(0xF8FAFD), 0);
-    lv_obj_set_style_border_color(search_button, lv_color_hex(0xD2DCE8), 0);
-    lv_obj_set_style_border_width(search_button, 1, 0);
-    lv_obj_set_style_shadow_width(search_button, 0, 0);
-    lv_obj_add_event_cb(search_button, on_toggle_drawer_cb, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* search_text = lv_label_create(search_button);
-    lv_label_set_text(search_text, shell_text("Поиск", "Search"));
-    lv_obj_set_style_text_font(search_text, f.reg_14, 0);
-    lv_obj_set_style_text_color(search_text, lv_color_hex(0x5C6B7E), 0);
-    lv_obj_center(search_text);
+static void draw_panel() {
+    int y = g_screen_h - PANEL_H;
+    cos_gfx::fill_rect({0, y, g_screen_w, PANEL_H}, panel_bg(), 238);
+    cos_gfx::draw_line(0, y, g_screen_w, y, g_theme.dark_mode ? 0x384250U : 0xD4DAE2U, 1);
 
-    static const AppIconId dock_order[8] = {
-        ICON_MATERIAL_YOU, ICON_BROWSER, ICON_FILES, ICON_TERMINAL,
-        ICON_EDITOR, ICON_SYSMON, ICON_APPCENTER, ICON_SETTINGS
-    };
-    const int dock_count = sw < 900 ? 4 : (sw < 1250 ? 6 : 8);
-    for (int i = 0; i < dock_count; i++) {
-        AppIconId aid = dock_order[i];
-        lv_obj_t* slot = lv_button_create(task_center);
-        lv_obj_set_size(slot, 46, 52);
-        lv_obj_set_style_radius(slot, 10, 0);
-        lv_obj_set_style_bg_opa(slot, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_shadow_width(slot, 0, 0);
-        lv_obj_set_style_pad_all(slot, 2, 0);
-        lv_obj_set_flex_flow(slot, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(slot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(slot, 1, 0);
-        lv_obj_add_event_cb(slot, on_dock_app_cb, LV_EVENT_CLICKED, (void*)(intptr_t)aid);
+    const int btn_y = y + 6;
+    cos_gfx::fill_round_rect({8, btn_y, 38, 36}, 11,
+                              g_menu_open ? rgb(g_theme.md_primary_container()) : rgb(g_theme.md_surface_container_high()));
+    cos_gfx::draw_icon(cos_gfx::ICON_START, 15, btn_y + 5, 24);
+    cos_gfx::fill_round_rect({52, btn_y, 180, 36}, 11, rgb(g_theme.md_surface_container_high()));
+    cos_gfx::draw_text(66, btn_y + 11, tr("Поиск", "Search"), 12, text_secondary());
 
-        lv_obj_t* icon = lv_image_create(slot);
-        lv_image_set_src(icon, cos_svg::app_icon_40(aid));
-        lv_image_set_scale(icon, 224);
-
-        lv_obj_t* dot = lv_obj_create(slot);
-        lv_obj_set_size(dot, 12, 3);
-        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(dot, mcol(g_theme.md_primary()), 0);
-        lv_obj_set_style_border_width(dot, 0, 0);
-        lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
-        g_dock_dots[(int)aid] = dot;
+    int pin_x = 246;
+    for (int i = 0; i < 6; ++i) {
+        AppIconId id = g_app_order[i];
+        bool running = g_windows[(int)id].open;
+        int xx = pin_x + i * 44;
+        cos_gfx::fill_round_rect({xx, btn_y, 40, 36}, 10,
+                                  g_active_app == (int)id ? rgb(g_theme.md_secondary_container()) : panel_bg());
+        cos_gfx::draw_icon((cos_gfx::IconId)((int)id + 1), xx + 8, btn_y + 5, 26);
+        if (running) cos_gfx::fill_round_rect({xx + 17, y + 43, 7, 3}, 2,
+                                               g_active_app == (int)id ? accent() : text_secondary());
     }
 
-    lv_obj_t* tray_button = lv_button_create(g_dock_pill);
-    lv_obj_set_size(tray_button, 178, 58);
-    lv_obj_align(tray_button, LV_ALIGN_RIGHT_MID, -8, 0);
-    lv_obj_set_style_radius(tray_button, 10, 0);
-    lv_obj_set_style_bg_opa(tray_button, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_shadow_width(tray_button, 0, 0);
-    lv_obj_set_style_pad_all(tray_button, 2, 0);
-    lv_obj_add_event_cb(tray_button, on_toggle_qs_cb, LV_EVENT_CLICKED, nullptr);
+    int tray_w = 204;
+    int tray_x = g_screen_w - tray_w - 8;
+    cos_gfx::draw_text(tray_x, btn_y + 12, g_theme.russian_ui ? "RU" : "EN", 11,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_circle(tray_x + 34, btn_y + 18, 4,
+                         network_is_ready() ? 0x4DAA78U : 0xA38A52U);
+    cos_gfx::draw_text(tray_x + 49, btn_y + 12, speaker_is_muted() ? "M" : "♪", 13,
+                       text_secondary());
+    cos_gfx::draw_text(tray_x + 82, btn_y + 3, g_clock, 12, text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(tray_x + 82, btn_y + 19, g_date, 10, text_secondary());
+    cos_gfx::draw_circle(g_screen_w - 18, btn_y + 18, 4,
+                         g_quick_open ? accent() : text_secondary());
+}
 
-    lv_obj_t* tray_symbols = lv_label_create(tray_button);
-    lv_label_set_text(tray_symbols, LV_SYMBOL_WIFI "  " LV_SYMBOL_VOLUME_MAX);
-    lv_obj_set_style_text_font(tray_symbols, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(tray_symbols, lv_color_hex(0x34465C), 0);
-    lv_obj_align(tray_symbols, LV_ALIGN_LEFT_MID, 4, 0);
+static void draw_scene(void*) {
+    cos_gfx::clear(0x071426U);
+    draw_wallpaper();
+    for (int i = 0; i < g_zcount; ++i) draw_window(g_zorder[i]);
+    draw_panel();
+    if (g_menu_open) draw_menu();
+    if (g_quick_open) draw_quick_panel();
+    cos_gfx::draw_pointer(g_mouse_x, g_mouse_y);
+}
 
-    g_clock_lbl = lv_label_create(tray_button);
-    lv_label_set_text(g_clock_lbl, "12:00\n01/01/2026");
-    lv_obj_set_width(g_clock_lbl, 104);
-    lv_obj_set_height(g_clock_lbl, 46);
-    lv_obj_set_style_text_font(g_clock_lbl, f.reg_12, 0);
-    lv_obj_set_style_text_color(g_clock_lbl, lv_color_hex(0x26374A), 0);
-    lv_obj_set_style_text_align(g_clock_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(g_clock_lbl, LV_ALIGN_RIGHT_MID, -2, 0);
+static void invalidate() {
+    cos_gfx::invalidate_all();
+}
 
-    /* Compact system tray flyout, opened from the right edge of the taskbar. */
-    g_qs_panel = lv_obj_create(g_desk_scr);
-    lv_obj_set_size(g_qs_panel, 330, LV_SIZE_CONTENT);
-    lv_obj_align(g_qs_panel, LV_ALIGN_BOTTOM_RIGHT, -14, -76);
-    lv_obj_set_style_radius(g_qs_panel, 18, 0);
-    lv_obj_set_style_bg_color(g_qs_panel, lv_color_hex(0xF5F8FC), 0);
-    lv_obj_set_style_bg_opa(g_qs_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(g_qs_panel, 1, 0);
-    lv_obj_set_style_border_color(g_qs_panel, lv_color_hex(0xD6DFE9), 0);
-    lv_obj_set_style_shadow_width(g_qs_panel, 24, 0);
-    lv_obj_set_style_shadow_opa(g_qs_panel, LV_OPA_30, 0);
-    lv_obj_set_style_pad_all(g_qs_panel, 18, 0);
-    lv_obj_set_flex_flow(g_qs_panel, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(g_qs_panel, 12, 0);
-    lv_obj_add_flag(g_qs_panel, LV_OBJ_FLAG_HIDDEN);
+static void refresh_theme_internal() {
+    save_theme_preferences();
+    invalidate();
+}
 
-    lv_obj_t* qsh = lv_label_create(g_qs_panel);
-    lv_label_set_text(qsh, shell_text("Быстрые настройки", "Quick settings"));
-    lv_obj_set_style_text_font(qsh, f.med_18, 0);
-    lv_obj_set_style_text_color(qsh, lv_color_hex(0x1F3045), 0);
+static bool handle_menu_click(int x, int y) {
+    int mx = 16;
+    int my = g_screen_h - PANEL_H - MENU_H - 12;
+    int mw = min_i(MENU_W, g_screen_w - 32);
+    int mh = min_i(MENU_H, g_screen_h - PANEL_H - 28);
+    if (my < 8) my = 8;
+    if (!point_in(x, y, mx, my, mw, mh)) {
+        g_menu_open = false;
+        g_menu_search_focused = false;
+        return false;
+    }
+    int sy = my + 76;
+    if (point_in(x, y, mx + 18, sy, mw - 36, 40)) {
+        g_menu_search_focused = true;
+        g_quick_open = false;
+        return true;
+    }
+    int cols = 3;
+    int cell_w = (mw - 44) / cols;
+    int grid_y = sy + 54;
+    int drawn = 0;
+    for (int i = 0; i < APP_COUNT; ++i) {
+        AppIconId id = app_at(i);
+        if (!app_matches(id, g_menu_search)) continue;
+        int col = drawn % cols, row = drawn / cols;
+        int xx = mx + 18 + col * cell_w;
+        int yy = grid_y + row * 86;
+        if (point_in(x, y, xx, yy, cell_w - 8, 78)) {
+            open_window(id);
+            return true;
+        }
+        ++drawn;
+    }
+    if (point_in(x, y, mx + mw - 130, my + mh - 46, 116, 46)) {
+        system_poweroff();
+        return true;
+    }
+    return true;
+}
 
-    lv_obj_t* qdrow = lv_obj_create(g_qs_panel);
-    lv_obj_set_size(qdrow, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(qdrow, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(qdrow, 0, 0);
-    lv_obj_set_style_pad_all(qdrow, 0, 0);
-    lv_obj_set_flex_flow(qdrow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(qdrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t* qdl = lv_label_create(qdrow);
-    lv_label_set_text(qdl, shell_text("Тёмная тема", "Dark mode"));
-    lv_obj_set_style_text_font(qdl, f.reg_15, 0);
-    lv_obj_set_style_text_color(qdl, lv_color_hex(0x26374A), 0);
-    lv_obj_t* qsw = lv_switch_create(qdrow);
-    if (g_theme.dark_mode) lv_obj_add_state(qsw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(qsw, on_qs_dark_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+static bool handle_quick_click(int x, int y) {
+    int w = min_i(330, g_screen_w - 24);
+    int h = 290;
+    int px = g_screen_w - w - 12;
+    int py = g_screen_h - PANEL_H - h - 10;
+    if (py < 8) py = 8;
+    if (!point_in(x, y, px, py, w, h)) {
+        g_quick_open = false;
+        return false;
+    }
+    if (point_in(x, y, px + 16, py + 120, (w - 40) / 2, 46)) {
+        g_theme.dark_mode = !g_theme.dark_mode;
+        refresh_theme_internal();
+    } else if (point_in(x, y, px + 24 + (w - 40) / 2, py + 120, (w - 40) / 2, 46)) {
+        speaker_set_muted(!speaker_is_muted());
+    } else if (point_in(x, y, px + 16, py + 176, (w - 40) / 2, 42)) {
+        g_theme.russian_ui = !g_theme.russian_ui;
+        save_language_preference();
+    } else if (point_in(x, y, px + 24 + (w - 40) / 2, py + 176, (w - 40) / 2, 42)) {
+        open_window(ICON_SETTINGS);
+    } else if (point_in(x, y, px + 16, py + 230, w - 32, 42)) {
+        system_reboot();
+    }
+    return true;
+}
 
-    lv_obj_t* vsl = lv_slider_create(g_qs_panel);
-    lv_obj_set_width(vsl, lv_pct(100));
-    lv_slider_set_range(vsl, 0, 100);
-    lv_slider_set_value(vsl, speaker_get_volume(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(vsl, on_qs_vol_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+static bool handle_window_click(int x, int y) {
+    for (int z = g_zcount - 1; z >= 0; --z) {
+        int idx = g_zorder[z];
+        WindowState& w = g_windows[idx];
+        if (!w.open || w.minimized || !point_in(x, y, w.x, w.y, w.w, w.h)) continue;
+        if (g_active_app != idx) bring_to_front(idx);
+        int close_x = w.x + w.w - 46;
+        int max_x = close_x - 42;
+        int min_x = max_x - 42;
+        if (y < w.y + WINDOW_TITLE_H) {
+            if (point_in(x, y, close_x, w.y + 3, 42, WINDOW_TITLE_H - 5)) {
+                close_window(idx);
+            } else if (point_in(x, y, max_x, w.y + 3, 42, WINDOW_TITLE_H - 5)) {
+                toggle_maximize(idx);
+            } else if (point_in(x, y, min_x, w.y + 3, 42, WINDOW_TITLE_H - 5)) {
+                w.minimized = true;
+                choose_active_fallback(idx);
+            } else if (!w.maximized) {
+                g_drag_app = idx;
+                g_drag_dx = x - w.x;
+                g_drag_dy = y - w.y;
+            }
+            return true;
+        }
+        int content_x = x - (w.x + 1);
+        int content_y = y - (w.y + WINDOW_TITLE_H);
+        int content_w = w.w - 2;
+        int content_h = w.h - WINDOW_TITLE_H - 1;
+        if ((AppIconId)idx == ICON_BROWSER)
+            (void)cos_browser::mouse_down(content_x, content_y, content_w, content_h);
+        else
+            (void)cos_apps::mouse_down((AppIconId)idx, content_x, content_y, content_w, content_h);
+        return true;
+    }
+    return false;
+}
 
-    lv_obj_t* prow = lv_obj_create(g_qs_panel);
-    lv_obj_set_size(prow, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(prow, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(prow, 0, 0);
-    lv_obj_set_style_pad_all(prow, 0, 0);
-    lv_obj_set_flex_flow(prow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(prow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t* reboot = lv_button_create(prow);
-    lv_obj_set_style_radius(reboot, 9, 0);
-    lv_obj_add_event_cb(reboot, on_qs_reboot_cb, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* reboot_label = lv_label_create(reboot);
-    lv_label_set_text(reboot_label, shell_text(LV_SYMBOL_REFRESH "  Перезагрузить",
-                                               LV_SYMBOL_REFRESH "  Restart"));
-    lv_obj_set_style_text_font(reboot_label, &lv_font_montserrat_14, 0);
-
-    lv_obj_t* power = lv_button_create(prow);
-    lv_obj_set_style_radius(power, 9, 0);
-    lv_obj_set_style_bg_color(power, lv_color_hex(0xB3261E), 0);
-    lv_obj_add_event_cb(power, on_qs_poweroff_cb, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* power_label = lv_label_create(power);
-    lv_label_set_text(power_label, shell_text(LV_SYMBOL_POWER "  Выключить",
-                                              LV_SYMBOL_POWER "  Shut down"));
-    lv_obj_set_style_text_font(power_label, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(power_label, lv_color_hex(0xFFFFFF), 0);
-
-    /* Start menu: a searchable-looking header, pinned apps and session controls. */
-    const int start_w = (sw - 32) < 660 ? (sw - 32) : 660;
-    const int start_h = (sh - 96) < 500 ? (sh - 96) : 500;
-    g_drawer_panel = lv_obj_create(g_desk_scr);
-    lv_obj_set_size(g_drawer_panel, start_w, start_h);
-    lv_obj_align(g_drawer_panel, LV_ALIGN_BOTTOM_MID, 0, -76);
-    lv_obj_set_style_radius(g_drawer_panel, 22, 0);
-    lv_obj_set_style_bg_color(g_drawer_panel, lv_color_hex(0xF5F8FC), 0);
-    lv_obj_set_style_bg_opa(g_drawer_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(g_drawer_panel, 1, 0);
-    lv_obj_set_style_border_color(g_drawer_panel, lv_color_hex(0xD6DFE9), 0);
-    lv_obj_set_style_shadow_width(g_drawer_panel, 28, 0);
-    lv_obj_set_style_shadow_opa(g_drawer_panel, LV_OPA_30, 0);
-    lv_obj_set_style_pad_all(g_drawer_panel, 20, 0);
-    lv_obj_set_style_pad_row(g_drawer_panel, 10, 0);
-    lv_obj_set_flex_flow(g_drawer_panel, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(g_drawer_panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(g_drawer_panel, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t* start_title = lv_label_create(g_drawer_panel);
-    lv_label_set_text(start_title, shell_text("Закреплено", "Pinned"));
-    lv_obj_set_style_text_font(start_title, f.med_18, 0);
-    lv_obj_set_style_text_color(start_title, lv_color_hex(0x1F3045), 0);
-
-    lv_obj_t* start_search = lv_button_create(g_drawer_panel);
-    lv_obj_set_size(start_search, start_w - 44, 38);
-    lv_obj_set_style_radius(start_search, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(start_search, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_border_color(start_search, lv_color_hex(0xD6DFE9), 0);
-    lv_obj_set_style_border_width(start_search, 1, 0);
-    lv_obj_set_style_shadow_width(start_search, 0, 0);
-    lv_obj_t* start_search_label = lv_label_create(start_search);
-    lv_label_set_text(start_search_label, shell_text("Поиск приложений и параметров",
-                                                      "Search apps and settings"));
-    lv_obj_set_style_text_font(start_search_label, f.reg_14, 0);
-    lv_obj_set_style_text_color(start_search_label, lv_color_hex(0x6B7888), 0);
-    lv_obj_center(start_search_label);
-
-    lv_obj_t* app_grid = lv_obj_create(g_drawer_panel);
-    lv_obj_set_size(app_grid, start_w - 44, start_h - 168);
-    lv_obj_set_style_bg_opa(app_grid, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(app_grid, 0, 0);
-    lv_obj_set_style_pad_all(app_grid, 0, 0);
-    lv_obj_set_style_pad_column(app_grid, 8, 0);
-    lv_obj_set_style_pad_row(app_grid, 8, 0);
-    lv_obj_set_flex_flow(app_grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(app_grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_remove_flag(app_grid, LV_OBJ_FLAG_SCROLLABLE);
-
-    const int cell_w = (start_w - 76) / 3;
-    for (int i = 0; i < 9; i++) {
-        lv_obj_t* cell = lv_button_create(app_grid);
-        lv_obj_set_size(cell, cell_w, 70);
-        lv_obj_set_style_radius(cell, 12, 0);
-        lv_obj_set_style_bg_color(cell, lv_color_hex(0xEAF1F8), 0);
-        lv_obj_set_style_shadow_width(cell, 0, 0);
-        lv_obj_set_style_border_width(cell, 0, 0);
-        lv_obj_set_style_pad_hor(cell, 8, 0);
-        lv_obj_set_style_pad_ver(cell, 6, 0);
-        lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(cell, 8, 0);
-        lv_obj_add_event_cb(cell, on_dock_app_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-
-        lv_obj_t* icon = lv_image_create(cell);
-        lv_image_set_src(icon, cos_svg::app_icon_40((AppIconId)i));
-        lv_image_set_scale(icon, 205);
-
-        lv_obj_t* label = lv_label_create(cell);
-        lv_label_set_text(label, app_title((AppIconId)i));
-        lv_obj_set_width(label, cell_w - 64);
-        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_font(label, f.reg_12, 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(0x25364A), 0);
+static void handle_mouse_press(int x, int y) {
+    if (g_menu_open) {
+        bool inside = handle_menu_click(x, y);
+        if (inside) return;
+    }
+    if (g_quick_open) {
+        bool inside = handle_quick_click(x, y);
+        if (inside) return;
     }
 
-    lv_obj_t* footer = lv_obj_create(g_drawer_panel);
-    lv_obj_set_size(footer, start_w - 44, 42);
-    lv_obj_set_style_bg_opa(footer, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(footer, 0, 0);
-    lv_obj_set_style_pad_all(footer, 0, 0);
-    lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(footer, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t* user_label = lv_label_create(footer);
-    lv_label_set_text(user_label, shell_text("Локальный профиль", "Local profile"));
-    lv_obj_set_style_text_font(user_label, f.med_13, 0);
-    lv_obj_set_style_text_color(user_label, lv_color_hex(0x33465D), 0);
-    lv_obj_t* power_menu = lv_button_create(footer);
-    lv_obj_set_size(power_menu, 42, 38);
-    lv_obj_set_style_radius(power_menu, 10, 0);
-    lv_obj_set_style_bg_color(power_menu, lv_color_hex(0xE4EBF3), 0);
-    lv_obj_add_event_cb(power_menu, on_qs_poweroff_cb, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* power_menu_icon = lv_label_create(power_menu);
-    lv_label_set_text(power_menu_icon, LV_SYMBOL_POWER);
-    lv_obj_set_style_text_font(power_menu_icon, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(power_menu_icon, lv_color_hex(0x33465D), 0);
-    lv_obj_center(power_menu_icon);
+    const int panel_y = g_screen_h - PANEL_H;
+    if (y >= panel_y) {
+        if (x < 48) {
+            g_menu_open = !g_menu_open;
+            g_quick_open = false;
+            g_menu_search_focused = false;
+            return;
+        }
+        if (x >= 52 && x < 232) {
+            g_menu_open = true;
+            g_quick_open = false;
+            g_menu_search_focused = true;
+            return;
+        }
+        int tray_x = g_screen_w - 212;
+        if (x >= tray_x) {
+            g_quick_open = !g_quick_open;
+            g_menu_open = false;
+            return;
+        }
+        int pin_x = 246;
+        for (int i = 0; i < 6; ++i) {
+            int xx = pin_x + i * 44;
+            if (point_in(x, y, xx, panel_y + 6, 40, 36)) {
+                toggle_window(g_app_order[i]);
+                return;
+            }
+        }
+        return;
+    }
 
-    /* Keep the built-in showcase and Firefox available on first desktop entry. */
-    const int32_t left_x = 132;
-    const int32_t win_y = 28;
-    const int32_t win_h = sh - 108;
-    const int32_t usable_w = sw - left_x - 28;
-    const int32_t my_w = usable_w * 38 / 100;
-    const int32_t ff_w = usable_w - my_w - 14;
-    create_app_window(ICON_MATERIAL_YOU, left_x, win_y, my_w, win_h);
-    create_app_window(ICON_BROWSER, left_x + my_w + 14, win_y, ff_w, win_h);
+    if (handle_window_click(x, y)) return;
+    if (g_theme.show_desktop_icons && x >= 20 && x <= 94 && y >= 24 && y < 28 + 4 * 92) {
+        int icon = (y - 28) / 92;
+        if (icon >= 0 && icon < 4) {
+            const AppIconId ids[4] = {ICON_FILES, ICON_BROWSER, ICON_EDITOR, ICON_APPCENTER};
+            if (icon == 2) cos_apps::editor_open_file("/home/user/welcome.txt");
+            open_window(ids[icon]);
+            return;
+        }
+    }
+    g_menu_open = false;
+    g_quick_open = false;
+}
 
-    lv_screen_load_anim(g_desk_scr, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, true);
-    clock_timer_cb(nullptr);
-    lv_timer_create(clock_timer_cb, 1000, nullptr);
+static void handle_mouse() {
+    mouse_state_t state;
+    mouse_get_state(&state);
+    bool moved = state.x != g_mouse_x || state.y != g_mouse_y;
+    if (moved) {
+        g_mouse_x = state.x;
+        g_mouse_y = state.y;
+        if (g_drag_app >= 0 && (state.buttons & MOUSE_LEFT)) {
+            WindowState& w = g_windows[g_drag_app];
+            int nx = state.x - g_drag_dx;
+            int ny = state.y - g_drag_dy;
+            if (nx < -w.w + 90) nx = -w.w + 90;
+            if (nx > g_screen_w - 90) nx = g_screen_w - 90;
+            if (ny < 4) ny = 4;
+            if (ny > g_screen_h - PANEL_H - 52) ny = g_screen_h - PANEL_H - 52;
+            w.x = nx; w.y = ny;
+        }
+        invalidate();
+    }
+    if (state.scroll_delta) {
+        if (g_active_app >= 0) {
+            WindowState& w = g_windows[g_active_app];
+            if (!w.minimized && point_in(state.x, state.y, w.x + 1, w.y + WINDOW_TITLE_H,
+                                         w.w - 2, w.h - WINDOW_TITLE_H)) {
+                int local_x = state.x - (w.x + 1);
+                int local_y = state.y - (w.y + WINDOW_TITLE_H);
+                if ((AppIconId)g_active_app == ICON_BROWSER)
+                    cos_browser::scroll(state.scroll_delta);
+                else
+                    cos_apps::scroll((AppIconId)g_active_app, state.scroll_delta);
+                (void)local_x; (void)local_y;
+            }
+        }
+        invalidate();
+    }
+    bool down = (state.buttons & MOUSE_LEFT) != 0;
+    bool was_down = (g_previous_buttons & MOUSE_LEFT) != 0;
+    if (down && !was_down) handle_mouse_press(state.x, state.y);
+    if (!down && was_down) g_drag_app = -1;
+    g_previous_buttons = state.buttons;
+}
+
+static void menu_key(const key_event_t& ev) {
+    if (!ev.pressed) return;
+    if (ev.key == KEY_UP) {
+        int count = filtered_app_count();
+        if (count && g_menu_selection > 0) --g_menu_selection;
+        return;
+    }
+    if (ev.key == KEY_DOWN) {
+        int count = filtered_app_count();
+        if (count && g_menu_selection + 1 < count) ++g_menu_selection;
+        return;
+    }
+    if (ev.key == KEY_DELETE || ev.ascii == '\b') {
+        size_t n = strlen(g_menu_search);
+        if (n) g_menu_search[n - 1] = '\0';
+        g_menu_selection = 0;
+        return;
+    }
+    if (ev.ascii == '\n' || ev.ascii == '\r') {
+        int idx = filtered_app_at(g_menu_selection);
+        if (idx >= 0) open_window(app_at(idx));
+        return;
+    }
+    if (ev.ascii == 27) {
+        g_menu_open = false;
+        g_menu_search_focused = false;
+        return;
+    }
+    if (g_menu_search_focused && (unsigned char)ev.ascii >= 32 &&
+        (unsigned char)ev.ascii < 127) {
+        size_t n = strlen(g_menu_search);
+        if (n + 1 < sizeof(g_menu_search)) {
+            g_menu_search[n] = ev.ascii;
+            g_menu_search[n + 1] = '\0';
+            g_menu_selection = 0;
+        }
+    }
+}
+
+static void handle_key(const key_event_t& ev) {
+    if (ev.pressed && ev.ctrl && ev.alt &&
+        (ev.ascii == 't' || ev.ascii == 'T')) {
+        open_window(ICON_TERMINAL);
+        return;
+    }
+    if (ev.pressed && ev.key == KEY_SUPER) {
+        g_menu_open = !g_menu_open;
+        g_quick_open = false;
+        g_menu_search_focused = false;
+        return;
+    }
+    if (g_menu_open) {
+        menu_key(ev);
+        return;
+    }
+    if (g_quick_open && ev.pressed && ev.ascii == 27) {
+        g_quick_open = false;
+        return;
+    }
+    if (!ev.pressed) return;
+    if (ev.alt && ev.key == KEY_F4) {
+        close_window(g_active_app);
+        return;
+    }
+    if (g_active_app < 0) return;
+    if ((AppIconId)g_active_app == ICON_BROWSER) cos_browser::key_event(ev);
+    else cos_apps::key_event((AppIconId)g_active_app, ev);
+}
+
+} // namespace
+
+void open_or_focus_app(AppIconId app_id) {
+    open_window(app_id);
+    invalidate();
+}
+
+void refresh_theme() {
+    refresh_theme_internal();
+}
+
+void save_language_preference() {
+    save_locale_config();
+    save_theme_preferences();
+    invalidate();
+}
+
+void init(int scr_w, int scr_h) {
+    g_screen_w = scr_w > 0 ? scr_w : 1280;
+    g_screen_h = scr_h > 0 ? scr_h : 720;
+    if (!cos_gfx::init((void*)vbe_get_mode()->fb_ptr, g_screen_w, g_screen_h,
+                       vbe_get_mode()->pitch, vbe_get_mode()->bpp,
+                       vbe_get_mode()->is_bgr)) {
+        return;
+    }
+    load_theme_preferences();
+    memset(g_windows, 0, sizeof(g_windows));
+    g_zcount = 0;
+    g_active_app = -1;
+    g_previous_buttons = 0;
+    g_drag_app = -1;
+    g_menu_open = false;
+    g_quick_open = false;
+    g_menu_search_focused = false;
+    g_menu_selection = 0;
+    g_menu_search[0] = '\0';
+    g_last_clock_second = 0xFFFFFFFFU;
+    g_last_sysmon_second = 0xFFFFFFFFU;
+    update_clock();
+    g_initialized = true;
+    cos_apps::init();
+    cos_browser::init();
+    invalidate();
 }
 
 void run_loop() {
-    while (true) {
+    if (!g_initialized) return;
+    for (;;) {
         network_poll();
-        cos_lvgl::poll_scroll_wheel();
-        lv_timer_handler();
+        bool browser_changed = cos_browser::tick();
+        cos_apps::tick();
+        uint32_t second = pit_get_seconds();
+        bool clock_changed = second != g_last_clock_second;
+        if (clock_changed) update_clock();
+        bool monitor_changed = g_active_app == ICON_SYSMON && second != g_last_sysmon_second;
+        if (monitor_changed) g_last_sysmon_second = second;
+        handle_mouse();
+        key_event_t ev;
+        while (keyboard_poll(&ev)) handle_key(ev);
+        if (browser_changed || clock_changed || monitor_changed) invalidate();
+        cos_gfx::paint_dirty(draw_scene, nullptr);
         __asm__ volatile("hlt");
     }
 }

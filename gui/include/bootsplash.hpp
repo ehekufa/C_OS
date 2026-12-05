@@ -3,7 +3,7 @@
 
 namespace cos_bootsplash {
 
-/* Runs a brief Windows-inspired graphical boot animation. */
+/* Runs a brief branded C_OS boot animation. */
 void run(int scr_w, int scr_h);
 
 } // namespace cos_bootsplash

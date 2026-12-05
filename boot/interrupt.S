@@ -49,6 +49,7 @@ ISR_NOERR 4
 ISR_NOERR 5
 ISR_NOERR 6
 ISR_NOERR 7
+/* CPU error-code vectors: 8, 10-14, 17, 20 (#VE), 21 (#CP), 29 (#VC), and 30 (#SX). */
 ISR_ERR   8
 ISR_NOERR 9
 ISR_ERR   10
@@ -61,8 +62,8 @@ ISR_NOERR 16
 ISR_ERR   17
 ISR_NOERR 18
 ISR_NOERR 19
-ISR_NOERR 20
-ISR_NOERR 21
+ISR_ERR   20
+ISR_ERR   21
 ISR_NOERR 22
 ISR_NOERR 23
 ISR_NOERR 24
@@ -70,9 +71,10 @@ ISR_NOERR 25
 ISR_NOERR 26
 ISR_NOERR 27
 ISR_NOERR 28
-ISR_NOERR 29
+ISR_ERR   29
 ISR_ERR   30
 ISR_NOERR 31
+ISR_NOERR 128
 
 IRQ 0,  32
 IRQ 1,  33
@@ -92,6 +94,7 @@ IRQ 14, 46
 IRQ 15, 47
 
 isr_common_stub:
+    cld                     /* User code may set DF; kernel C runs with DF clear. */
     pusha
     xor eax, eax
     mov ax, ds
@@ -119,6 +122,7 @@ isr_common_stub:
     iretd
 
 irq_common_stub:
+    cld                     /* Preserve user EFLAGS on the interrupt frame, but sanitize C ABI. */
     pusha
     xor eax, eax
     mov ax, ds

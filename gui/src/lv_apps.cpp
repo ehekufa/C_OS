@@ -1,6 +1,8 @@
 #include "cos_lvgl.hpp"
 #include "desktop.hpp"
 #include "vfs.h"
+#include "storage.h"
+#include "cxe_format.h"
 #include "pmm.h"
 #include "pci.h"
 #include "vbe.h"
@@ -431,14 +433,13 @@ static void on_set_accent_cb(lv_event_t* e) {
 
 static void on_set_wp_cb(lv_event_t* e) {
     g_theme.wallpaper_idx = (int)(intptr_t)lv_event_get_user_data(e);
-    cos_svg::rebuild_wallpaper(cos_lvgl::screen_w(), cos_lvgl::screen_h(),
-                               g_theme.wallpaper_idx, g_theme.dark_mode);
     cos_desktop::refresh_theme();
 }
 
 static void on_set_lang_cb(lv_event_t* e) {
     g_theme.russian_ui = ((intptr_t)lv_event_get_user_data(e) != 0);
     cos_desktop::refresh_theme();
+    cos_desktop::save_language_preference();
 }
 
 static void render_settings() {
@@ -510,7 +511,7 @@ static void render_settings() {
     lv_obj_set_style_pad_column(wprow, 10, 0);
     lv_obj_set_style_pad_row(wprow, 8, 0);
 
-    static const char* wp_names[4] = {"Violet Silk", "Pixel Ocean", "Emerald Teal", "Ubuntu Sunset"};
+    static const char* wp_names[4] = {"Violet Silk", "Windows 11", "Emerald Teal", "Ubuntu Sunset"};
     for (int i = 0; i < 4; i++) {
         make_m3_btn(wprow, wp_names[i], (g_theme.wallpaper_idx == i) ? 0 : 1, on_set_wp_cb, (void*)(intptr_t)i);
     }
@@ -546,6 +547,20 @@ static void render_settings() {
     lv_label_set_text(al, abt);
     lv_obj_set_style_text_font(al, f.mono_14, 0);
     lv_obj_set_style_text_color(al, mcol(g_theme.md_on_surface_variant()), 0);
+
+    const ata_drive_t* storage_drive = storage_get_drive();
+    char storage_line[192];
+    snprintf(storage_line, sizeof(storage_line), "%s: %s | %s | generation %u",
+             ru ? "Хранилище" : "Storage",
+             storage_state_string(storage_get_state()),
+             storage_drive && storage_drive->model[0] ? storage_drive->model
+                 : (ru ? "нет ATA-диска" : "no ATA drive"),
+             storage_get_generation());
+    lv_obj_t* storage_label = lv_label_create(c3);
+    lv_label_set_text(storage_label, storage_line);
+    lv_label_set_long_mode(storage_label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(storage_label, f.reg_14, 0);
+    lv_obj_set_style_text_color(storage_label, mcol(g_theme.md_on_surface_variant()), 0);
 }
 
 void build_settings(lv_obj_t* content_root) { g_settings_root = content_root; render_settings(); }
@@ -558,6 +573,42 @@ static lv_obj_t* g_files_root = nullptr;
 static int       g_files_cwd  = 0;
 static void render_files();
 
+static void show_binary_file_info(const vfs_node_t* node) {
+    char message[256];
+    const bool russian = g_theme.russian_ui;
+    const uint8_t* bytes = (const uint8_t*)node->data;
+    const bool has_cxe_magic = node->size >= 4 && bytes &&
+        bytes[0] == CXE_MAGIC_0 && bytes[1] == CXE_MAGIC_1 &&
+        bytes[2] == CXE_MAGIC_2 && bytes[3] == CXE_MAGIC_3;
+
+    if (has_cxe_magic) {
+        cxe_package_view_t package;
+        cxe_status_t status = cxe_open(node->data, node->size, &package);
+        if (status == CXE_STATUS_OK) {
+            snprintf(message, sizeof(message),
+                     russian
+                        ? "CXE v%u проверен: длины и SHA-256 совпадают. Запуск пока недоступен: runtime приложений ещё не реализован."
+                        : "CXE v%u verified: lengths and SHA-256 match. Launch is unavailable until an app runtime is implemented.",
+                     (unsigned)package.version);
+        } else {
+            snprintf(message, sizeof(message),
+                     russian ? "Пакет CXE не прошёл проверку (код %u)."
+                             : "CXE package validation failed (code %u).",
+                     (unsigned)status);
+        }
+    } else {
+        snprintf(message, sizeof(message),
+                 russian ? "Это бинарный файл. Текстовый редактор его не открывает."
+                         : "This is a binary file; the text editor will not open it.");
+    }
+
+    lv_obj_t* box = lv_msgbox_create(nullptr);
+    lv_msgbox_add_title(box, russian ? "Бинарный файл" : "Binary file");
+    lv_msgbox_add_text(box, message);
+    lv_msgbox_add_close_button(box);
+    lv_obj_center(box);
+}
+
 static void on_files_nav_cb(lv_event_t* e) {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     const vfs_node_t* n = vfs_get_node(idx);
@@ -566,6 +617,10 @@ static void on_files_nav_cb(lv_event_t* e) {
         g_files_cwd = idx;
         render_files();
     } else if (n->type == VFS_TYPE_FILE) {
+        if (n->flags & VFS_NODE_FLAG_BINARY) {
+            show_binary_file_info(n);
+            return;
+        }
         char full[128];
         vfs_get_path(idx, full, sizeof(full));
         if (strstr(n->name, ".html")) {
@@ -645,9 +700,15 @@ static void render_files() {
         lv_obj_set_style_text_font(nl, f.med_15, 0);
         lv_obj_set_style_text_color(nl, mcol(g_theme.md_on_surface()), 0);
 
-        char sz_line[32];
-        if (ch->type == VFS_TYPE_DIR) snprintf(sz_line, sizeof(sz_line), "Directory");
-        else                          snprintf(sz_line, sizeof(sz_line), "%u B", ch->size);
+        char sz_line[64];
+        if (ch->type == VFS_TYPE_DIR) {
+            snprintf(sz_line, sizeof(sz_line), "Directory");
+        } else if (ch->flags & VFS_NODE_FLAG_BINARY) {
+            snprintf(sz_line, sizeof(sz_line),
+                     g_theme.russian_ui ? "Бинарный файл · %u Б" : "Binary · %u B", ch->size);
+        } else {
+            snprintf(sz_line, sizeof(sz_line), "%u B", ch->size);
+        }
         lv_obj_t* sl = lv_label_create(row);
         lv_label_set_text(sl, sz_line);
         lv_obj_set_style_text_font(sl, f.reg_12, 0);
@@ -678,7 +739,7 @@ static void on_term_cmd_cb(lv_event_t* e) {
     term_append(echo_line);
 
     if (strcmp(cmd, "help") == 0) {
-        term_append("Commands: help, uname, lvgl, free, ls, lspci, firefox, clear\n");
+        term_append("Commands: help, uname, lvgl, free, ls, lspci, storage, firefox, clear\n");
     } else if (strncmp(cmd, "uname", 5) == 0) {
         term_append("C_OS 25.10 x86_32 Bare-Metal (LVGL v9.6.0 + PlutoVG 1.3.3, No Linux)\n");
     } else if (strcmp(cmd, "lvgl") == 0) {
@@ -688,6 +749,15 @@ static void on_term_cmd_cb(lv_event_t* e) {
         snprintf(mbuf, sizeof(mbuf), "Heap used: %u KB / %u KB\n",
                  memory_get_used_bytes() / 1024U, memory_get_heap_size_bytes() / 1024U);
         term_append(mbuf);
+    } else if (strcmp(cmd, "storage") == 0) {
+        const ata_drive_t* drive = storage_get_drive();
+        char status[192];
+        snprintf(status, sizeof(status), "Storage: %s | ATA: %s | %s | C_OSFS generation %u\n",
+                 storage_state_string(storage_get_state()),
+                 drive && drive->model[0] ? drive->model : "no ATA drive",
+                 storage_can_persist() ? "write path available" : "RAM only",
+                 storage_get_generation());
+        term_append(status);
     } else if (strcmp(cmd, "ls") == 0) {
         int dir = vfs_resolve("/home/user", 0);
         int ch[32];
@@ -763,14 +833,33 @@ static lv_obj_t* g_ed_ta     = nullptr;
 static lv_obj_t* g_ed_status = nullptr;
 static char      g_ed_path[128] = "/home/user/index.html";
 
+static void set_editor_status(const char* english, const char* russian) {
+    if (g_ed_status) lv_label_set_text(g_ed_status, g_theme.russian_ui ? russian : english);
+}
+
 static void on_ed_save_cb(lv_event_t* e) {
     (void)e;
     if (!g_ed_ta) return;
     const char* txt = lv_textarea_get_text(g_ed_ta);
     int idx = vfs_resolve(g_ed_path, 0);
-    if (idx >= 0) {
-        vfs_write_file(idx, txt, (uint32_t)strlen(txt));
-        if (g_ed_status) lv_label_set_text(g_ed_status, "Saved to RAMFS!");
+    const vfs_node_t* node = vfs_get_node(idx);
+    if (!node || node->type != VFS_TYPE_FILE) {
+        set_editor_status("File not found", "Файл не найден");
+        return;
+    }
+    if (node->flags & VFS_NODE_FLAG_BINARY) {
+        set_editor_status("Binary files cannot be saved as text", "Бинарный файл нельзя сохранить как текст");
+        return;
+    }
+    if (!vfs_write_file(idx, txt, (uint32_t)strlen(txt))) {
+        set_editor_status("Save failed", "Не удалось сохранить");
+    } else if (storage_can_persist() && vfs_sync()) {
+        set_editor_status("Saved to persistent C_OSFS disk", "Сохранено на постоянный диск C_OSFS");
+    } else if (storage_can_persist()) {
+        set_editor_status("Saved in RAM; disk write failed", "Сохранено в ОЗУ; запись на диск не удалась");
+    } else {
+        (void)vfs_sync();
+        set_editor_status("Saved to RAM only; no writable ATA disk", "Только ОЗУ: нет доступного диска ATA");
     }
 }
 
@@ -788,10 +877,15 @@ void editor_open_file(const char* path) {
     g_ed_path[sizeof(g_ed_path) - 1] = '\0';
     int idx = vfs_resolve(g_ed_path, 0);
     const vfs_node_t* n = vfs_get_node(idx);
-    if (g_ed_ta && n && n->data) {
-        lv_textarea_set_text(g_ed_ta, n->data);
+    const bool text_file = n && n->type == VFS_TYPE_FILE && n->data &&
+        !(n->flags & VFS_NODE_FLAG_BINARY);
+
+    if (g_ed_ta) lv_textarea_set_text(g_ed_ta, text_file ? n->data : "");
+    if (n && (n->flags & VFS_NODE_FLAG_BINARY)) {
+        set_editor_status("Binary files are not editable as text", "Бинарные файлы нельзя редактировать как текст");
+    } else if (g_ed_status) {
+        lv_label_set_text(g_ed_status, g_ed_path);
     }
-    if (g_ed_status) lv_label_set_text(g_ed_status, g_ed_path);
 }
 
 void build_editor(lv_obj_t* content_root) {

@@ -36,6 +36,9 @@ jobs:
             mtools \
             qemu-system-x86
 
+      - name: Run hosted test suites
+        run: make test
+
       - name: Build bare-metal Kernel & Bootable ISO
         shell: bash
         run: |
@@ -70,6 +73,12 @@ jobs:
           timeout 4s qemu-system-i386 -cdrom c_os.iso -m 256M -vga std -display none -no-reboot \
             -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
           echo "QEMU bare-metal boot smoke test passed!"
+
+      - name: Run CPL3 process-boundary smoke tests in QEMU
+        run: make -j"$(nproc)" process-boot-test
+
+      - name: Run ATA PIO and cold-reboot persistence smoke test
+        run: make -j"$(nproc)" storage-boot-test
 
       - name: Upload Bootable ISO Artifact
         uses: actions/upload-artifact@v4

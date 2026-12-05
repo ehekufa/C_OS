@@ -21,4 +21,11 @@ gdt_flush:
 .flush_cs:
     ret
 
+.global tss_flush
+.type tss_flush, @function
+tss_flush:
+    mov eax, [esp + 4]
+    ltr ax
+    ret
+
 .section .note.GNU-stack,"",@progbits

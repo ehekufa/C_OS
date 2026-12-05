@@ -1,0 +1,755 @@
+#include "cos_gfx.hpp"
+#include "vbe.h"
+#include "pmm.h"
+#include "string.h"
+#include "math.h"
+
+extern "C" {
+extern const uint8_t font_ubuntu_regular_start[];
+extern const uint8_t font_ubuntu_regular_end[];
+extern const uint8_t font_ubuntu_medium_start[];
+extern const uint8_t font_ubuntu_medium_end[];
+extern const uint8_t font_ubuntu_mono_start[];
+extern const uint8_t font_ubuntu_mono_end[];
+}
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_malloc(size, userdata) ((void)(userdata), kmalloc(size))
+#define STBTT_free(ptr, userdata) ((void)(userdata), kfree(ptr))
+#define STBTT_assert(expr) ((void)0)
+#include "stb_truetype.h"
+
+namespace cos_gfx {
+namespace {
+
+static constexpr int DIRTY_MAX = 24;
+static constexpr int ICON_SIDE = 32;
+static constexpr int GLYPH_CACHE_MAX = 256;
+
+struct FontFaceData {
+    stbtt_fontinfo info;
+    const uint8_t* bytes;
+    size_t byte_count;
+    int ascent;
+    int descent;
+    int line_gap;
+    bool ready;
+};
+
+struct GlyphEntry {
+    uint32_t codepoint;
+    uint32_t stamp;
+    uint16_t pixel_size;
+    uint8_t face;
+    uint8_t valid;
+    int16_t width;
+    int16_t height;
+    int16_t x_offset;
+    int16_t y_offset;
+    int16_t advance;
+    unsigned char* bitmap;
+};
+
+struct IconSurface {
+    uint32_t pixel[ICON_SIDE * ICON_SIDE];
+};
+
+static uint8_t* g_fb;
+static int g_width;
+static int g_height;
+static uint32_t g_pitch;
+static uint32_t g_bpp;
+static bool g_bgr;
+static Rect g_dirty[DIRTY_MAX];
+static int g_dirty_count;
+static Rect g_clip;
+static bool g_clip_enabled;
+static FontFaceData g_fonts[3];
+static GlyphEntry g_glyphs[GLYPH_CACHE_MAX];
+static uint32_t g_glyph_stamp;
+static IconSurface g_icons[ICON_COUNT];
+static bool g_icons_ready;
+static bool g_ready;
+
+static int max_i(int a, int b) { return a > b ? a : b; }
+static int min_i(int a, int b) { return a < b ? a : b; }
+
+static Rect intersect(Rect a, Rect b) {
+    int x1 = max_i(a.x, b.x);
+    int y1 = max_i(a.y, b.y);
+    int x2 = min_i(a.x + a.w, b.x + b.w);
+    int y2 = min_i(a.y + a.h, b.y + b.h);
+    Rect out = {x1, y1, x2 - x1, y2 - y1};
+    return out;
+}
+
+static bool touches(Rect a, Rect b) {
+    return a.x <= b.x + b.w && b.x <= a.x + a.w &&
+           a.y <= b.y + b.h && b.y <= a.y + a.h;
+}
+
+static Rect unite(Rect a, Rect b) {
+    int x1 = min_i(a.x, b.x);
+    int y1 = min_i(a.y, b.y);
+    int x2 = max_i(a.x + a.w, b.x + b.w);
+    int y2 = max_i(a.y + a.h, b.y + b.h);
+    Rect out = {x1, y1, x2 - x1, y2 - y1};
+    return out;
+}
+
+static bool pixel_allowed(int x, int y) {
+    if (x < 0 || y < 0 || x >= g_width || y >= g_height) return false;
+    return !g_clip_enabled || (x >= g_clip.x && y >= g_clip.y &&
+           x < g_clip.x + g_clip.w && y < g_clip.y + g_clip.h);
+}
+
+static void read_pixel(int x, int y, uint8_t* r, uint8_t* g, uint8_t* b) {
+    const uint8_t* p = g_fb + (uint32_t)y * g_pitch + (uint32_t)x * (g_bpp / 8U);
+    if (g_bgr) { *b = p[0]; *g = p[1]; *r = p[2]; }
+    else       { *r = p[0]; *g = p[1]; *b = p[2]; }
+}
+
+static void put_pixel(int x, int y, uint32_t rgb, uint8_t opacity) {
+    if (!opacity || !pixel_allowed(x, y)) return;
+    uint8_t sr = (uint8_t)(rgb >> 16);
+    uint8_t sg = (uint8_t)(rgb >> 8);
+    uint8_t sb = (uint8_t)rgb;
+    uint8_t* p = g_fb + (uint32_t)y * g_pitch + (uint32_t)x * (g_bpp / 8U);
+
+    if (opacity != 255) {
+        uint8_t dr, dg, db;
+        read_pixel(x, y, &dr, &dg, &db);
+        uint32_t a = opacity;
+        uint32_t inv = 255U - a;
+        sr = (uint8_t)((sr * a + dr * inv + 127U) / 255U);
+        sg = (uint8_t)((sg * a + dg * inv + 127U) / 255U);
+        sb = (uint8_t)((sb * a + db * inv + 127U) / 255U);
+    }
+
+    if (g_bgr) {
+        p[0] = sb; p[1] = sg; p[2] = sr;
+    } else {
+        p[0] = sr; p[1] = sg; p[2] = sb;
+    }
+    if (g_bpp == 32U) p[3] = 0;
+}
+
+static void raw_clear(uint32_t rgb) {
+    uint8_t r = (uint8_t)(rgb >> 16);
+    uint8_t g = (uint8_t)(rgb >> 8);
+    uint8_t b = (uint8_t)rgb;
+    for (int y = 0; y < g_height; ++y) {
+        uint8_t* row = g_fb + (uint32_t)y * g_pitch;
+        if (g_bpp == 32U && g_bgr) {
+            uint32_t px = (rgb & 0x00FFFFFFU);
+            uint32_t* out = (uint32_t*)row;
+            for (int x = 0; x < g_width; ++x) out[x] = px;
+        } else {
+            for (int x = 0; x < g_width; ++x) {
+                uint8_t* p = row + (uint32_t)x * (g_bpp / 8U);
+                if (g_bgr) { p[0] = b; p[1] = g; p[2] = r; }
+                else       { p[0] = r; p[1] = g; p[2] = b; }
+                if (g_bpp == 32U) p[3] = 0;
+            }
+        }
+    }
+}
+
+static uint32_t icon_rgba(uint32_t rgb, uint8_t alpha = 255) {
+    return ((uint32_t)alpha << 24) | (rgb & 0x00FFFFFFU);
+}
+
+static void icon_pixel(IconSurface* s, int x, int y, uint32_t color) {
+    if (x < 0 || y < 0 || x >= ICON_SIDE || y >= ICON_SIDE) return;
+    s->pixel[y * ICON_SIDE + x] = color;
+}
+
+static void icon_circle(IconSurface* s, int cx, int cy, int radius, uint32_t color) {
+    int rr = radius * radius;
+    for (int y = max_i(0, cy - radius); y <= min_i(ICON_SIDE - 1, cy + radius); ++y) {
+        for (int x = max_i(0, cx - radius); x <= min_i(ICON_SIDE - 1, cx + radius); ++x) {
+            int dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy <= rr) icon_pixel(s, x, y, color);
+        }
+    }
+}
+
+static void icon_ring(IconSurface* s, int cx, int cy, int radius, int thickness, uint32_t color) {
+    int outer = radius * radius;
+    int inner_radius = radius - thickness;
+    int inner = inner_radius > 0 ? inner_radius * inner_radius : 0;
+    for (int y = max_i(0, cy - radius); y <= min_i(ICON_SIDE - 1, cy + radius); ++y) {
+        for (int x = max_i(0, cx - radius); x <= min_i(ICON_SIDE - 1, cx + radius); ++x) {
+            int dx = x - cx, dy = y - cy;
+            int d = dx * dx + dy * dy;
+            if (d <= outer && d >= inner) icon_pixel(s, x, y, color);
+        }
+    }
+}
+
+static void icon_line(IconSurface* s, int x0, int y0, int x1, int y1,
+                      uint32_t color, int thickness = 2) {
+    int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+    int sx = x0 < x1 ? 1 : -1;
+    int dy = y1 >= y0 ? y0 - y1 : y1 - y0;
+    int sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    while (true) {
+        icon_circle(s, x0, y0, thickness / 2, color);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = err * 2;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void icon_round_box(IconSurface* s, int x, int y, int w, int h,
+                           int radius, uint32_t color) {
+    for (int py = max_i(0, y); py < min_i(ICON_SIDE, y + h); ++py) {
+        for (int px = max_i(0, x); px < min_i(ICON_SIDE, x + w); ++px) {
+            int cx = px < x + radius ? x + radius :
+                     (px >= x + w - radius ? x + w - radius - 1 : px);
+            int cy = py < y + radius ? y + radius :
+                     (py >= y + h - radius ? y + h - radius - 1 : py);
+            int dx = px - cx, dy = py - cy;
+            if ((px >= x + radius && px < x + w - radius) ||
+                (py >= y + radius && py < y + h - radius) ||
+                dx * dx + dy * dy <= radius * radius) {
+                icon_pixel(s, px, py, color);
+            }
+        }
+    }
+}
+
+static void build_icon_cache() {
+    static const uint32_t tile[ICON_COUNT] = {
+        0x182B47U, 0x5469D4U, 0x1687D9U, 0xD89B31U, 0x8558B4U,
+        0x258B72U, 0x3D63B8U, 0x607D8BU, 0x28364BU, 0x2F7797U
+    };
+    for (int i = 0; i < ICON_COUNT; ++i) {
+        IconSurface* s = &g_icons[i];
+        for (int p = 0; p < ICON_SIDE * ICON_SIDE; ++p) s->pixel[p] = 0;
+        icon_round_box(s, 0, 0, ICON_SIDE, ICON_SIDE, 8, icon_rgba(tile[i]));
+        uint32_t white = icon_rgba(0xFFFFFFU);
+        uint32_t dark = icon_rgba(0x152238U);
+        switch ((IconId)i) {
+            case ICON_START:
+                icon_round_box(s, 8, 8, 7, 7, 1, icon_rgba(0x9BCBFFU));
+                icon_round_box(s, 17, 8, 7, 7, 1, white);
+                icon_round_box(s, 8, 17, 7, 7, 1, white);
+                icon_round_box(s, 17, 17, 7, 7, 1, icon_rgba(0x9BCBFFU));
+                break;
+            case ICON_MATERIAL:
+                icon_circle(s, 16, 16, 10, icon_rgba(0xF8D56BU));
+                icon_circle(s, 16, 16, 5, icon_rgba(0xFFFAE7U));
+                icon_line(s, 16, 5, 16, 27, white, 2);
+                icon_line(s, 6, 12, 26, 20, white, 2);
+                break;
+            case ICON_BROWSER:
+                icon_circle(s, 16, 16, 11, icon_rgba(0xD9F1FFU));
+                icon_ring(s, 16, 16, 9, 2, icon_rgba(0x2476D2U));
+                icon_line(s, 7, 16, 25, 16, icon_rgba(0x2476D2U), 2);
+                icon_line(s, 11, 8, 21, 24, icon_rgba(0xEF4D57U), 3);
+                break;
+            case ICON_FILES:
+                icon_round_box(s, 6, 11, 21, 15, 3, icon_rgba(0xF9D36AU));
+                icon_round_box(s, 7, 8, 10, 6, 2, icon_rgba(0xFFE59BU));
+                icon_line(s, 9, 17, 24, 17, icon_rgba(0xA76D1FU), 1);
+                break;
+            case ICON_MUSIC:
+                icon_line(s, 13, 7, 23, 5, white, 2);
+                icon_line(s, 23, 5, 23, 21, white, 2);
+                icon_line(s, 13, 9, 13, 24, white, 2);
+                icon_circle(s, 10, 24, 4, icon_rgba(0xFFFFFFU));
+                icon_circle(s, 20, 21, 4, icon_rgba(0xFFFFFFU));
+                icon_circle(s, 10, 24, 2, icon_rgba(0x70449BU));
+                icon_circle(s, 20, 21, 2, icon_rgba(0x70449BU));
+                break;
+            case ICON_EDITOR:
+                icon_round_box(s, 8, 5, 17, 22, 3, white);
+                icon_line(s, 11, 11, 21, 11, icon_rgba(0x5B84C8U), 1);
+                icon_line(s, 11, 16, 21, 16, icon_rgba(0x5B84C8U), 1);
+                icon_line(s, 11, 21, 19, 21, icon_rgba(0x5B84C8U), 1);
+                break;
+            case ICON_STORE:
+                icon_round_box(s, 7, 12, 19, 15, 3, white);
+                icon_line(s, 11, 14, 11, 9, icon_rgba(0xC8DBFFU), 2);
+                icon_line(s, 22, 14, 22, 9, icon_rgba(0xC8DBFFU), 2);
+                icon_line(s, 11, 9, 22, 9, icon_rgba(0xC8DBFFU), 2);
+                break;
+            case ICON_SETTINGS:
+                icon_circle(s, 16, 16, 10, icon_rgba(0xD5E0E9U));
+                icon_circle(s, 16, 16, 4, icon_rgba(tile[i]));
+                for (int k = 0; k < 8; ++k) {
+                    int ax = 16, ay = 16;
+                    int bx = 16, by = 4;
+                    switch (k) {
+                        case 0: bx = 16; by = 3; break;
+                        case 1: bx = 25; by = 7; break;
+                        case 2: bx = 29; by = 16; break;
+                        case 3: bx = 25; by = 25; break;
+                        case 4: bx = 16; by = 29; break;
+                        case 5: bx = 7; by = 25; break;
+                        case 6: bx = 3; by = 16; break;
+                        default: bx = 7; by = 7; break;
+                    }
+                    icon_line(s, ax, ay, bx, by, white, 3);
+                }
+                icon_circle(s, 16, 16, 4, icon_rgba(tile[i]));
+                break;
+            case ICON_TERMINAL:
+                icon_round_box(s, 5, 7, 22, 18, 3, dark);
+                icon_line(s, 9, 12, 13, 16, white, 2);
+                icon_line(s, 13, 16, 9, 20, white, 2);
+                icon_line(s, 16, 20, 22, 20, icon_rgba(0x80D5B6U), 2);
+                break;
+            case ICON_MONITOR:
+                icon_round_box(s, 5, 6, 22, 16, 3, icon_rgba(0xDFF5FFU));
+                icon_line(s, 9, 18, 13, 14, icon_rgba(0x178BCEU), 2);
+                icon_line(s, 13, 14, 17, 17, icon_rgba(0x178BCEU), 2);
+                icon_line(s, 17, 17, 23, 10, icon_rgba(0x178BCEU), 2);
+                icon_line(s, 16, 22, 16, 27, white, 2);
+                icon_line(s, 10, 27, 22, 27, white, 2);
+                break;
+            default: break;
+        }
+    }
+    g_icons_ready = true;
+}
+
+static uint32_t utf8_next(const char*& p) {
+    const uint8_t* s = (const uint8_t*)p;
+    if (*s < 0x80U) { ++p; return *s; }
+    if ((*s & 0xE0U) == 0xC0U && s[1]) {
+        uint32_t cp = ((uint32_t)(s[0] & 0x1FU) << 6) | (s[1] & 0x3FU);
+        p += 2;
+        return cp >= 0x80U ? cp : (uint32_t)'?';
+    }
+    if ((*s & 0xF0U) == 0xE0U && s[1] && s[2]) {
+        uint32_t cp = ((uint32_t)(s[0] & 0x0FU) << 12) |
+                      ((uint32_t)(s[1] & 0x3FU) << 6) | (s[2] & 0x3FU);
+        p += 3;
+        return cp >= 0x800U && !(cp >= 0xD800U && cp <= 0xDFFFU) ? cp : (uint32_t)'?';
+    }
+    if ((*s & 0xF8U) == 0xF0U && s[1] && s[2] && s[3]) {
+        uint32_t cp = ((uint32_t)(s[0] & 0x07U) << 18) |
+                      ((uint32_t)(s[1] & 0x3FU) << 12) |
+                      ((uint32_t)(s[2] & 0x3FU) << 6) | (s[3] & 0x3FU);
+        p += 4;
+        return cp <= 0x10FFFFU && cp >= 0x10000U ? cp : (uint32_t)'?';
+    }
+    ++p;
+    return (uint32_t)'?';
+}
+
+static bool font_init(FontFaceData* f, const uint8_t* data, size_t bytes) {
+    if (!f || !data || bytes < 64) return false;
+    memset(f, 0, sizeof(*f));
+    f->bytes = data;
+    f->byte_count = bytes;
+    int offset = stbtt_GetFontOffsetForIndex(data, 0);
+    if (offset < 0 || !stbtt_InitFont(&f->info, data, offset)) return false;
+    stbtt_GetFontVMetrics(&f->info, &f->ascent, &f->descent, &f->line_gap);
+    f->ready = true;
+    return true;
+}
+
+static GlyphEntry* glyph_get(FontFace face, int pixel_size, uint32_t codepoint) {
+    if (face > FONT_MONO) face = FONT_REGULAR;
+    if (pixel_size < 6) pixel_size = 6;
+    if (pixel_size > 64) pixel_size = 64;
+    FontFaceData* f = &g_fonts[(int)face];
+    if (!f->ready) return nullptr;
+    if (stbtt_FindGlyphIndex(&f->info, (int)codepoint) == 0 && codepoint != 0x20U) {
+        codepoint = '?';
+    }
+
+    for (int i = 0; i < GLYPH_CACHE_MAX; ++i) {
+        GlyphEntry* e = &g_glyphs[i];
+        if (e->valid && e->face == (uint8_t)face && e->pixel_size == (uint16_t)pixel_size &&
+            e->codepoint == codepoint) {
+            e->stamp = ++g_glyph_stamp;
+            return e;
+        }
+    }
+
+    int slot = -1;
+    uint32_t oldest = 0xFFFFFFFFU;
+    for (int i = 0; i < GLYPH_CACHE_MAX; ++i) {
+        if (!g_glyphs[i].valid) { slot = i; break; }
+        if (g_glyphs[i].stamp < oldest) { oldest = g_glyphs[i].stamp; slot = i; }
+    }
+    if (slot < 0) return nullptr;
+
+    GlyphEntry* e = &g_glyphs[slot];
+    if (e->bitmap) kfree(e->bitmap);
+    memset(e, 0, sizeof(*e));
+    e->face = (uint8_t)face;
+    e->pixel_size = (uint16_t)pixel_size;
+    e->codepoint = codepoint;
+    e->stamp = ++g_glyph_stamp;
+    e->valid = 1;
+
+    float scale = stbtt_ScaleForPixelHeight(&f->info, (float)pixel_size);
+    int advance = 0, bearing = 0;
+    stbtt_GetCodepointHMetrics(&f->info, (int)codepoint, &advance, &bearing);
+    (void)bearing;
+    e->advance = (int16_t)(scale * advance + 0.5f);
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    stbtt_GetCodepointBitmapBox(&f->info, (int)codepoint, scale, scale, &x0, &y0, &x1, &y1);
+    int w = x1 - x0;
+    int h = y1 - y0;
+    if (w > 0 && h > 0 && w <= 128 && h <= 96) {
+        int out_w = 0, out_h = 0, xoff = 0, yoff = 0;
+        unsigned char* bitmap = stbtt_GetCodepointBitmap(&f->info, scale, scale,
+                                                          (int)codepoint, &out_w, &out_h,
+                                                          &xoff, &yoff);
+        if (bitmap) {
+            e->bitmap = bitmap;
+            e->width = (int16_t)out_w;
+            e->height = (int16_t)out_h;
+            e->x_offset = (int16_t)xoff;
+            e->y_offset = (int16_t)yoff;
+        }
+    }
+    return e;
+}
+
+static float kerning(FontFace face, int pixel_size, uint32_t left, uint32_t right) {
+    if (face > FONT_MONO || !left || !right) return 0.0f;
+    FontFaceData* f = &g_fonts[(int)face];
+    if (!f->ready) return 0.0f;
+    float scale = stbtt_ScaleForPixelHeight(&f->info, (float)pixel_size);
+    return scale * (float)stbtt_GetCodepointKernAdvance(&f->info, (int)left, (int)right);
+}
+
+static void draw_wallpaper_icon_pixel(int x, int y, uint32_t rgba) {
+    uint8_t alpha = (uint8_t)(rgba >> 24);
+    put_pixel(x, y, rgba & 0x00FFFFFFU, alpha);
+}
+
+} // namespace
+
+bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
+          uint32_t bits_per_pixel, bool bgr_layout) {
+    if (g_ready && framebuffer == g_fb && width == g_width && height == g_height &&
+        pitch_bytes == g_pitch && bits_per_pixel == g_bpp && bgr_layout == g_bgr) {
+        return true;
+    }
+    if (!framebuffer || width < 320 || height < 200 ||
+        (bits_per_pixel != 24U && bits_per_pixel != 32U) ||
+        pitch_bytes < (uint32_t)width * (bits_per_pixel / 8U)) {
+        return false;
+    }
+    if (g_ready) {
+        for (int i = 0; i < GLYPH_CACHE_MAX; ++i) {
+            if (g_glyphs[i].bitmap) kfree(g_glyphs[i].bitmap);
+        }
+    }
+    g_fb = (uint8_t*)framebuffer;
+    g_width = width;
+    g_height = height;
+    g_pitch = pitch_bytes;
+    g_bpp = bits_per_pixel;
+    g_bgr = bgr_layout;
+    g_dirty_count = 0;
+    g_clip_enabled = false;
+    memset(g_fonts, 0, sizeof(g_fonts));
+    memset(g_glyphs, 0, sizeof(g_glyphs));
+    g_glyph_stamp = 0;
+    g_icons_ready = false;
+
+    size_t regular_size = (size_t)(font_ubuntu_regular_end - font_ubuntu_regular_start);
+    size_t medium_size = (size_t)(font_ubuntu_medium_end - font_ubuntu_medium_start);
+    size_t mono_size = (size_t)(font_ubuntu_mono_end - font_ubuntu_mono_start);
+    bool fonts_ok = font_init(&g_fonts[FONT_REGULAR], font_ubuntu_regular_start, regular_size) &&
+                    font_init(&g_fonts[FONT_MEDIUM], font_ubuntu_medium_start, medium_size) &&
+                    font_init(&g_fonts[FONT_MONO], font_ubuntu_mono_start, mono_size);
+    if (!fonts_ok) return false;
+
+    build_icon_cache();
+    raw_clear(0x08172BU);
+    g_ready = true;
+    invalidate_all();
+    return true;
+}
+
+int screen_width() { return g_width; }
+int screen_height() { return g_height; }
+
+void invalidate_all() {
+    if (g_width <= 0 || g_height <= 0) return;
+    g_dirty[0] = {0, 0, g_width, g_height};
+    g_dirty_count = 1;
+}
+
+void invalidate(Rect rect) {
+    if (g_width <= 0 || g_height <= 0) return;
+    rect = intersect(rect, {0, 0, g_width, g_height});
+    if (rect.w <= 0 || rect.h <= 0) return;
+    if (g_dirty_count == 1 && g_dirty[0].x == 0 && g_dirty[0].y == 0 &&
+        g_dirty[0].w == g_width && g_dirty[0].h == g_height) return;
+
+    for (int i = 0; i < g_dirty_count; ++i) {
+        if (touches(g_dirty[i], rect)) {
+            g_dirty[i] = unite(g_dirty[i], rect);
+            for (int j = 0; j < g_dirty_count; ++j) {
+                if (j != i && touches(g_dirty[i], g_dirty[j])) {
+                    g_dirty[i] = unite(g_dirty[i], g_dirty[j]);
+                    for (int k = j; k + 1 < g_dirty_count; ++k) g_dirty[k] = g_dirty[k + 1];
+                    --g_dirty_count;
+                    j = -1;
+                }
+            }
+            return;
+        }
+    }
+
+    if (g_dirty_count >= DIRTY_MAX) {
+        invalidate_all();
+        return;
+    }
+    g_dirty[g_dirty_count++] = rect;
+}
+
+void paint_dirty(void (*draw_scene)(void*), void* userdata) {
+    if (!draw_scene || g_dirty_count == 0) return;
+    Rect pending[DIRTY_MAX];
+    int count = g_dirty_count;
+    for (int i = 0; i < count; ++i) pending[i] = g_dirty[i];
+    g_dirty_count = 0;
+
+    for (int i = 0; i < count; ++i) {
+        Rect clip = intersect(pending[i], {0, 0, g_width, g_height});
+        if (clip.w <= 0 || clip.h <= 0) continue;
+        g_clip = clip;
+        g_clip_enabled = true;
+        draw_scene(userdata);
+    }
+    g_clip_enabled = false;
+}
+
+void clear(uint32_t rgb) {
+    if (!g_fb) return;
+    raw_clear(rgb);
+}
+
+void fill_rect(Rect rect, uint32_t rgb, uint8_t opacity) {
+    if (!g_fb || rect.w <= 0 || rect.h <= 0 || opacity == 0) return;
+    Rect screen = {0, 0, g_width, g_height};
+    rect = intersect(rect, screen);
+    if (g_clip_enabled) rect = intersect(rect, g_clip);
+    if (rect.w <= 0 || rect.h <= 0) return;
+
+    if (opacity == 255 && g_bpp == 32U && g_bgr) {
+        for (int y = rect.y; y < rect.y + rect.h; ++y) {
+            uint32_t* row = (uint32_t*)(g_fb + (uint32_t)y * g_pitch) + rect.x;
+            for (int x = 0; x < rect.w; ++x) row[x] = rgb & 0x00FFFFFFU;
+        }
+        return;
+    }
+    for (int y = rect.y; y < rect.y + rect.h; ++y)
+        for (int x = rect.x; x < rect.x + rect.w; ++x)
+            put_pixel(x, y, rgb, opacity);
+}
+
+void fill_round_rect(Rect rect, int radius, uint32_t rgb, uint8_t opacity) {
+    if (!g_fb || rect.w <= 0 || rect.h <= 0 || opacity == 0) return;
+    int max_radius = min_i(rect.w, rect.h) / 2;
+    if (radius < 0) radius = 0;
+    if (radius > max_radius) radius = max_radius;
+    Rect area = intersect(rect, {0, 0, g_width, g_height});
+    if (g_clip_enabled) area = intersect(area, g_clip);
+    if (area.w <= 0 || area.h <= 0) return;
+    if (radius == 0) { fill_rect(area, rgb, opacity); return; }
+    int rr = radius * radius;
+
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        int cy = y < rect.y + radius ? rect.y + radius :
+                 (y >= rect.y + rect.h - radius ? rect.y + rect.h - radius - 1 : y);
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            int cx = x < rect.x + radius ? rect.x + radius :
+                     (x >= rect.x + rect.w - radius ? rect.x + rect.w - radius - 1 : x);
+            int dx = x - cx, dy = y - cy;
+            if ((x >= rect.x + radius && x < rect.x + rect.w - radius) ||
+                (y >= rect.y + radius && y < rect.y + rect.h - radius) ||
+                dx * dx + dy * dy <= rr) {
+                put_pixel(x, y, rgb, opacity);
+            }
+        }
+    }
+}
+
+void stroke_round_rect(Rect rect, int radius, uint32_t rgb, int thickness, uint8_t opacity) {
+    if (!g_fb || rect.w <= 0 || rect.h <= 0 || thickness <= 0 || opacity == 0) return;
+    int max_radius = min_i(rect.w, rect.h) / 2;
+    if (radius < 0) radius = 0;
+    if (radius > max_radius) radius = max_radius;
+    if (thickness * 2 >= min_i(rect.w, rect.h)) {
+        fill_round_rect(rect, radius, rgb, opacity);
+        return;
+    }
+
+    Rect area = intersect(rect, {0, 0, g_width, g_height});
+    if (g_clip_enabled) area = intersect(area, g_clip);
+    Rect inner = {rect.x + thickness, rect.y + thickness,
+                  rect.w - thickness * 2, rect.h - thickness * 2};
+    int inner_radius = max_i(0, radius - thickness);
+    int ro = radius * radius;
+    int ri = inner_radius * inner_radius;
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        int oc_y = y < rect.y + radius ? rect.y + radius :
+                   (y >= rect.y + rect.h - radius ? rect.y + rect.h - radius - 1 : y);
+        int ic_y = y < inner.y + inner_radius ? inner.y + inner_radius :
+                   (y >= inner.y + inner.h - inner_radius ? inner.y + inner.h - inner_radius - 1 : y);
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            bool outer_ok = true;
+            if (radius && (x < rect.x + radius || x >= rect.x + rect.w - radius) &&
+                (y < rect.y + radius || y >= rect.y + rect.h - radius)) {
+                int oc_x = x < rect.x + radius ? rect.x + radius : rect.x + rect.w - radius - 1;
+                int dx = x - oc_x, dy = y - oc_y;
+                outer_ok = dx * dx + dy * dy <= ro;
+            }
+            if (!outer_ok) continue;
+            bool inner_ok = x >= inner.x && y >= inner.y &&
+                            x < inner.x + inner.w && y < inner.y + inner.h;
+            if (inner_ok && inner_radius &&
+                (x < inner.x + inner_radius || x >= inner.x + inner.w - inner_radius) &&
+                (y < inner.y + inner_radius || y >= inner.y + inner.h - inner_radius)) {
+                int ic_x = x < inner.x + inner_radius ? inner.x + inner_radius : inner.x + inner.w - inner_radius - 1;
+                int dx = x - ic_x, dy = y - ic_y;
+                inner_ok = dx * dx + dy * dy <= ri;
+            }
+            if (!inner_ok) put_pixel(x, y, rgb, opacity);
+        }
+    }
+}
+
+void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb, int thickness, uint8_t opacity) {
+    if (thickness < 1) thickness = 1;
+    int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+    int sx = x0 < x1 ? 1 : -1;
+    int dy = y1 >= y0 ? y0 - y1 : y1 - y0;
+    int sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    int radius = (thickness - 1) / 2;
+    while (true) {
+        fill_rect({x0 - radius, y0 - radius, thickness, thickness}, rgb, opacity);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = err * 2;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity) {
+    if (radius < 0) return;
+    Rect area = {cx - radius, cy - radius, radius * 2 + 1, radius * 2 + 1};
+    area = intersect(area, {0, 0, g_width, g_height});
+    if (g_clip_enabled) area = intersect(area, g_clip);
+    int rr = radius * radius;
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        int dy = y - cy;
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            int dx = x - cx;
+            if (dx * dx + dy * dy <= rr) put_pixel(x, y, rgb, opacity);
+        }
+    }
+}
+
+int font_line_height(int pixel_size, FontFace face) {
+    if (face > FONT_MONO) face = FONT_REGULAR;
+    if (pixel_size < 6) pixel_size = 6;
+    FontFaceData* f = &g_fonts[(int)face];
+    if (!f->ready) return pixel_size + 2;
+    float scale = stbtt_ScaleForPixelHeight(&f->info, (float)pixel_size);
+    return (int)(scale * (float)(f->ascent - f->descent + f->line_gap) + 0.5f);
+}
+
+int text_width(const char* utf8, int pixel_size, FontFace face) {
+    if (!utf8 || face > FONT_MONO) return 0;
+    const char* p = utf8;
+    uint32_t previous = 0;
+    float pen = 0.0f;
+    float max_width = 0.0f;
+    while (*p) {
+        uint32_t cp = utf8_next(p);
+        if (cp == '\n') { if (pen > max_width) max_width = pen; pen = 0.0f; previous = 0; continue; }
+        GlyphEntry* glyph = glyph_get(face, pixel_size, cp);
+        if (!glyph) continue;
+        if (previous) pen += kerning(face, pixel_size, previous, cp);
+        pen += glyph->advance;
+        previous = cp;
+    }
+    if (pen > max_width) max_width = pen;
+    return (int)(max_width + 0.5f);
+}
+
+void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, FontFace face) {
+    if (!g_fb || !utf8 || face > FONT_MONO) return;
+    if (pixel_size < 6) pixel_size = 6;
+    if (pixel_size > 64) pixel_size = 64;
+    FontFaceData* f = &g_fonts[(int)face];
+    if (!f->ready) return;
+    float scale = stbtt_ScaleForPixelHeight(&f->info, (float)pixel_size);
+    int baseline = y + (int)(scale * f->ascent + 0.5f);
+    int line_height = font_line_height(pixel_size, face);
+    float pen = (float)x;
+    uint32_t previous = 0;
+    const char* p = utf8;
+    while (*p) {
+        uint32_t cp = utf8_next(p);
+        if (cp == '\n') {
+            baseline += line_height;
+            pen = (float)x;
+            previous = 0;
+            continue;
+        }
+        GlyphEntry* glyph = glyph_get(face, pixel_size, cp);
+        if (!glyph) continue;
+        if (previous) pen += kerning(face, pixel_size, previous, cp);
+        int gx = (int)(pen + 0.5f) + glyph->x_offset;
+        int gy = baseline + glyph->y_offset;
+        if (glyph->bitmap && glyph->width > 0 && glyph->height > 0) {
+            for (int row = 0; row < glyph->height; ++row) {
+                for (int col = 0; col < glyph->width; ++col) {
+                    uint8_t alpha = glyph->bitmap[row * glyph->width + col];
+                    if (alpha) put_pixel(gx + col, gy + row, rgb, alpha);
+                }
+            }
+        }
+        pen += glyph->advance;
+        previous = cp;
+    }
+}
+
+void draw_icon(IconId icon, int x, int y, int size) {
+    if (!g_icons_ready || icon >= ICON_COUNT || size <= 0) return;
+    const IconSurface* surface = &g_icons[(int)icon];
+    for (int dy = 0; dy < size; ++dy) {
+        int sy = dy * ICON_SIDE / size;
+        for (int dx = 0; dx < size; ++dx) {
+            int sx = dx * ICON_SIDE / size;
+            uint32_t pixel = surface->pixel[sy * ICON_SIDE + sx];
+            uint8_t alpha = (uint8_t)(pixel >> 24);
+            if (alpha) draw_wallpaper_icon_pixel(x + dx, y + dy, pixel);
+        }
+    }
+}
+
+void draw_pointer(int x, int y, uint32_t rgb) {
+    const int points[13][2] = {
+        {0,0},{0,17},{4,13},{8,21},{11,20},{7,12},{14,12},{0,0},
+        {1,2},{1,14},{4,10},{7,18},{9,17}
+    };
+    for (int i = 0; i < 7; ++i) draw_line(x + points[i][0], y + points[i][1],
+                                          x + points[i + 1][0], y + points[i + 1][1],
+                                          0x0B1522U, 3, 255);
+    for (int i = 8; i < 12; ++i) draw_line(x + points[i][0], y + points[i][1],
+                                           x + points[i + 1][0], y + points[i + 1][1],
+                                           rgb, 2, 255);
+    draw_line(x + 0, y + 0, x + 0, y + 17, rgb, 1, 255);
+    draw_line(x + 0, y + 17, x + 4, y + 13, rgb, 1, 255);
+}
+
+} // namespace cos_gfx

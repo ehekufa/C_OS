@@ -1,35 +1,48 @@
 # C_OS 25.10 "Questing Quokka" — Bare-Metal x86 Build System
-# Assembly (.S) + Bare-Metal Kernel (.c/.cpp) + LVGL v9.6.0 + PlutoVG v1.3.3
+# Assembly (.S) + Bare-Metal Kernel (.c/.cpp) + native framebuffer GUI
 
 CC      := gcc
 CXX     := g++
 LD      := ld
 OBJCOPY := objcopy
 
-BUILD_DIR := build
+BUILD_DIR ?= build
 ISO_STAGE := $(BUILD_DIR)/isodir
 KERNEL    := $(BUILD_DIR)/kernel.elf
-ISO       := c_os.iso
+ISO       ?= c_os.iso
+PROCESS_BOOT_TEST ?= 0
+STORAGE_BOOT_TEST ?= 0
+QEMU_DISK ?= $(BUILD_DIR)/c_os-data.raw
+QEMU_DISK_SIZE ?= 64M
+STORAGE_BOOT_DIR := $(BUILD_DIR)/storage-boot
+STORAGE_BOOT_ISO := $(STORAGE_BOOT_DIR)/storage-boot.iso
+STORAGE_BOOT_DISK := $(STORAGE_BOOT_DIR)/storage-test.raw
 
 GCC_INC  := $(shell $(CC) -m32 -print-file-name=include)
 LIBGCC   := $(shell $(CC) -m32 -print-libgcc-file-name)
 
 BASE_INC := -nostdinc -isystem $(GCC_INC) \
             -Ikernel/include -Ikernel/include/libc -Igui/include \
-            -Ithird_party/lvgl -Ithird_party/lvgl/include -Ithird_party/lvgl/src \
-            -Ithird_party/plutovg/include -Ithird_party/lwip/src/include \
+            -Ithird_party/stb -Ithird_party/lodepng -Ithird_party/lwip/src/include \
             -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library \
             -Ithird_party/mjs/src -Ithird_party/mjs/src/common -Ithird_party/mjs/src/frozen
 
 MBEDTLS_CONFIG := -DMBEDTLS_CONFIG_FILE='"mbedtls_config.h"'
-BASE_FLAGS := -m32 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -O2 -DLV_CONF_INCLUDE_SIMPLE $(MBEDTLS_CONFIG)
+BASE_FLAGS := -m32 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -O2 $(MBEDTLS_CONFIG)
+
+ifeq ($(PROCESS_BOOT_TEST),1)
+BASE_FLAGS += -DPROCESS_BOOT_TEST
+endif
+
+ifeq ($(STORAGE_BOOT_TEST),1)
+BASE_FLAGS += -DSTORAGE_BOOT_TEST
+endif
 
 # Kernel core & IRQ handlers: strictly no FPU/SSE so interrupts never clobber x87 registers
 KRN_FLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -mno-80387 -Wall -Wextra $(BASE_INC)
 
-# GUI, LVGL v9.6.0 & PlutoVG v1.3.3: hardware x87 387 FPU enabled (boot/boot.S runs fninit)
-GUI_DEFS  := -DLV_CONF_INCLUDE_SIMPLE -DPLUTOVG_BUILD_STATIC -DPLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD
-GUI_FLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387 $(GUI_DEFS) $(BASE_INC)
+# Native framebuffer GUI uses the initialized x87 FPU for stb_truetype glyph rasterization.
+GUI_FLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387 $(BASE_INC)
 
 ASFLAGS      := -m32 -ffreestanding -nostdlib
 KRN_CFLAGS   := $(KRN_FLAGS) -std=c11
@@ -40,17 +53,24 @@ MJS_CFLAGS   := $(GUI_FLAGS) -std=c11 -w -Ithird_party/mjs/src -Ithird_party/mjs
 WEBJS_CFLAGS := $(GUI_FLAGS) -std=c11 -w -Ithird_party/mjs/src -Ithird_party/mjs/src/common -DCS_PLATFORM=CS_P_CUSTOM -DCOS_MJS_SANDBOX=1 -DCS_ENABLE_STDIO=0 -DMJS_ENABLE_DEBUG=0 -DMJS_EXPOSE_PRIVATE -U__unix__ -U__unix -U__linux__ -U__linux -Ulinux
 GUI_CFLAGS   := $(GUI_FLAGS) -std=c11 -w
 GUI_CXXFLAGS := $(GUI_FLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics -Wall -Wextra -Wno-deprecated-declarations
+LODEPNG_DEFS := -DLODEPNG_NO_COMPILE_PNG -DLODEPNG_NO_COMPILE_ENCODER \
+                -DLODEPNG_NO_COMPILE_DISK -DLODEPNG_NO_COMPILE_ANCILLARY_CHUNKS \
+                -DLODEPNG_NO_COMPILE_ERROR_TEXT
 
 LDFLAGS := -m elf_i386 -nostdlib -z max-page-size=0x1000 -T linker.ld
 DEPFLAGS := -MMD -MP
 
 ASM_SRCS     := $(wildcard boot/*.S) $(wildcard kernel/core/*.S)
-KRN_C_SRCS   := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)
+ifeq ($(PROCESS_BOOT_TEST),1)
+ASM_SRCS += tests/process_smoke.S
+endif
+KRN_C_SRCS   := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c) \
+                third_party/lodepng/lodepng.c
 KRN_CPP_SRCS := $(wildcard kernel/core/*.cpp)
 GUI_C_SRCS   := $(wildcard gui/src/*.c)
-GUI_CPP_SRCS := $(wildcard gui/src/*.cpp)
-PLUTO_SRCS   := $(wildcard third_party/plutovg/source/*.c)
-LVGL_SRCS    := $(shell find third_party/lvgl/src -name '*.c')
+GUI_CPP_SRCS := gui/src/light_renderer.cpp gui/src/web_page.cpp gui/src/native_browser.cpp \
+                gui/src/native_apps.cpp gui/src/installer.cpp gui/src/bootsplash.cpp \
+                gui/src/desktop.cpp
 LWIP_SRCS    := \
     third_party/lwip/src/core/def.c \
     third_party/lwip/src/core/dns.c \
@@ -152,21 +172,23 @@ KRN_C_OBJS   := $(patsubst %.c,$(BUILD_DIR)/%.o,$(KRN_C_SRCS))
 KRN_CPP_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(KRN_CPP_SRCS))
 GUI_C_OBJS   := $(patsubst %.c,$(BUILD_DIR)/%.o,$(GUI_C_SRCS))
 GUI_CPP_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(GUI_CPP_SRCS))
-PLUTO_OBJS   := $(patsubst %.c,$(BUILD_DIR)/%.o,$(PLUTO_SRCS))
-LVGL_OBJS    := $(patsubst %.c,$(BUILD_DIR)/%.o,$(LVGL_SRCS))
 LWIP_OBJS    := $(patsubst %.c,$(BUILD_DIR)/%.o,$(LWIP_SRCS))
 MBEDTLS_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(MBEDTLS_SRCS))
 MJS_OBJS     := $(patsubst %.c,$(BUILD_DIR)/%.o,$(MJS_SRCS))
 
-OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) $(PLUTO_OBJS) $(LVGL_OBJS) $(LWIP_OBJS) $(MBEDTLS_OBJS) $(MJS_OBJS)
+OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) $(LWIP_OBJS) $(MBEDTLS_OBJS) $(MJS_OBJS)
 
 -include $(OBJS:.o=.d)
 
-.PHONY: all kernel iso clean run
+.PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
+        test-ata test-storage test-stdio-format disk-image storage-boot-test process-boot-iso process-boot-test check-vectras-profile
 
 all: kernel
 
 kernel: $(KERNEL)
+
+check-vectras-profile: $(KERNEL)
+	python3 tools/check_multiboot_profile.py $(KERNEL)
 
 $(BUILD_DIR)/%.o: %.S
 	@mkdir -p $(dir $@)
@@ -192,6 +214,10 @@ $(BUILD_DIR)/gui/%.o: gui/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(GUI_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/third_party/lodepng/lodepng.o: third_party/lodepng/lodepng.c
+	@mkdir -p $(dir $@)
+	$(CC) $(KRN_CFLAGS) $(LODEPNG_DEFS) -Wno-unused-function $(DEPFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/third_party/lwip/%.o: third_party/lwip/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(LWIP_CFLAGS) $(DEPFLAGS) -c $< -o $@
@@ -215,15 +241,115 @@ $(KERNEL): $(OBJS) linker.ld
 iso: $(ISO)
 
 $(ISO): $(KERNEL) iso/boot/grub/grub.cfg
+	python3 tools/check_multiboot_profile.py $(KERNEL)
 	@rm -rf $(ISO_STAGE)
 	@mkdir -p $(ISO_STAGE)/boot/grub
 	@cp $(KERNEL) $(ISO_STAGE)/boot/kernel.elf
 	@cp iso/boot/grub/grub.cfg $(ISO_STAGE)/boot/grub/grub.cfg
 	grub-mkrescue -o $(ISO) $(ISO_STAGE)
 
-run: $(ISO)
+PROCESS_BOOT_DIR := $(BUILD_DIR)/process-boot
+PROCESS_BOOT_ISO := $(PROCESS_BOOT_DIR)/process-boot.iso
+
+process-boot-iso:
+	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
+	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
+	$(MAKE) PROCESS_BOOT_TEST=1 BUILD_DIR=$(PROCESS_BOOT_DIR) ISO=$(PROCESS_BOOT_ISO) iso
+
+process-boot-test: process-boot-iso
+	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
+	@set +e; timeout 30s qemu-system-i386 -cdrom $(PROCESS_BOOT_ISO) -m 256M \
+		-vga std -display none -serial stdio -no-reboot \
+		-device isa-debug-exit,iobase=0xf4,iosize=0x04; status=$$?; \
+	if [ $$status -eq 33 ]; then echo "CPL3 boot smoke test passed"; \
+	else echo "CPL3 boot smoke test failed (emulator exit $$status)"; exit 1; fi
+
+disk-image: $(QEMU_DISK)
+
+$(QEMU_DISK):
+	@mkdir -p $(dir $@)
+	truncate -s $(QEMU_DISK_SIZE) $@
+
+run: $(ISO) $(QEMU_DISK)
 	qemu-system-i386 -cdrom $(ISO) -m 256M -vga std -serial stdio \
+		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
+
+test: test-cxe test-vfs test-paging test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format
+
+test-cxe:
+	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 $(MBEDTLS_CONFIG) -Ikernel/include -Ikernel/include/libc -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library tests/cxe_reader_test.c kernel/core/cxe.c third_party/mbedtls/library/sha256.c third_party/mbedtls/library/platform_util.c -o $(BUILD_DIR)/tests/cxe_reader_test
+	$(BUILD_DIR)/tests/cxe_reader_test
+
+test-vfs:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include tests/vfs_test.c kernel/core/vfs.c -o $(BUILD_DIR)/tests/vfs_test
+	$(BUILD_DIR)/tests/vfs_test
+
+test-paging:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -DPAGING_TEST -Ikernel/include tests/paging_test.c kernel/core/paging.c -o $(BUILD_DIR)/tests/paging_test
+	$(BUILD_DIR)/tests/paging_test
+
+test-process:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -DPROCESS_TEST -Ikernel/include tests/process_test.c kernel/core/process.c -o $(BUILD_DIR)/tests/process_test
+	$(BUILD_DIR)/tests/process_test
+
+test-pe:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include tests/pe_test.c kernel/core/pe.c -o $(BUILD_DIR)/tests/pe_test
+	$(BUILD_DIR)/tests/pe_test
+
+test-apk:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wno-unused-function $(LODEPNG_DEFS) \
+		-Ikernel/include -Igui/include -Ithird_party/lodepng \
+		tests/apk_test.c kernel/core/apk.c third_party/lodepng/lodepng.c \
+		-o $(BUILD_DIR)/tests/apk_test
+	$(BUILD_DIR)/tests/apk_test
+
+test-dex:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra $(MBEDTLS_CONFIG) \
+		-Ikernel/include -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library \
+		tests/dex_test.c kernel/core/dex.c third_party/mbedtls/library/sha1.c \
+		third_party/mbedtls/library/platform_util.c -o $(BUILD_DIR)/tests/dex_test
+	$(BUILD_DIR)/tests/dex_test
+
+test-ata:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -DATA_PIO_TEST -Ikernel/include \
+		tests/ata_pio_test.c kernel/drivers/ata.c -o $(BUILD_DIR)/tests/ata_pio_test
+	$(BUILD_DIR)/tests/ata_pio_test
+
+test-storage:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include \
+		tests/storage_test.c kernel/core/storage.c kernel/core/vfs.c \
+		-o $(BUILD_DIR)/tests/storage_test
+	$(BUILD_DIR)/tests/storage_test
+
+test-stdio-format:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -fno-builtin \
+		-Dsnprintf=cos_snprintf -Dvsnprintf=cos_vsnprintf -Dsprintf=cos_sprintf \
+		-c gui/src/stdio_format.c -o $(BUILD_DIR)/tests/stdio_format.o
+	$(CC) -std=c11 -O2 -Wall -Wextra -fno-builtin tests/stdio_format_test.c \
+		$(BUILD_DIR)/tests/stdio_format.o -o $(BUILD_DIR)/tests/stdio_format_test
+	$(BUILD_DIR)/tests/stdio_format_test
+
+storage-boot-test:
+	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
+	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
+	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
+	$(MAKE) STORAGE_BOOT_TEST=1 BUILD_DIR=$(STORAGE_BOOT_DIR) ISO=$(STORAGE_BOOT_ISO) iso
+	@mkdir -p $(STORAGE_BOOT_DIR)
+	rm -f $(STORAGE_BOOT_DISK)
+	truncate -s 64M $(STORAGE_BOOT_DISK)
+	bash tools/storage_boot_test.sh "$(STORAGE_BOOT_ISO)" "$(STORAGE_BOOT_DISK)"
 
 clean:
 	rm -rf $(BUILD_DIR) $(ISO)

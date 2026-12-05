@@ -42,7 +42,7 @@ void memory_init(uint32_t total_ram_kb) {
 }
 
 void* kmalloc(size_t size) {
-    if (size == 0 || !heap_head) return NULL;
+    if (size == 0 || !heap_head || size > (size_t)-1 - 15U) return NULL;
     size = (size + 15U) & ~15U; /* 16-byte alignment */
 
     heap_block_t* curr = heap_head;
@@ -69,15 +69,22 @@ void* kmalloc(size_t size) {
 }
 
 void* kmalloc_aligned(size_t size, size_t align) {
-    if (align <= 16) return kmalloc(size);
+    if (size == 0) return NULL;
+    if (align < 16) align = 16;
+    if ((align & (align - 1U)) != 0 || align > (size_t)-1 - sizeof(void*) ||
+        size > (size_t)-1 - align - sizeof(void*)) {
+        return NULL;
+    }
+
     void* raw = kmalloc(size + align + sizeof(void*));
     if (!raw) return NULL;
-    uintptr_t addr = ((uintptr_t)raw + sizeof(void*) + align - 1) & ~(align - 1);
+    uintptr_t addr = ((uintptr_t)raw + sizeof(void*) + align - 1U) & ~(uintptr_t)(align - 1U);
     ((void**)addr)[-1] = raw;
     return (void*)addr;
 }
 
 void* kcalloc(size_t count, size_t size) {
+    if (size && count > (size_t)-1 / size) return NULL;
     size_t total = count * size;
     void* ptr = kmalloc(total);
     if (ptr) memset(ptr, 0, total);
@@ -125,6 +132,11 @@ void kfree(void* ptr) {
         prv->next  = block->next;
         if (block->next) block->next->prev = prv;
     }
+}
+
+void kfree_aligned(void* ptr) {
+    if (!ptr) return;
+    kfree(((void**)ptr)[-1]);
 }
 
 uint32_t memory_get_total_kb(void) {

@@ -3,7 +3,7 @@
 
 namespace cos_installer {
 
-/* Interactive, RAM-only first-boot setup flow. */
+/* Interactive Live setup; persistent data is optional and handled by C_OSFS. */
 void run_installer(int scr_w, int scr_h);
 void run_oobe(int scr_w, int scr_h);
 

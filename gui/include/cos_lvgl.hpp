@@ -50,6 +50,7 @@ void                   init_assets(int scr_w, int scr_h);
 void                   rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode);
 
 const lv_image_dsc_t*  wallpaper_img();
+const lv_image_dsc_t*  start_icon_24();
 const lv_image_dsc_t*  cursor_img();
 
 const lv_image_dsc_t*  android_splash_96();

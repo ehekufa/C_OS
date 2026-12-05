@@ -30,6 +30,7 @@ typedef struct registers {
 typedef void (*irq_callback_t)(registers_t* regs);
 
 void idt_init(void);
+bool idt_is_initialized(void);
 void irq_register_handler(uint8_t irq, irq_callback_t handler);
 uint32_t irq_get_count(uint8_t irq);
 

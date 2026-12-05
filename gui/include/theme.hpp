@@ -36,7 +36,7 @@ static inline const Md3SeedPalette& get_md3_seed(int idx) {
         /* 0: Material You Baseline Violet (exact match to deepseek_html_20261203_305fe9.html) */
         { 0xFF6750A4U, 0xFFFFFFFFU, 0xFFEADDFFU, 0xFF21005DU, 0xFFE8DEF8U, 0xFF1D192BU,
           0xFFD0BCFFU, 0xFF381E72U, 0xFF4F378BU, 0xFFEADDFFU, 0xFF4A4458U, 0xFFE8DEF8U },
-        /* 1: Pixel Ocean Indigo / Blue */
+        /* 1: Windows 11 blue bloom (blue procedural fallback) */
         { 0xFF3B5BA9U, 0xFFFFFFFFU, 0xFFDBE1FFU, 0xFF001849U, 0xFFDBE2F9U, 0xFF151B2CU,
           0xFFB3C5FFU, 0xFF002B74U, 0xFF20428FU, 0xFFDBE1FFU, 0xFF404659U, 0xFFDBE2F9U },
         /* 2: Android Mint / Teal */

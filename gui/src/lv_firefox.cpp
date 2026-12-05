@@ -398,7 +398,8 @@ static void render_vfs_html_page(lv_obj_t* vp, const char* vfs_path, bool dark) 
     lv_obj_t* doc = make_card(vp, 100, card_bg, bdr_col);
     int vfs_idx = vfs_resolve(vfs_path, 0);
     const vfs_node_t* node = vfs_get_node(vfs_idx);
-    if (!node || node->type != VFS_TYPE_FILE || !node->data) {
+    if (!node || node->type != VFS_TYPE_FILE || !node->data ||
+        (node->flags & VFS_NODE_FLAG_BINARY)) {
         lv_obj_t* err = lv_label_create(doc);
         lv_label_set_text(err, "404 File Not Found in C_OS RAMFS.");
         lv_obj_set_style_text_font(err, f.med_18, 0);

@@ -1,10 +1,43 @@
 #include "cos_lvgl.hpp"
 #include "plutovg.h"
+#define LODEPNG_NO_COMPILE_CPP
+#include "libs/lodepng/lodepng.h"
 #include "pmm.h"
 #include "string.h"
 #include "math.h"
 
 namespace cos_svg {
+
+extern "C" {
+extern const uint8_t cos_asset_wallpaper_start[];
+extern const uint8_t cos_asset_wallpaper_end[];
+extern const uint8_t cos_asset_start_icon_start[];
+extern const uint8_t cos_asset_start_icon_end[];
+extern const uint8_t cos_asset_material_you_icon_start[];
+extern const uint8_t cos_asset_material_you_icon_end[];
+extern const uint8_t cos_asset_files_icon_start[];
+extern const uint8_t cos_asset_files_icon_end[];
+extern const uint8_t cos_asset_browser_icon_start[];
+extern const uint8_t cos_asset_browser_icon_end[];
+extern const uint8_t cos_asset_browser_icon_76_start[];
+extern const uint8_t cos_asset_browser_icon_76_end[];
+extern const uint8_t cos_asset_browser_icon_24_start[];
+extern const uint8_t cos_asset_browser_icon_24_end[];
+extern const uint8_t cos_asset_browser_icon_18_start[];
+extern const uint8_t cos_asset_browser_icon_18_end[];
+extern const uint8_t cos_asset_music_icon_start[];
+extern const uint8_t cos_asset_music_icon_end[];
+extern const uint8_t cos_asset_editor_icon_start[];
+extern const uint8_t cos_asset_editor_icon_end[];
+extern const uint8_t cos_asset_app_center_icon_start[];
+extern const uint8_t cos_asset_app_center_icon_end[];
+extern const uint8_t cos_asset_settings_icon_start[];
+extern const uint8_t cos_asset_settings_icon_end[];
+extern const uint8_t cos_asset_terminal_icon_start[];
+extern const uint8_t cos_asset_terminal_icon_end[];
+extern const uint8_t cos_asset_monitor_icon_start[];
+extern const uint8_t cos_asset_monitor_icon_end[];
+}
 
 /* Official W3C SVG path of Mozilla Firefox Quantum (24x24 viewBox) */
 static const char* k_w3c_firefox =
@@ -47,7 +80,10 @@ static const char* k_w3c_yaru_gear =
     "4 4 4 4 0 0 1-4 4 4 4 0 0 1-4-4 4 4 0 0 1 4-4z";
 
 static lv_image_dsc_t g_wallpaper_dsc;
+static lv_image_dsc_t g_generated_wallpaper_dsc;
 static uint32_t*      g_wallpaper_buf = nullptr;
+static bool           g_generated_wallpaper_ready = false;
+static lv_image_dsc_t g_start_icon_dsc;
 
 static lv_image_dsc_t g_cursor_dsc;
 static lv_image_dsc_t g_android_96_dsc;
@@ -59,6 +95,44 @@ static lv_image_dsc_t g_folder_dsc[2];
 static lv_image_dsc_t g_shield_dsc;
 static lv_image_dsc_t g_lock_dsc;
 static lv_image_dsc_t g_star_dsc[2];
+
+static bool decode_png_to_dsc(lv_image_dsc_t* dsc, const uint8_t* begin, const uint8_t* end,
+                              uint16_t expected_w, uint16_t expected_h, bool opaque) {
+    unsigned char* rgba = nullptr;
+    unsigned width = 0;
+    unsigned height = 0;
+    const size_t png_size = (size_t)(end - begin);
+    const unsigned error = lodepng_decode32(&rgba, &width, &height, begin, png_size);
+    if (error || !rgba || width != expected_w || height != expected_h) {
+        if (rgba) lv_free(rgba);
+        return false;
+    }
+
+    const uint32_t pixel_count = (uint32_t)width * height;
+    const uint32_t data_size = pixel_count * 4U;
+    uint32_t* pixels = (uint32_t*)kmalloc(data_size);
+    if (!pixels) {
+        lv_free(rgba);
+        return false;
+    }
+    for (uint32_t i = 0; i < pixel_count; i++) {
+        const uint8_t* px = rgba + i * 4U;
+        const uint32_t alpha = opaque ? 0xFFU : px[3];
+        pixels[i] = (alpha << 24) | ((uint32_t)px[0] << 16) |
+                    ((uint32_t)px[1] << 8) | px[2];
+    }
+    lv_free(rgba);
+
+    memset(dsc, 0, sizeof(*dsc));
+    dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+    dsc->header.cf = opaque ? LV_COLOR_FORMAT_XRGB8888 : LV_COLOR_FORMAT_ARGB8888;
+    dsc->header.w = (uint16_t)width;
+    dsc->header.h = (uint16_t)height;
+    dsc->header.stride = width * 4U;
+    dsc->data_size = data_size;
+    dsc->data = (const uint8_t*)pixels;
+    return true;
+}
 
 /* Convert PlutoVG premultiplied ARGB32 surface into straight LV_COLOR_FORMAT_ARGB8888 lv_image_dsc_t */
 static void finalize_pluto_to_lvimg(plutovg_surface_t* surf, lv_image_dsc_t* out_dsc, bool opaque_xrgb = false) {
@@ -476,6 +550,17 @@ static void fill_wallpaper_glow(plutovg_canvas_t* cv, float w, float h,
 }
 
 void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
+    if (wp_idx == 1) {
+        if (!g_generated_wallpaper_ready) {
+            g_generated_wallpaper_ready = decode_png_to_dsc(
+                &g_generated_wallpaper_dsc, cos_asset_wallpaper_start, cos_asset_wallpaper_end,
+                1280, 720, true);
+        }
+        if (g_generated_wallpaper_ready) {
+            g_wallpaper_dsc = g_generated_wallpaper_dsc;
+            return;
+        }
+    }
     if (!g_wallpaper_buf) {
         g_wallpaper_buf = (uint32_t*)kmalloc((size_t)(scr_w * scr_h) * 4U);
     }
@@ -486,8 +571,8 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
     float w = (float)scr_w;
     float h = (float)scr_h;
 
-    /* Colorways keep the four wallpaper presets while sharing the reference's
-       dark, atmospheric gradient-and-glow composition. */
+    /* The selected Windows 11 bloom is embedded as a PNG above; these procedural
+       palettes remain available as alternative wallpaper presets. */
     struct WpPalette {
         uint32_t base_start;
         uint32_t base_end;
@@ -498,7 +583,7 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
     };
     static const WpPalette palettes[4] = {
         {0x21143BU, 0x080510U, 0x6653C4U, 0xA548C6U, 0x6045A5U, 0xC7B6FFU}, /* Violet Silk */
-        {0x0B2545U, 0x03080FU, 0x2A6FD6U, 0x7B3FD4U, 0x14A3C7U, 0x78C8FFU}, /* Pixel Ocean */
+        {0x0D2C63U, 0x030916U, 0x176FC2U, 0x1253A5U, 0x1485E2U, 0xB2D9FFU}, /* Windows blue fallback */
         {0x082F37U, 0x030B11U, 0x168A8BU, 0x327A91U, 0x27B59BU, 0x91ECDDU}, /* Emerald Teal */
         {0x321226U, 0x0A060DU, 0xBF4D6BU, 0x8539A4U, 0xEE6B3AU, 0xFFC18FU}  /* Ubuntu Sunset */
     };
@@ -562,20 +647,59 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
 void init_assets(int scr_w, int scr_h) {
     render_cursor_pluto();
     render_android_pluto(&g_android_96_dsc, 96, false);
-    render_firefox_pluto(&g_ff_76_dsc, 76, false);
-    render_firefox_pluto(&g_ff_24_dsc, 24, false);
-    render_firefox_pluto(&g_ff_18_dsc, 18, false);
 
-    for (int i = 0; i < 9; i++) {
-        render_app_icon_pluto(&g_app_icons[i], (AppIconId)i, 40);
+    if (!decode_png_to_dsc(&g_start_icon_dsc, cos_asset_start_icon_start,
+                           cos_asset_start_icon_end, 24, 24, false)) {
+        memset(&g_start_icon_dsc, 0, sizeof(g_start_icon_dsc));
     }
+    if (!decode_png_to_dsc(&g_ff_76_dsc, cos_asset_browser_icon_76_start,
+                           cos_asset_browser_icon_76_end, 76, 76, false))
+        render_firefox_pluto(&g_ff_76_dsc, 76, false);
+    if (!decode_png_to_dsc(&g_ff_24_dsc, cos_asset_browser_icon_24_start,
+                           cos_asset_browser_icon_24_end, 24, 24, false))
+        render_firefox_pluto(&g_ff_24_dsc, 24, false);
+    if (!decode_png_to_dsc(&g_ff_18_dsc, cos_asset_browser_icon_18_start,
+                           cos_asset_browser_icon_18_end, 18, 18, false))
+        render_firefox_pluto(&g_ff_18_dsc, 18, false);
+
+    /* Embedded raster icons drive the desktop, Start menu and taskbar.
+       Retain PlutoVG fallbacks in case an embedded PNG fails to decode. */
+    if (!decode_png_to_dsc(&g_app_icons[ICON_MATERIAL_YOU], cos_asset_material_you_icon_start,
+                           cos_asset_material_you_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_MATERIAL_YOU], ICON_MATERIAL_YOU, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_BROWSER], cos_asset_browser_icon_start,
+                           cos_asset_browser_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_BROWSER], ICON_BROWSER, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_FILES], cos_asset_files_icon_start,
+                           cos_asset_files_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_FILES], ICON_FILES, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_MUSIC], cos_asset_music_icon_start,
+                           cos_asset_music_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_MUSIC], ICON_MUSIC, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_EDITOR], cos_asset_editor_icon_start,
+                           cos_asset_editor_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_EDITOR], ICON_EDITOR, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_APPCENTER], cos_asset_app_center_icon_start,
+                           cos_asset_app_center_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_APPCENTER], ICON_APPCENTER, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_SETTINGS], cos_asset_settings_icon_start,
+                           cos_asset_settings_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_SETTINGS], ICON_SETTINGS, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_TERMINAL], cos_asset_terminal_icon_start,
+                           cos_asset_terminal_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_TERMINAL], ICON_TERMINAL, 40);
+    if (!decode_png_to_dsc(&g_app_icons[ICON_SYSMON], cos_asset_monitor_icon_start,
+                           cos_asset_monitor_icon_end, 40, 40, false))
+        render_app_icon_pluto(&g_app_icons[ICON_SYSMON], ICON_SYSMON, 40);
+
     render_folder_pluto(&g_folder_dsc[0], false);
     render_folder_pluto(&g_folder_dsc[1], true);
     render_mini_browser_icons();
-    rebuild_wallpaper(scr_w, scr_h, 0, g_theme.dark_mode);
+    rebuild_wallpaper(scr_w, scr_h, g_theme.wallpaper_idx, g_theme.dark_mode);
 }
 
 const lv_image_dsc_t* wallpaper_img()             { return &g_wallpaper_dsc; }
+const lv_image_dsc_t* start_icon_24()             { return &g_start_icon_dsc; }
 const lv_image_dsc_t* cursor_img()                { return &g_cursor_dsc; }
 const lv_image_dsc_t* android_splash_96()         { return &g_android_96_dsc; }
 const lv_image_dsc_t* firefox_logo_76()           { return &g_ff_76_dsc; }

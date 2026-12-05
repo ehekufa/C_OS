@@ -6,8 +6,10 @@ extern void asm_cpuid(uint32_t leaf, uint32_t subleaf,
                       uint32_t* eax, uint32_t* ebx, uint32_t* ecx, uint32_t* edx);
 
 static cpu_info_t g_cpu;
+static bool       g_cpu_detected;
 
 void cpu_detect(void) {
+    g_cpu_detected = false;
     memset(&g_cpu, 0, sizeof(g_cpu));
 
     uint32_t eax = 0, ebx = 0, ecx = 0, edx = 0;
@@ -30,6 +32,12 @@ void cpu_detect(void) {
 
     uint32_t max_ext = 0;
     asm_cpuid(0x80000000U, 0, &max_ext, &ebx, &ecx, &edx);
+    if (max_ext >= 0x80000001U) {
+        uint32_t ext_eax, ext_ebx, ext_ecx, ext_edx;
+        asm_cpuid(0x80000001U, 0, &ext_eax, &ext_ebx, &ext_ecx, &ext_edx);
+        g_cpu.features_ext_edx = ext_edx;
+    }
+
     if (max_ext >= 0x80000004U) {
         uint32_t regs[12];
         asm_cpuid(0x80000002U, 0, &regs[0], &regs[1], &regs[2],  &regs[3]);
@@ -48,6 +56,11 @@ void cpu_detect(void) {
         ksnprintf(g_cpu.brand, sizeof(g_cpu.brand), "%s x86 Processor (Fam %u Mod %u)",
                   g_cpu.vendor[0] ? g_cpu.vendor : "Generic", g_cpu.family, g_cpu.model);
     }
+    g_cpu_detected = true;
+}
+
+bool cpu_is_detected(void) {
+    return g_cpu_detected;
 }
 
 const cpu_info_t* cpu_get_info(void) {

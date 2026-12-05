@@ -156,29 +156,6 @@ void* bsearch(const void* key, const void* base, size_t nmemb, size_t size,
 
 /* ==================== STDIO SHIM ==================== */
 
-/* Forward to LVGL's full-featured builtin vsnprintf when linked */
-extern int lv_vsnprintf(char* buffer, size_t count, const char* format, va_list va);
-
-int vsnprintf(char* str, size_t size, const char* format, va_list ap) {
-    return lv_vsnprintf(str, size, format, ap);
-}
-
-int snprintf(char* str, size_t size, const char* format, ...) {
-    va_list ap;
-    va_start(ap, format);
-    int r = lv_vsnprintf(str, size, format, ap);
-    va_end(ap);
-    return r;
-}
-
-int sprintf(char* str, const char* format, ...) {
-    va_list ap;
-    va_start(ap, format);
-    int r = lv_vsnprintf(str, 65536U, format, ap);
-    va_end(ap);
-    return r;
-}
-
 int sscanf(const char* str, const char* format, ...) {
     (void)str; (void)format;
     return 0;

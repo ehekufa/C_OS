@@ -8,7 +8,8 @@
 .set MB1_MAGIC,    0x1BADB002
 .set MB1_ALIGN,    (1 << 0)
 .set MB1_MEMINFO,  (1 << 1)
-.set MB1_FLAGS,    (MB1_ALIGN | MB1_MEMINFO)
+.set MB1_VIDEO,    (1 << 2)
+.set MB1_FLAGS,    (MB1_ALIGN | MB1_MEMINFO | MB1_VIDEO)
 .set MB1_CHECKSUM, -(MB1_MAGIC + MB1_FLAGS)
 
 /* Multiboot 2 constants */
@@ -25,13 +26,13 @@ mb2_header_start:
     .long mb2_header_end - mb2_header_start
     .long -(MB2_MAGIC + MB2_ARCH + (mb2_header_end - mb2_header_start))
 
-    /* Framebuffer request tag (type=5, flags=0 (optional), size=20) — Full HD 1920x1080x32 */
+    /* Optional linear framebuffer request sized for low-overhead 1280x720x32 UI. */
     .align 8
     .short 5
     .short 0
     .long 20
-    .long 1920
-    .long 1080
+    .long 1280
+    .long 720
     .long 32
 
     /* End tag (type=0, flags=0, size=8) */
@@ -53,10 +54,10 @@ mb1_header_start:
     .long 0
     .long 0
     .long 0
-    /* Video mode preferences: linear graphics Full HD 1920x1080x32 */
+    /* Video mode preferences: linear graphics 1280x720x32 */
     .long 0
-    .long 1920
-    .long 1080
+    .long 1280
+    .long 720
     .long 32
 
 .section .bss

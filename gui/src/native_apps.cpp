@@ -1,0 +1,928 @@
+#include "native_apps.hpp"
+#include "cos_gfx.hpp"
+#include "vfs.h"
+#include "storage.h"
+#include "cpu.h"
+#include "pmm.h"
+#include "network.h"
+#include "rtc.h"
+#include "speaker.h"
+#include "pit.h"
+#include "string.h"
+#include "stdio.h"
+
+namespace cos_apps {
+namespace {
+
+static constexpr int LIST_MAX = 128;
+static constexpr int TERM_BUFFER = 4096;
+static constexpr int EDIT_BUFFER = 4096;
+static constexpr int TEXT_LINES = 64;
+static constexpr int TEXT_LINE_BYTES = 224;
+
+struct FilesState {
+    int cwd;
+    int entries[LIST_MAX];
+    int count;
+    int selected;
+    int scroll;
+};
+
+struct TerminalState {
+    char input[192];
+    size_t input_length;
+    char output[TERM_BUFFER];
+    size_t output_length;
+    int scroll;
+};
+
+struct EditorState {
+    char path[256];
+    char buffer[EDIT_BUFFER];
+    size_t length;
+    size_t cursor;
+    int scroll;
+    bool dirty;
+    char status[112];
+};
+
+struct DemoState {
+    bool chips[3];
+    bool notifications;
+    bool dialog;
+    int progress;
+    int nav;
+    char snack[96];
+    uint32_t snack_until;
+};
+
+struct MusicState {
+    uint32_t stop_at;
+    uint32_t frequency;
+    bool playing;
+};
+
+static FilesState g_files = {-1, {}, 0, -1, 0};
+static TerminalState g_term = {{0}, 0, "C_OS shell. Type help to list commands.\n", 40, 0};
+static EditorState g_editor = {"", "", 0, 0, 0, false, ""};
+static DemoState g_demo = {{true, false, true}, true, false, 72, 0, "", 0};
+static MusicState g_music = {0, 0, false};
+static uint32_t g_last_monitor_tick;
+static char g_wrapped[TEXT_LINES][TEXT_LINE_BYTES];
+static int g_wrapped_count;
+
+static int min_i(int a, int b) { return a < b ? a : b; }
+static int max_i(int a, int b) { return a > b ? a : b; }
+static uint32_t rgb(uint32_t c) { return c & 0x00FFFFFFU; }
+static uint32_t accent() { return rgb(g_theme.md_primary()); }
+static uint32_t surface() { return rgb(g_theme.md_surface()); }
+static uint32_t card() { return rgb(g_theme.md_surface_container()); }
+static uint32_t card_high() { return rgb(g_theme.md_surface_container_high()); }
+static uint32_t text_primary() { return rgb(g_theme.md_on_surface()); }
+static uint32_t text_secondary() { return rgb(g_theme.md_on_surface_variant()); }
+static uint32_t outline() { return rgb(g_theme.md_outline_variant()); }
+static uint32_t on_accent() { return rgb(g_theme.md_on_primary()); }
+
+static const char* tr(const char* ru, const char* en) {
+    return g_theme.russian_ui ? ru : en;
+}
+
+static void copy_text(char* out, size_t size, const char* value) {
+    if (!out || !size) return;
+    if (!value) value = "";
+    size_t n = strlen(value);
+    if (n >= size) n = size - 1;
+    memcpy(out, value, n);
+    out[n] = '\0';
+}
+
+static bool hit(int px, int py, int x, int y, int w, int h) {
+    return px >= x && py >= y && px < x + w && py < y + h;
+}
+
+static void draw_text_center(int x, int y, int w, int h, const char* label,
+                             int size, uint32_t color, cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
+    int tw = cos_gfx::text_width(label, size, face);
+    int th = cos_gfx::font_line_height(size, face);
+    cos_gfx::draw_text(x + (w - tw) / 2, y + (h - th) / 2, label, size, color, face);
+}
+
+static void draw_button(int x, int y, int w, int h, const char* label,
+                        bool primary = false, bool selected = false) {
+    uint32_t bg = primary ? accent() : (selected ? rgb(g_theme.md_secondary_container()) : card_high());
+    uint32_t fg = primary ? on_accent() : (selected ? rgb(g_theme.md_on_secondary_container()) : text_primary());
+    cos_gfx::fill_round_rect({x, y, w, h}, min_i(14, h / 2), bg);
+    if (!primary) cos_gfx::stroke_round_rect({x, y, w, h}, min_i(14, h / 2), outline(), 1);
+    draw_text_center(x, y, w, h, label, 13, fg, cos_gfx::FONT_MEDIUM);
+}
+
+static void draw_pill(int x, int y, int w, int h, const char* label, bool active) {
+    cos_gfx::fill_round_rect({x, y, w, h}, h / 2,
+                             active ? rgb(g_theme.md_primary_container()) : card_high());
+    draw_text_center(x, y, w, h, label, 12,
+                     active ? rgb(g_theme.md_on_primary_container()) : text_secondary());
+}
+
+static void wrap_text(const char* text, int width, int font_size) {
+    g_wrapped_count = 0;
+    if (!text) return;
+    char line[TEXT_LINE_BYTES];
+    size_t used = 0;
+    line[0] = '\0';
+    const char* p = text;
+    auto push = [&]() {
+        while (used && line[used - 1] == ' ') --used;
+        line[used] = '\0';
+        if (g_wrapped_count < TEXT_LINES) copy_text(g_wrapped[g_wrapped_count++], TEXT_LINE_BYTES, line);
+        used = 0;
+        line[0] = '\0';
+    };
+    while (*p && g_wrapped_count < TEXT_LINES) {
+        if (*p == '\r') { ++p; continue; }
+        if (*p == '\n') { push(); ++p; continue; }
+        if (*p == ' ' || *p == '\t') {
+            if (used && line[used - 1] != ' ') line[used++] = ' ';
+            ++p;
+            continue;
+        }
+        const char* word_start = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') ++p;
+        size_t word_length = (size_t)(p - word_start);
+        if (word_length >= TEXT_LINE_BYTES) word_length = TEXT_LINE_BYTES - 1;
+        char test[TEXT_LINE_BYTES];
+        size_t test_len = used;
+        if (test_len) test[test_len++] = ' ';
+        if (test_len + word_length >= sizeof(test)) word_length = sizeof(test) - test_len - 1;
+        memcpy(test + test_len, word_start, word_length);
+        test[test_len + word_length] = '\0';
+        if (used && cos_gfx::text_width(test, font_size) > width) push();
+        if (used) line[used++] = ' ';
+        if (word_length > TEXT_LINE_BYTES - used - 1) word_length = TEXT_LINE_BYTES - used - 1;
+        memcpy(line + used, word_start, word_length);
+        used += word_length;
+        line[used] = '\0';
+    }
+    if (used || g_wrapped_count == 0) push();
+}
+
+static void draw_paragraph(const char* text, int x, int y, int width, int height,
+                           int font_size, uint32_t color, int scroll = 0,
+                           cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
+    wrap_text(text, width, font_size);
+    int line_h = cos_gfx::font_line_height(font_size, face);
+    int visible = height / line_h;
+    if (visible < 1) return;
+    int max_scroll = max_i(0, g_wrapped_count - visible);
+    if (scroll > max_scroll) scroll = max_scroll;
+    if (scroll < 0) scroll = 0;
+    for (int i = 0; i < visible && scroll + i < g_wrapped_count; ++i)
+        cos_gfx::draw_text(x, y + i * line_h, g_wrapped[scroll + i], font_size, color, face);
+}
+
+static void path_for_node(int idx, char* out, size_t out_size) {
+    if (idx < 0) { copy_text(out, out_size, "/"); return; }
+    vfs_get_path(idx, out, out_size);
+}
+
+static void refresh_files() {
+    if (g_files.cwd < 0) g_files.cwd = vfs_resolve("/home/user", 0);
+    if (g_files.cwd < 0) g_files.cwd = 0;
+    g_files.count = vfs_list_children(g_files.cwd, g_files.entries, LIST_MAX);
+    if (g_files.count < 0) g_files.count = 0;
+    if (g_files.selected >= g_files.count) g_files.selected = -1;
+}
+
+static void append_terminal(const char* text) {
+    if (!text || !text[0]) return;
+    size_t n = strlen(text);
+    if (n >= sizeof(g_term.output)) {
+        text += n - sizeof(g_term.output) + 1;
+        n = sizeof(g_term.output) - 1;
+    }
+    if (g_term.output_length + n >= sizeof(g_term.output)) {
+        size_t remove = g_term.output_length + n - sizeof(g_term.output) + 1;
+        if (remove > g_term.output_length) remove = g_term.output_length;
+        memmove(g_term.output, g_term.output + remove, g_term.output_length - remove);
+        g_term.output_length -= remove;
+    }
+    memcpy(g_term.output + g_term.output_length, text, n);
+    g_term.output_length += n;
+    g_term.output[g_term.output_length] = '\0';
+    g_term.scroll = 0;
+}
+
+static void terminal_line(const char* text) {
+    append_terminal(text ? text : "");
+    append_terminal("\n");
+}
+
+static int resolve_relative(const char* path) {
+    if (!path || !path[0]) return g_files.cwd;
+    if (path[0] == '/') return vfs_resolve(path, 0);
+    return vfs_resolve(path, g_files.cwd);
+}
+
+static bool create_vfs_path(const char* path, bool directory, const char* content) {
+    if (!path || !path[0]) return false;
+    char full[256];
+    if (path[0] == '/') copy_text(full, sizeof(full), path);
+    else {
+        char cwd[192];
+        path_for_node(g_files.cwd, cwd, sizeof(cwd));
+        int n = snprintf(full, sizeof(full), "%s%s%s", cwd,
+                         strcmp(cwd, "/") == 0 ? "" : "/", path);
+        if (n < 0 || (size_t)n >= sizeof(full)) return false;
+    }
+    size_t length = strlen(full);
+    while (length > 1 && full[length - 1] == '/') full[--length] = '\0';
+    char* slash = strrchr(full, '/');
+    if (!slash || !slash[1]) return false;
+    char name[VFS_NAME_MAX];
+    copy_text(name, sizeof(name), slash + 1);
+    if (slash == full) slash[1] = '\0';
+    else *slash = '\0';
+    int parent = vfs_resolve(full, 0);
+    if (parent < 0) return false;
+    if (directory) return vfs_mkdir(parent, name) >= 0;
+    return vfs_create_file(parent, name, content ? content : "") >= 0;
+}
+
+static void run_terminal_command(const char* raw) {
+    char line[192];
+    copy_text(line, sizeof(line), raw);
+    terminal_line("");
+    append_terminal("user@c_os:~$ ");
+    terminal_line(line);
+    char* cmd = line;
+    while (*cmd == ' ' || *cmd == '\t') ++cmd;
+    if (!*cmd) return;
+    char* args = cmd;
+    while (*args && *args != ' ' && *args != '\t') ++args;
+    if (*args) { *args++ = '\0'; while (*args == ' ' || *args == '\t') ++args; }
+
+    if (strcmp(cmd, "help") == 0) {
+        terminal_line("help ls pwd cat touch mkdir rm date uname mem ip clear reboot poweroff open");
+    } else if (strcmp(cmd, "pwd") == 0) {
+        char path[192]; path_for_node(g_files.cwd, path, sizeof(path)); terminal_line(path);
+    } else if (strcmp(cmd, "ls") == 0) {
+        int items[LIST_MAX]; int count = vfs_list_children(g_files.cwd, items, LIST_MAX);
+        for (int i = 0; i < count; ++i) {
+            const vfs_node_t* node = vfs_get_node(items[i]);
+            if (!node) continue;
+            char row[96];
+            snprintf(row, sizeof(row), "%s%s", node->name,
+                     node->type == VFS_TYPE_DIR ? "/" : "");
+            terminal_line(row);
+        }
+    } else if (strcmp(cmd, "cat") == 0) {
+        int idx = resolve_relative(args);
+        const vfs_node_t* node = vfs_get_node(idx);
+        if (!node || node->type != VFS_TYPE_FILE) terminal_line("cat: file not found");
+        else if (node->flags & VFS_NODE_FLAG_BINARY) terminal_line("cat: binary file");
+        else terminal_line(node->data ? node->data : "");
+    } else if (strcmp(cmd, "touch") == 0) {
+        terminal_line(create_vfs_path(args, false, "") ? "created" : "touch: unable to create file");
+    } else if (strcmp(cmd, "mkdir") == 0) {
+        terminal_line(create_vfs_path(args, true, nullptr) ? "created directory" : "mkdir: unable to create directory");
+    } else if (strcmp(cmd, "rm") == 0) {
+        int idx = resolve_relative(args);
+        terminal_line(idx >= 0 && vfs_move_to_trash(idx) ? "moved to Trash" : "rm: item not found");
+    } else if (strcmp(cmd, "date") == 0) {
+        rtc_time_t now; rtc_read(&now);
+        char date[64];
+        snprintf(date, sizeof(date), "%04u-%02u-%02u %02u:%02u:%02u UTC",
+                 now.year, now.month, now.day, now.hour, now.minute, now.second);
+        terminal_line(date);
+    } else if (strcmp(cmd, "uname") == 0) {
+        terminal_line("C_OS Questing Quokka i386 (freestanding)");
+    } else if (strcmp(cmd, "mem") == 0) {
+        char mem[96];
+        snprintf(mem, sizeof(mem), "RAM %u MiB · heap in use %u KiB",
+                 memory_get_total_kb() / 1024U, memory_get_used_bytes() / 1024U);
+        terminal_line(mem);
+    } else if (strcmp(cmd, "ip") == 0) {
+        char address[32];
+        if (network_get_ipv4(address, sizeof(address))) terminal_line(address);
+        else terminal_line(network_status_text());
+    } else if (strcmp(cmd, "clear") == 0) {
+        g_term.output_length = 0; g_term.output[0] = '\0';
+    } else if (strcmp(cmd, "echo") == 0) {
+        terminal_line(args);
+    } else if (strcmp(cmd, "open") == 0) {
+        if (strcmp(args, "files") == 0) cos_desktop::open_or_focus_app(ICON_FILES);
+        else if (strcmp(args, "browser") == 0) cos_desktop::open_or_focus_app(ICON_BROWSER);
+        else if (strcmp(args, "settings") == 0) cos_desktop::open_or_focus_app(ICON_SETTINGS);
+        else if (strcmp(args, "editor") == 0) cos_desktop::open_or_focus_app(ICON_EDITOR);
+        else if (strcmp(args, "music") == 0) cos_desktop::open_or_focus_app(ICON_MUSIC);
+        else if (strcmp(args, "monitor") == 0) cos_desktop::open_or_focus_app(ICON_SYSMON);
+        else terminal_line("open: try files, browser, settings, editor, music or monitor");
+    } else if (strcmp(cmd, "reboot") == 0) {
+        terminal_line("Rebooting...");
+        system_reboot();
+    } else if (strcmp(cmd, "poweroff") == 0) {
+        terminal_line("Powering off...");
+        system_poweroff();
+    } else {
+        terminal_line("command not found; type help");
+    }
+}
+
+static void editor_set_status(const char* text) {
+    copy_text(g_editor.status, sizeof(g_editor.status), text);
+}
+
+static void editor_save() {
+    if (!g_editor.path[0]) {
+        editor_set_status(tr("Нет открытого файла", "No file is open"));
+        return;
+    }
+    int idx = vfs_resolve(g_editor.path, 0);
+    if (idx < 0) {
+        if (!create_vfs_path(g_editor.path, false, "")) {
+            editor_set_status(tr("Не удалось создать файл", "Could not create the file"));
+            return;
+        }
+        idx = vfs_resolve(g_editor.path, 0);
+    }
+    bool ok = idx >= 0 && vfs_write_file(idx, g_editor.buffer, (uint32_t)g_editor.length);
+    g_editor.dirty = !ok;
+    editor_set_status(ok ? tr("Сохранено в VFS", "Saved to VFS") : tr("Ошибка сохранения", "Save failed"));
+}
+
+static void editor_load(const char* path) {
+    if (!path || !path[0]) return;
+    int idx = vfs_resolve(path, 0);
+    const vfs_node_t* node = vfs_get_node(idx);
+    if (!node || node->type != VFS_TYPE_FILE || (node->flags & VFS_NODE_FLAG_BINARY)) {
+        copy_text(g_editor.path, sizeof(g_editor.path), path);
+        g_editor.length = 0;
+        g_editor.cursor = 0;
+        g_editor.buffer[0] = '\0';
+        editor_set_status(tr("Новый текстовый документ", "New text document"));
+        return;
+    }
+    g_editor.length = node->size < sizeof(g_editor.buffer) - 1
+        ? node->size : sizeof(g_editor.buffer) - 1;
+    if (g_editor.length && node->data) memcpy(g_editor.buffer, node->data, g_editor.length);
+    g_editor.buffer[g_editor.length] = '\0';
+    g_editor.cursor = g_editor.length;
+    copy_text(g_editor.path, sizeof(g_editor.path), path);
+    g_editor.scroll = 0;
+    g_editor.dirty = false;
+    editor_set_status(tr("Файл открыт", "File opened"));
+}
+
+static void set_demo_snack(const char* message) {
+    copy_text(g_demo.snack, sizeof(g_demo.snack), message);
+    g_demo.snack_until = pit_get_ticks() + 2200U;
+}
+
+static const char* app_name(AppIconId app) {
+    switch (app) {
+        case ICON_MATERIAL_YOU: return tr("Материальный стиль", "Material You");
+        case ICON_BROWSER: return tr("Браузер", "Browser");
+        case ICON_FILES: return tr("Файлы", "Files");
+        case ICON_MUSIC: return tr("Музыка", "Music Synth");
+        case ICON_EDITOR: return tr("Редактор", "Text Editor");
+        case ICON_APPCENTER: return tr("Магазин", "App Center");
+        case ICON_SETTINGS: return tr("Настройки", "Settings");
+        case ICON_TERMINAL: return tr("Терминал", "Terminal");
+        case ICON_SYSMON: return tr("Монитор системы", "System Monitor");
+        default: return "Application";
+    }
+}
+
+static void draw_files(int x, int y, int w, int h) {
+    refresh_files();
+    char path[192]; path_for_node(g_files.cwd, path, sizeof(path));
+    draw_button(x + 12, y + 10, 70, 34, "↑  Up", false);
+    draw_button(x + 90, y + 10, 90, 34, "+  New", true);
+    draw_button(x + 188, y + 10, 86, 34, "Delete", false, g_files.selected < 0);
+    cos_gfx::draw_text(x + 292, y + 20, path, 14, text_secondary(), cos_gfx::FONT_MEDIUM);
+
+    int list_y = y + 56;
+    int row_h = 38;
+    int visible = max_i(1, (h - 66) / row_h);
+    int max_scroll = max_i(0, g_files.count - visible);
+    if (g_files.scroll > max_scroll) g_files.scroll = max_scroll;
+    for (int i = 0; i < visible && i + g_files.scroll < g_files.count; ++i) {
+        int index = i + g_files.scroll;
+        const vfs_node_t* node = vfs_get_node(g_files.entries[index]);
+        if (!node) continue;
+        int row_y = list_y + i * row_h;
+        bool selected = g_files.selected == index;
+        cos_gfx::fill_round_rect({x + 10, row_y, w - 20, 34}, 8,
+                                 selected ? rgb(g_theme.md_secondary_container()) : surface());
+        cos_gfx::draw_icon(node->type == VFS_TYPE_DIR ? cos_gfx::ICON_FILES : cos_gfx::ICON_EDITOR,
+                           x + 20, row_y + 5, 24);
+        cos_gfx::draw_text(x + 56, row_y + 10, node->name, 13,
+                           selected ? rgb(g_theme.md_on_secondary_container()) : text_primary(),
+                           cos_gfx::FONT_MEDIUM);
+        if (node->type == VFS_TYPE_DIR) {
+            cos_gfx::draw_text(x + w - 46, row_y + 10, ">", 13, text_secondary());
+        } else {
+            char bytes[40]; snprintf(bytes, sizeof(bytes), "%u B", node->size);
+            int bw = cos_gfx::text_width(bytes, 11);
+            cos_gfx::draw_text(x + w - bw - 28, row_y + 11, bytes, 11, text_secondary());
+        }
+    }
+    if (g_files.count == 0) cos_gfx::draw_text(x + 20, list_y + 12,
+                                                tr("Папка пуста", "This folder is empty"), 14,
+                                                text_secondary());
+    (void)h;
+}
+
+static void draw_terminal(int x, int y, int w, int h) {
+    cos_gfx::fill_rect({x, y, w, h}, 0x101820U);
+    int input_h = 38;
+    cos_gfx::fill_round_rect({x + 12, y + h - input_h - 10, w - 24, input_h}, 8, 0x1C2B38U);
+    cos_gfx::draw_text(x + 22, y + h - input_h, "user@c_os:~$", 13, 0x8BE0B0U,
+                       cos_gfx::FONT_MONO);
+    int prompt_w = cos_gfx::text_width("user@c_os:~$ ", 13, cos_gfx::FONT_MONO);
+    cos_gfx::draw_text(x + 22 + prompt_w, y + h - input_h, g_term.input, 13, 0xF2F4F8U,
+                       cos_gfx::FONT_MONO);
+    if ((pit_get_ticks() / 500U) % 2U == 0) {
+        int cursor_x = x + 22 + prompt_w + cos_gfx::text_width(g_term.input, 13, cos_gfx::FONT_MONO);
+        cos_gfx::fill_rect({cursor_x, y + h - input_h + 1, 1, 18}, 0xF2F4F8U);
+    }
+    int output_h = h - input_h - 30;
+    draw_paragraph(g_term.output, x + 18, y + 16, w - 36, output_h, 12, 0xDBE5EDU,
+                   g_term.scroll, cos_gfx::FONT_MONO);
+}
+
+static void draw_editor(int x, int y, int w, int h) {
+    draw_button(x + 10, y + 8, 88, 32, "Save  Ctrl+S", true);
+    draw_button(x + 106, y + 8, 82, 32, "Open demo", false);
+    cos_gfx::draw_text(x + 202, y + 18, g_editor.path[0] ? g_editor.path : "untitled.txt",
+                       12, text_secondary(), cos_gfx::FONT_MONO);
+    if (g_editor.dirty) cos_gfx::draw_circle(x + w - 18, y + 24, 4, 0xE49B38U);
+
+    int area_y = y + 48;
+    int area_h = h - 78;
+    cos_gfx::fill_round_rect({x + 10, area_y, w - 20, area_h}, 8,
+                             g_theme.dark_mode ? 0x171A20U : 0xFFFFFFFFU);
+    cos_gfx::stroke_round_rect({x + 10, area_y, w - 20, area_h}, 8, outline(), 1);
+    uint32_t editor_fg = g_theme.dark_mode ? 0xE6E8EBU : 0x273444U;
+    int size = 13;
+    int line_h = cos_gfx::font_line_height(size, cos_gfx::FONT_MONO);
+    int max_lines = max_i(1, (area_h - 22) / line_h);
+    int line_number = 1;
+    int shown = 0;
+    int start = 0;
+    for (size_t i = 0; i <= g_editor.length && shown < max_lines; ++i) {
+        if (i == g_editor.length || g_editor.buffer[i] == '\n') {
+            if (line_number > g_editor.scroll) {
+                char line[256];
+                size_t count = i - start;
+                if (count >= sizeof(line)) count = sizeof(line) - 1;
+                memcpy(line, g_editor.buffer + start, count); line[count] = '\0';
+                char number[12]; snprintf(number, sizeof(number), "%3d", line_number);
+                cos_gfx::draw_text(x + 22, area_y + 12 + shown * line_h, number,
+                                   size, g_theme.dark_mode ? 0x8190A0U : 0x8591A0U,
+                                   cos_gfx::FONT_MONO);
+                cos_gfx::draw_text(x + 60, area_y + 12 + shown * line_h, line,
+                                   size, editor_fg, cos_gfx::FONT_MONO);
+                ++shown;
+            }
+            ++line_number;
+            start = (int)i + 1;
+        }
+    }
+    cos_gfx::draw_text(x + 12, y + h - 20, g_editor.status, 11, text_secondary());
+    (void)w;
+}
+
+static void draw_settings(int x, int y, int w, int h) {
+    int cy = y + 8;
+    cos_gfx::draw_text(x + 16, cy, tr("Персонализация", "Personalization"), 20,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    cy += 44;
+    const int row_h = 58;
+    const char* mode = g_theme.dark_mode ? tr("Включена", "On") : tr("Выключена", "Off");
+    const char* language = g_theme.russian_ui ? "Русский" : "English";
+    const char* wallpaper_names[4] = {"Blue bloom", "Sunrise", "Aurora", "Dusk"};
+    const char* accent_names[ACCENT_COUNT] = {
+        "Violet", "Indigo", "Teal", "Green", "Amber", "Coral", "Rose", "Plum"
+    };
+    const char* lines[4];
+    char dark_line[128], accent_line[128], wp_line[128], lang_line[128];
+    snprintf(dark_line, sizeof(dark_line), "%s  ·  %s", tr("Тёмная тема", "Dark theme"), mode);
+    snprintf(accent_line, sizeof(accent_line), "%s  ·  %s", tr("Цвет акцента", "Accent color"), accent_names[g_theme.accent_idx]);
+    snprintf(wp_line, sizeof(wp_line), "%s  ·  %s", tr("Обои", "Wallpaper"), wallpaper_names[g_theme.wallpaper_idx & 3]);
+    snprintf(lang_line, sizeof(lang_line), "%s  ·  %s", tr("Язык оболочки", "Interface language"), language);
+    lines[0] = dark_line; lines[1] = accent_line; lines[2] = wp_line; lines[3] = lang_line;
+    for (int i = 0; i < 4; ++i) {
+        cos_gfx::fill_round_rect({x + 14, cy + i * row_h, w - 28, 48}, 12, card());
+        cos_gfx::draw_text(x + 28, cy + i * row_h + 16, lines[i], 14, text_primary());
+        cos_gfx::draw_text(x + w - 52, cy + i * row_h + 14, ">", 18, accent(), cos_gfx::FONT_MEDIUM);
+    }
+    cy += 4 * row_h + 14;
+    cos_gfx::draw_text(x + 18, cy, tr("Звук", "Sound"), 15, text_primary(), cos_gfx::FONT_MEDIUM);
+    const char* mute = speaker_is_muted() ? tr("Выкл.", "Muted") : tr("Вкл.", "On");
+    char volume[96]; snprintf(volume, sizeof(volume), "%s  ·  %d%%", mute, speaker_get_volume());
+    draw_button(x + 14, cy + 26, 180, 42, volume, false);
+    const char* note = tr("Щелкните по строкам выше, чтобы изменить параметры.",
+                          "Click a row above to change its setting.");
+    cos_gfx::draw_text(x + 18, min_i(y + h - 30, cy + 86), note, 12, text_secondary());
+}
+
+static void draw_music(int x, int y, int w, int h) {
+    cos_gfx::draw_text(x + 16, y + 12, tr("Музыкальный синтезатор", "Music Synth"), 20,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 18, y + 46, tr("Нажмите на клавишу, чтобы сыграть ноту.",
+                                          "Tap a key to play a note."), 13, text_secondary());
+    static const char* names[8] = {"C", "D", "E", "F", "G", "A", "B", "C5"};
+    static const uint32_t colors[8] = {
+        0xDCE6F4U, 0xFFFFFFU, 0xFFFFFFU, 0xDCE6F4U,
+        0xFFFFFFU, 0xFFFFFFU, 0xDCE6F4U, 0xFFFFFFU
+    };
+    int gap = 6;
+    int key_w = (w - 36 - gap * 7) / 8;
+    int key_y = y + 102;
+    for (int i = 0; i < 8; ++i) {
+        int xx = x + 18 + i * (key_w + gap);
+        cos_gfx::fill_round_rect({xx, key_y, key_w, 128}, 9,
+                                  g_music.playing && g_music.frequency == (uint32_t)(261 + i * 38)
+                                      ? rgb(g_theme.md_primary_container()) : colors[i]);
+        cos_gfx::stroke_round_rect({xx, key_y, key_w, 128}, 9, outline(), 1);
+        draw_text_center(xx, key_y + 80, key_w, 32, names[i], 14, text_primary(), cos_gfx::FONT_MEDIUM);
+    }
+    draw_button(x + 18, key_y + 150, 90, 38, tr("Остановить", "Stop"), false);
+    char volume[48]; snprintf(volume, sizeof(volume), "%d%%", speaker_get_volume());
+    draw_button(x + 118, key_y + 150, 74, 38, "−", false);
+    draw_button(x + 198, key_y + 150, 74, 38, "+", false);
+    cos_gfx::draw_text(x + 284, key_y + 164, volume, 13, text_secondary());
+    (void)h;
+}
+
+static void draw_showcase(int x, int y, int w, int h) {
+    cos_gfx::fill_rect({x, y, w, h}, surface());
+    cos_gfx::fill_rect({x, y, w, 50}, rgb(g_theme.md_surface_container()));
+    cos_gfx::draw_text(x + 18, y + 16, "Material You  ·  Components", 17,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::fill_round_rect({x + 18, y + 66, w - 36, 96}, 18, card_high());
+    cos_gfx::draw_text(x + 34, y + 82, tr("Привет, C_OS", "Hello, C_OS"), 21,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 34, y + 116, tr("Нативный интерфейс без внешней GUI-библиотеки.",
+                                            "A native UI without an external widget toolkit."),
+                       13, text_secondary());
+
+    draw_pill(x + 20, y + 178, 96, 30, "Design", g_demo.chips[0]);
+    draw_pill(x + 126, y + 178, 98, 30, "Desktop", g_demo.chips[1]);
+    draw_pill(x + 234, y + 178, 82, 30, "Open", g_demo.chips[2]);
+    cos_gfx::draw_text(x + 20, y + 222, tr("Интерактивные элементы", "Interactive controls"), 14,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    draw_button(x + 18, y + 248, 136, 40, tr("Уведомления", "Notifications"),
+                g_demo.notifications, g_demo.notifications);
+    draw_button(x + 164, y + 248, 142, 40, tr("Показать диалог", "Show dialog"), false);
+    draw_button(x + 316, y + 248, 136, 40, tr("Открыть настройки", "Open Settings"), false);
+
+    cos_gfx::draw_text(x + 20, y + 310, tr("Прогресс", "Progress"), 13, text_secondary());
+    cos_gfx::fill_round_rect({x + 20, y + 334, max_i(100, w - 120), 12}, 6,
+                              rgb(g_theme.md_primary_container()));
+    int progress_w = (max_i(100, w - 120) * g_demo.progress) / 100;
+    cos_gfx::fill_round_rect({x + 20, y + 334, progress_w, 12}, 6, accent());
+    char pct[16]; snprintf(pct, sizeof(pct), "%d%%", g_demo.progress);
+    cos_gfx::draw_text(x + w - 76, y + 330, pct, 13, text_primary(), cos_gfx::FONT_MEDIUM);
+    draw_button(x + 20, y + 360, 114, 38, "− 10%", false);
+    draw_button(x + 144, y + 360, 114, 38, "+ 10%", false);
+    draw_button(x + 268, y + 360, 130, 38, tr("Показать snackbar", "Show snackbar"), false);
+
+    if (g_demo.dialog) {
+        int dw = min_i(360, w - 36);
+        int dx = x + (w - dw) / 2;
+        int dy = y + max_i(36, (h - 220) / 2);
+        cos_gfx::fill_rect({x, y, w, h}, 0x66000000U, 120);
+        cos_gfx::fill_round_rect({dx, dy, dw, 220}, 18, surface());
+        cos_gfx::stroke_round_rect({dx, dy, dw, 220}, 18, outline(), 1);
+        cos_gfx::draw_text(dx + 22, dy + 22, tr("Подтверждение", "Confirmation"), 18,
+                           text_primary(), cos_gfx::FONT_MEDIUM);
+        draw_paragraph(tr("Это диалоговое окно нарисовано напрямую в framebuffer.",
+                          "This dialog is drawn directly to the framebuffer."),
+                       dx + 22, dy + 64, dw - 44, 80, 14, text_secondary());
+        draw_button(dx + dw - 112, dy + 160, 88, 38, tr("Готово", "Done"), true);
+    }
+    if (g_demo.snack[0] && pit_get_ticks() < g_demo.snack_until) {
+        int sw = min_i(360, w - 32);
+        cos_gfx::fill_round_rect({x + (w - sw) / 2, y + h - 58, sw, 42}, 12,
+                                  g_theme.dark_mode ? 0xFFE5E1ECU : 0xFF302F34U);
+        cos_gfx::draw_text(x + (w - sw) / 2 + 16, y + h - 45, g_demo.snack, 13,
+                           g_theme.dark_mode ? 0xFF2F2D33U : 0xFFF6F1F8U);
+    }
+}
+
+static void draw_store(int x, int y, int w, int h) {
+    cos_gfx::draw_text(x + 16, y + 14, tr("Каталог приложений", "App Center"), 21,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 18, y + 46, tr("Встроенные приложения C_OS", "Built-in C_OS applications"),
+                       13, text_secondary());
+    static const AppIconId ids[8] = {ICON_MATERIAL_YOU, ICON_BROWSER, ICON_FILES, ICON_MUSIC,
+                                     ICON_EDITOR, ICON_SETTINGS, ICON_TERMINAL, ICON_SYSMON};
+    int columns = w > 620 ? 2 : 1;
+    int cell_w = (w - 42 - (columns - 1) * 12) / columns;
+    for (int i = 0; i < 8; ++i) {
+        int col = i % columns;
+        int row = i / columns;
+        int xx = x + 14 + col * (cell_w + 12);
+        int yy = y + 76 + row * 62;
+        cos_gfx::fill_round_rect({xx, yy, cell_w, 52}, 12, card());
+        cos_gfx::draw_icon((cos_gfx::IconId)(ids[i] + 1), xx + 10, yy + 10, 32);
+        cos_gfx::draw_text(xx + 52, yy + 8, app_name(ids[i]), 13, text_primary(), cos_gfx::FONT_MEDIUM);
+        cos_gfx::draw_text(xx + 52, yy + 29, tr("Запустить", "Launch"), 11, text_secondary());
+        cos_gfx::draw_text(xx + cell_w - 30, yy + 17, ">", 18, accent(), cos_gfx::FONT_MEDIUM);
+    }
+    (void)h;
+}
+
+static void draw_monitor(int x, int y, int w, int h) {
+    const cpu_info_t* cpu = cpu_get_info();
+    char value[192];
+    cos_gfx::draw_text(x + 16, y + 14, tr("Монитор ресурсов", "System Monitor"), 21,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    int row_y = y + 58;
+    int box_w = (w - 44) / 2;
+    cos_gfx::fill_round_rect({x + 14, row_y, box_w, 86}, 14, card());
+    cos_gfx::draw_text(x + 28, row_y + 14, "CPU", 12, text_secondary(), cos_gfx::FONT_MEDIUM);
+    copy_text(value, sizeof(value), cpu && cpu->brand[0] ? cpu->brand : "Unknown x86 CPU");
+    draw_paragraph(value, x + 28, row_y + 38, box_w - 30, 38, 13, text_primary());
+
+    cos_gfx::fill_round_rect({x + 24 + box_w, row_y, box_w, 86}, 14, card());
+    cos_gfx::draw_text(x + 38 + box_w, row_y + 14, "Memory", 12, text_secondary(), cos_gfx::FONT_MEDIUM);
+    uint32_t total = memory_get_total_kb();
+    uint32_t used = memory_get_used_bytes() / 1024U;
+    snprintf(value, sizeof(value), "%u MiB total · %u MiB used",
+             total / 1024U, used / 1024U);
+    cos_gfx::draw_text(x + 38 + box_w, row_y + 42, value, 13, text_primary());
+    cos_gfx::fill_round_rect({x + 38 + box_w, row_y + 65, box_w - 28, 7}, 4,
+                              rgb(g_theme.md_primary_container()));
+    if (total) {
+        int filled = (int)(((uint64_t)used * (uint64_t)(box_w - 28)) / total);
+        cos_gfx::fill_round_rect({x + 38 + box_w, row_y + 65, min_i(box_w - 28, filled), 7}, 4, accent());
+    }
+
+    row_y += 104;
+    cos_gfx::fill_round_rect({x + 14, row_y, w - 28, 74}, 14, card());
+    cos_gfx::draw_text(x + 28, row_y + 14, tr("Сеть", "Network"), 12, text_secondary(), cos_gfx::FONT_MEDIUM);
+    char ip[40];
+    if (network_get_ipv4(ip, sizeof(ip))) snprintf(value, sizeof(value), "%s  ·  %s", ip, network_status_text());
+    else copy_text(value, sizeof(value), network_status_text());
+    cos_gfx::draw_text(x + 28, row_y + 42, value, 13, text_primary());
+
+    row_y += 90;
+    cos_gfx::fill_round_rect({x + 14, row_y, w - 28, 74}, 14, card());
+    cos_gfx::draw_text(x + 28, row_y + 14, "ATA / C_OSFS", 12, text_secondary(), cos_gfx::FONT_MEDIUM);
+    snprintf(value, sizeof(value), "%s · generation %u",
+             storage_state_string(storage_get_state()), storage_get_generation());
+    cos_gfx::draw_text(x + 28, row_y + 42, value, 13, text_primary());
+    (void)h;
+}
+
+} // namespace
+
+void init() {
+    g_files.cwd = vfs_resolve("/home/user", 0);
+    g_files.selected = -1;
+    refresh_files();
+    editor_load("/home/user/welcome.txt");
+    g_last_monitor_tick = pit_get_ticks();
+}
+
+void draw(AppIconId app, int x, int y, int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    switch (app) {
+        case ICON_MATERIAL_YOU: draw_showcase(x, y, width, height); break;
+        case ICON_FILES: draw_files(x, y, width, height); break;
+        case ICON_MUSIC: draw_music(x, y, width, height); break;
+        case ICON_EDITOR: draw_editor(x, y, width, height); break;
+        case ICON_APPCENTER: draw_store(x, y, width, height); break;
+        case ICON_SETTINGS: draw_settings(x, y, width, height); break;
+        case ICON_TERMINAL: draw_terminal(x, y, width, height); break;
+        case ICON_SYSMON: draw_monitor(x, y, width, height); break;
+        case ICON_BROWSER: break;
+        default: break;
+    }
+}
+
+bool mouse_down(AppIconId app, int x, int y, int width, int height) {
+    if (app == ICON_FILES) {
+        if (hit(x, y, 12, 10, 70, 34)) {
+            const vfs_node_t* node = vfs_get_node(g_files.cwd);
+            if (node && node->parent >= 0) g_files.cwd = node->parent;
+            g_files.selected = -1; g_files.scroll = 0; refresh_files();
+            return true;
+        }
+        if (hit(x, y, 90, 10, 90, 34)) {
+            for (int i = 0; i < 100; ++i) {
+                char name[32];
+                if (i == 0) copy_text(name, sizeof(name), "New document.txt");
+                else snprintf(name, sizeof(name), "New document %d.txt", i + 1);
+                if (vfs_create_file(g_files.cwd, name, "") >= 0) break;
+            }
+            refresh_files(); return true;
+        }
+        if (hit(x, y, 188, 10, 86, 34)) {
+            if (g_files.selected >= 0 && g_files.selected < g_files.count)
+                (void)vfs_move_to_trash(g_files.entries[g_files.selected]);
+            g_files.selected = -1; refresh_files(); return true;
+        }
+        int list_y = 56, row_h = 38;
+        if (y >= list_y) {
+            int index = g_files.scroll + (y - list_y) / row_h;
+            if (index >= 0 && index < g_files.count) {
+                g_files.selected = index;
+                const vfs_node_t* node = vfs_get_node(g_files.entries[index]);
+                if (node && node->type == VFS_TYPE_DIR) {
+                    g_files.cwd = g_files.entries[index];
+                    g_files.selected = -1; g_files.scroll = 0; refresh_files();
+                } else if (node) {
+                    char path[256]; path_for_node(g_files.entries[index], path, sizeof(path));
+                    editor_open_file(path);
+                    cos_desktop::open_or_focus_app(ICON_EDITOR);
+                }
+                return true;
+            }
+        }
+    } else if (app == ICON_SETTINGS) {
+        int base_y = 52;
+        int row = (y - base_y) / 58;
+        if (x < 14 || x > width - 14 || row < 0 || row > 3 || y < base_y) {
+            int sound_y = base_y + 4 * 58 + 40;
+            if (hit(x, y, 14, sound_y, 180, 42)) {
+                speaker_set_muted(!speaker_is_muted());
+                return true;
+            }
+            return false;
+        }
+        if (row == 0) g_theme.dark_mode = !g_theme.dark_mode;
+        else if (row == 1) g_theme.accent_idx = (g_theme.accent_idx + 1) % ACCENT_COUNT;
+        else if (row == 2) g_theme.wallpaper_idx = (g_theme.wallpaper_idx + 1) % 4;
+        else {
+            g_theme.russian_ui = !g_theme.russian_ui;
+            cos_desktop::save_language_preference();
+        }
+        cos_desktop::refresh_theme();
+        return true;
+    } else if (app == ICON_TERMINAL) {
+        int ih = 38;
+        if (y >= height - ih - 10) return true;
+        return false;
+    } else if (app == ICON_EDITOR) {
+        if (hit(x, y, 10, 8, 88, 32)) { editor_save(); return true; }
+        if (hit(x, y, 106, 8, 82, 32)) { editor_load("/home/user/welcome.txt"); return true; }
+        return hit(x, y, 10, 48, width - 20, height - 78);
+    } else if (app == ICON_MUSIC) {
+        int key_y = 102;
+        int key_w = (width - 36 - 7 * 6) / 8;
+        if (y >= key_y && y < key_y + 128 && x >= 18 && x < width - 18) {
+            int index = (x - 18) / (key_w + 6);
+            if (index >= 0 && index < 8) {
+                static const uint32_t frequencies[8] = {262, 294, 330, 349, 392, 440, 494, 523};
+                g_music.frequency = frequencies[index];
+                speaker_play_tone(g_music.frequency);
+                g_music.stop_at = pit_get_ticks() + 650U;
+                g_music.playing = true;
+                return true;
+            }
+        }
+        int controls_y = key_y + 150;
+        if (hit(x, y, 18, controls_y, 90, 38)) { speaker_stop(); g_music.playing = false; return true; }
+        if (hit(x, y, 118, controls_y, 74, 38)) {
+            speaker_set_volume(max_i(0, speaker_get_volume() - 10)); return true;
+        }
+        if (hit(x, y, 198, controls_y, 74, 38)) {
+            speaker_set_volume(min_i(100, speaker_get_volume() + 10)); return true;
+        }
+        return false;
+    } else if (app == ICON_APPCENTER) {
+        int columns = width > 620 ? 2 : 1;
+        int cell_w = (width - 42 - (columns - 1) * 12) / columns;
+        if (y < 76 || x < 14 || x >= width - 14) return false;
+        int row = (y - 76) / 62;
+        int col = x < 14 + cell_w ? 0 : 1;
+        int index = row * columns + col;
+        static const AppIconId ids[8] = {ICON_MATERIAL_YOU, ICON_BROWSER, ICON_FILES, ICON_MUSIC,
+                                         ICON_EDITOR, ICON_SETTINGS, ICON_TERMINAL, ICON_SYSMON};
+        if (index >= 0 && index < 8) {
+            cos_desktop::open_or_focus_app(ids[index]);
+            return true;
+        }
+    } else if (app == ICON_MATERIAL_YOU) {
+        if (hit(x, y, 20, 178, 96, 30)) { g_demo.chips[0] = !g_demo.chips[0]; return true; }
+        if (hit(x, y, 126, 178, 98, 30)) { g_demo.chips[1] = !g_demo.chips[1]; return true; }
+        if (hit(x, y, 234, 178, 82, 30)) { g_demo.chips[2] = !g_demo.chips[2]; return true; }
+        if (hit(x, y, 18, 248, 136, 40)) { g_demo.notifications = !g_demo.notifications; set_demo_snack("Notifications updated"); return true; }
+        if (hit(x, y, 164, 248, 142, 40)) { g_demo.dialog = true; return true; }
+        if (hit(x, y, 316, 248, 136, 40)) { cos_desktop::open_or_focus_app(ICON_SETTINGS); return true; }
+        if (hit(x, y, 20, 360, 114, 38)) { g_demo.progress = max_i(0, g_demo.progress - 10); return true; }
+        if (hit(x, y, 144, 360, 114, 38)) { g_demo.progress = min_i(100, g_demo.progress + 10); return true; }
+        if (hit(x, y, 268, 360, 130, 38)) { set_demo_snack("Changes applied"); return true; }
+        if (g_demo.dialog && hit(x, y, width / 2 - 180, height / 2 - 70, 360, 220)) {
+            g_demo.dialog = false; return true;
+        }
+        if (g_demo.dialog) { g_demo.dialog = false; return true; }
+    } else if (app == ICON_SYSMON) {
+        return false;
+    }
+    return false;
+}
+
+void key_event(AppIconId app, const key_event_t& event) {
+    if (!event.pressed) return;
+    if (app == ICON_TERMINAL) {
+        if (event.ascii == '\n' || event.ascii == '\r') {
+            run_terminal_command(g_term.input);
+            g_term.input_length = 0; g_term.input[0] = '\0';
+            return;
+        }
+        if (event.ascii == '\b' || event.key == KEY_DELETE) {
+            if (g_term.input_length) g_term.input[--g_term.input_length] = '\0';
+            return;
+        }
+        if ((unsigned char)event.ascii >= 32 && (unsigned char)event.ascii < 127 &&
+            g_term.input_length + 1 < sizeof(g_term.input)) {
+            g_term.input[g_term.input_length++] = event.ascii;
+            g_term.input[g_term.input_length] = '\0';
+        }
+    } else if (app == ICON_EDITOR) {
+        if (event.ctrl && (event.ascii == 's' || event.ascii == 'S')) { editor_save(); return; }
+        if (event.ctrl && (event.ascii == 'o' || event.ascii == 'O')) {
+            editor_load("/home/user/welcome.txt"); return;
+        }
+        if (event.key == KEY_HOME) {
+            while (g_editor.cursor && g_editor.buffer[g_editor.cursor - 1] != '\n') --g_editor.cursor;
+            return;
+        }
+        if (event.key == KEY_END) {
+            while (g_editor.cursor < g_editor.length && g_editor.buffer[g_editor.cursor] != '\n') ++g_editor.cursor;
+            return;
+        }
+        if (event.ascii == '\b' || event.key == KEY_DELETE) {
+            if (g_editor.cursor) {
+                memmove(g_editor.buffer + g_editor.cursor - 1, g_editor.buffer + g_editor.cursor,
+                        g_editor.length - g_editor.cursor + 1);
+                --g_editor.cursor; --g_editor.length; g_editor.dirty = true;
+            }
+            return;
+        }
+        if (event.ascii == '\n' || event.ascii == '\r') {
+            if (g_editor.length + 1 < sizeof(g_editor.buffer)) {
+                memmove(g_editor.buffer + g_editor.cursor + 1, g_editor.buffer + g_editor.cursor,
+                        g_editor.length - g_editor.cursor + 1);
+                g_editor.buffer[g_editor.cursor++] = '\n'; ++g_editor.length; g_editor.dirty = true;
+            }
+            return;
+        }
+        if (event.ascii == '\t') {
+            for (int i = 0; i < 4; ++i) {
+                if (g_editor.length + 1 >= sizeof(g_editor.buffer)) break;
+                memmove(g_editor.buffer + g_editor.cursor + 1, g_editor.buffer + g_editor.cursor,
+                        g_editor.length - g_editor.cursor + 1);
+                g_editor.buffer[g_editor.cursor++] = ' '; ++g_editor.length;
+            }
+            g_editor.dirty = true; return;
+        }
+        if ((unsigned char)event.ascii >= 32 && (unsigned char)event.ascii < 127 &&
+            g_editor.length + 1 < sizeof(g_editor.buffer)) {
+            memmove(g_editor.buffer + g_editor.cursor + 1, g_editor.buffer + g_editor.cursor,
+                    g_editor.length - g_editor.cursor + 1);
+            g_editor.buffer[g_editor.cursor++] = event.ascii;
+            ++g_editor.length; g_editor.dirty = true;
+        }
+    } else if (app == ICON_MUSIC && event.ascii >= '1' && event.ascii <= '8') {
+        int index = event.ascii - '1';
+        static const uint32_t frequencies[8] = {262, 294, 330, 349, 392, 440, 494, 523};
+        g_music.frequency = frequencies[index];
+        speaker_play_tone(g_music.frequency);
+        g_music.stop_at = pit_get_ticks() + 650U;
+        g_music.playing = true;
+    }
+}
+
+void scroll(AppIconId app, int delta) {
+    if (app == ICON_FILES) {
+        g_files.scroll += delta > 0 ? -3 : 3;
+        if (g_files.scroll < 0) g_files.scroll = 0;
+    } else if (app == ICON_TERMINAL) {
+        g_term.scroll += delta > 0 ? -3 : 3;
+        if (g_term.scroll < 0) g_term.scroll = 0;
+    } else if (app == ICON_EDITOR) {
+        g_editor.scroll += delta > 0 ? -3 : 3;
+        if (g_editor.scroll < 0) g_editor.scroll = 0;
+    }
+}
+
+void tick() {
+    uint32_t now = pit_get_ticks();
+    if (g_music.playing && (int32_t)(now - g_music.stop_at) >= 0) {
+        speaker_stop();
+        g_music.playing = false;
+    }
+    if (now - g_last_monitor_tick >= 1000U) g_last_monitor_tick = now;
+    if (g_demo.snack[0] && (int32_t)(now - g_demo.snack_until) >= 0) g_demo.snack[0] = '\0';
+}
+
+void editor_open_file(const char* path) {
+    editor_load(path);
+}
+
+} // namespace cos_apps

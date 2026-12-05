@@ -4,6 +4,7 @@
 
 static volatile uint32_t g_ticks = 0;
 static uint32_t          g_freq  = 1000;
+static bool              g_initialized;
 
 static void pit_irq_callback(registers_t* regs) {
     UNUSED(regs);
@@ -20,6 +21,11 @@ void pit_init(uint32_t frequency_hz) {
     outb(0x43, 0x36);
     outb(0x40, (uint8_t)(divisor & 0xFF));
     outb(0x40, (uint8_t)((divisor >> 8) & 0xFF));
+    g_initialized = true;
+}
+
+bool pit_is_initialized(void) {
+    return g_initialized;
 }
 
 uint32_t pit_get_ticks(void) {

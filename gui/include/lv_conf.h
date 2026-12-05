@@ -1,7 +1,7 @@
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
-/* Bare-Metal x86 Full HD LVGL v9.6.0 Configuration for C_OS */
+/* Bare-Metal x86 low-overhead LVGL v9.6.0 Configuration for C_OS */
 
 #define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_XRGB8888
 
@@ -22,8 +22,8 @@
 /* 100% Bare-Metal (No OS / No Linux) */
 #define LV_USE_OS               LV_OS_NONE
 
-/* Display refresh period (10 ms = up to 100 FPS dirty-rect updates) */
-#define LV_DEF_REFR_PERIOD      10
+/* Cap software refreshes at 50 FPS; idle CPUs stay halted between PIT interrupts. */
+#define LV_DEF_REFR_PERIOD      20
 #define LV_DPI_DEF              130
 
 /* Software 2D Anti-Aliased Renderer */
@@ -47,51 +47,52 @@
 /* TrueType (.ttf) Vector Font Engine (stb_truetype) for Ubuntu Regular/Medium/Mono + Cyrillic */
 #define LV_USE_TINY_TTF                 1
 #define LV_TINY_TTF_FILE_SUPPORT        0
-#define LV_TINY_TTF_CACHE_GLYPH_CNT     1024
+/* Bound per-font glyph/bitmap caches for low-memory virtual machines. */
+#define LV_TINY_TTF_CACHE_GLYPH_CNT     256
 
 /* Built-in fallback font */
 #define LV_FONT_MONTSERRAT_14           1
 #define LV_FONT_DEFAULT                 &lv_font_montserrat_14
 #define LV_TXT_ENC                      LV_TXT_ENC_UTF8
 
-/* Core LVGL Widgets */
-#define LV_USE_ANIMIMG          1
-#define LV_USE_ARC              1
+/* Only widgets used by the installer, desktop and bundled apps; keyboard uses buttonmatrix. */
+#define LV_USE_ANIMIMG          0
+#define LV_USE_ARC              0
 #define LV_USE_BAR              1
 #define LV_USE_BUTTON           1
 #define LV_USE_BUTTONMATRIX     1
-#define LV_USE_CALENDAR         1
-#define LV_USE_CANVAS           1
+#define LV_USE_CALENDAR         0
+#define LV_USE_CANVAS           0
 #define LV_USE_CHART            1
-#define LV_USE_CHECKBOX         1
+#define LV_USE_CHECKBOX         0
 #define LV_USE_DROPDOWN         1
 #define LV_USE_IMAGE            1
-#define LV_USE_IMAGEBUTTON      1
+#define LV_USE_IMAGEBUTTON      0
 #define LV_USE_KEYBOARD         1
 #define LV_USE_LABEL            1
-#define LV_USE_LED              1
-#define LV_USE_LINE             1
-#define LV_USE_LIST             1
-#define LV_USE_MENU             1
+#define LV_USE_LED              0
+#define LV_USE_LINE             0
+#define LV_USE_LIST             0
+#define LV_USE_MENU             0
 #define LV_USE_MSGBOX           1
-#define LV_USE_ROLLER           1
-#define LV_USE_SCALE            1
+#define LV_USE_ROLLER           0
+#define LV_USE_SCALE            0
 #define LV_USE_SLIDER           1
-#define LV_USE_SPAN             1
-#define LV_USE_SPINBOX          1
-#define LV_USE_SPINNER          1
+#define LV_USE_SPAN             0
+#define LV_USE_SPINBOX          0
+#define LV_USE_SPINNER          0
 #define LV_USE_SWITCH           1
 #define LV_USE_TEXTAREA         1
-#define LV_USE_TABLE            1
-#define LV_USE_TABVIEW          1
-#define LV_USE_TILEVIEW         1
-#define LV_USE_WIN              1
+#define LV_USE_TABLE            0
+#define LV_USE_TABVIEW          0
+#define LV_USE_TILEVIEW         0
+#define LV_USE_WIN              0
 
-/* Themes & Layouts */
+/* The shell styles its controls directly, retaining only the default display theme. */
 #define LV_USE_THEME_DEFAULT    1
-#define LV_USE_THEME_SIMPLE     1
+#define LV_USE_THEME_SIMPLE     0
 #define LV_USE_FLEX             1
-#define LV_USE_GRID             1
+#define LV_USE_GRID             0
 
 /* Disable external OS-specific codecs/drivers */
 #define LV_USE_FS_STDIO         0

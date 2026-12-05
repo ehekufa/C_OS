@@ -7,6 +7,12 @@
 extern "C" {
 #endif
 
+#define GDT_KERNEL_CODE_SELECTOR 0x08U
+#define GDT_KERNEL_DATA_SELECTOR 0x10U
+#define GDT_USER_CODE_SELECTOR   0x1BU
+#define GDT_USER_DATA_SELECTOR   0x23U
+#define GDT_TSS_SELECTOR        0x28U
+
 struct gdt_entry {
     uint16_t limit_low;
     uint16_t base_low;
@@ -22,6 +28,8 @@ struct gdt_ptr {
 } PACKED;
 
 void gdt_init(void);
+void gdt_set_kernel_stack(uint32_t stack_top);
+uint32_t gdt_get_kernel_stack(void);
 
 #ifdef __cplusplus
 }

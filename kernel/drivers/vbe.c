@@ -144,20 +144,20 @@ bool vbe_init(uint32_t mb_magic, uint32_t mb_addr) {
         }
     }
 
-    /* If bootloader already gave Full HD >= 1920x1080x32, keep it directly */
-    if (has_mb_fb && mb_mode.width >= 1920 && mb_mode.height >= 1080 && mb_mode.bpp == 32) {
+    /* Keep a usable GRUB-provided mode instead of forcing an expensive larger framebuffer. */
+    if (has_mb_fb && mb_mode.width >= 1024 && mb_mode.height >= 600 && mb_mode.bpp == 32) {
         g_vbe = mb_mode;
         return true;
     }
 
     /*
-     * 3. Upgrade display hardware directly via Bochs/QEMU/VirtualBox BGA registers
-     *    to crisp Full HD 1920x1080x32 (avoiding low-res 800x600 / 1024x768 VESA stretching!).
+     * 3. Prefer a 1280x720 Bochs/QEMU/VirtualBox BGA mode for low-end CPUs;
+     *    use smaller 32-bit modes if the virtual adapter does not accept it.
      */
     uint32_t hint_phys = has_mb_fb ? mb_mode.phys_addr : 0;
-    if (bga_try_init(1920, 1080, hint_phys)) return true;
-    if (bga_try_init(1600, 900,  hint_phys)) return true;
-    if (bga_try_init(1280, 720,  hint_phys)) return true;
+    if (bga_try_init(1280, 720, hint_phys)) return true;
+    if (bga_try_init(1024, 768, hint_phys)) return true;
+    if (bga_try_init(1024, 600, hint_phys)) return true;
 
     /* 4. Fallback to whatever VESA/GOP mode GRUB provided */
     if (has_mb_fb) {
