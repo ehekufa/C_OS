@@ -595,7 +595,13 @@ static void pump(bool installer) {
             } else {
                 next_page();
             }
-            vectras_boot_test_report("setup-test-advance");
+            if (g_page != test_last_auto_page) {
+                vectras_boot_test_report("setup-test-page-changed");
+            } else if (g_license_accepted != test_last_auto_terms_accepted) {
+                vectras_boot_test_report("setup-test-terms-changed");
+            } else {
+                vectras_boot_test_report("setup-test-state-unchanged");
+            }
         }
 #else
         __asm__ volatile("hlt");
