@@ -45,7 +45,7 @@ jobs:
             echo "Hosted test suites passed."
           else
             status=$?
-            diagnostics="$(grep -Ei 'error:|failed|assertion|undefined reference|no such file|not found|fatal|make: \\*\\*\\*|Error [0-9]+' "$test_log" | tail -n 30 || true)"
+            diagnostics="$(grep -Ei 'error:|failed|assertion|undefined reference|no such file|not found|fatal|make: \*\*\*|Error [0-9]+' "$test_log" | tail -n 30 || true)"
             if [[ -z "$diagnostics" ]]; then
               diagnostics="$(tail -n 10 "$test_log")"
             fi
@@ -94,10 +94,48 @@ jobs:
           echo "QEMU bare-metal boot smoke test passed!"
 
       - name: Run CPL3 process-boundary smoke tests in QEMU
-        run: make -j"$(nproc)" process-boot-test
+        shell: bash
+        run: |
+          set -o pipefail
+          process_log="$RUNNER_TEMP/c_os-process-boot.log"
+          if make -j"$(nproc)" process-boot-test 2>&1 | tee "$process_log"; then
+            echo "CPL3 process-boundary smoke tests passed."
+          else
+            status=$?
+            diagnostics="$(grep -Ei '\[CPL3\]|fail|error|qemu|make: \*\*\*' "$process_log" | tail -n 40 || true)"
+            if [[ -z "$diagnostics" ]]; then
+              diagnostics="$(tail -n 20 "$process_log")"
+            fi
+            echo "::error title=C_OS CPL3 smoke tests failed::Exit $status"
+            while IFS= read -r line; do
+              [[ -z "$line" ]] && continue
+              line="${line//%/%25}"
+              echo "::error title=C_OS CPL3 diagnostic::$line"
+            done <<< "$diagnostics"
+            exit "$status"
+          fi
 
       - name: Run ATA PIO and cold-reboot persistence smoke test
-        run: make -j"$(nproc)" storage-boot-test
+        shell: bash
+        run: |
+          set -o pipefail
+          storage_log="$RUNNER_TEMP/c_os-storage-boot.log"
+          if make -j"$(nproc)" storage-boot-test 2>&1 | tee "$storage_log"; then
+            echo "ATA PIO persistence smoke tests passed."
+          else
+            status=$?
+            diagnostics="$(grep -Ei '\[ATA-PERSIST\]|fail|error|qemu|make: \*\*\*' "$storage_log" | tail -n 40 || true)"
+            if [[ -z "$diagnostics" ]]; then
+              diagnostics="$(tail -n 20 "$storage_log")"
+            fi
+            echo "::error title=C_OS storage smoke tests failed::Exit $status"
+            while IFS= read -r line; do
+              [[ -z "$line" ]] && continue
+              line="${line//%/%25}"
+              echo "::error title=C_OS storage diagnostic::$line"
+            done <<< "$diagnostics"
+            exit "$status"
+          fi
 
       - name: Upload Bootable ISO Artifact
         uses: actions/upload-artifact@v4
