@@ -281,8 +281,14 @@ static void draw_setup() {
                              i == 0 ? "RU" : "US", 12, 0x68798DU);
         }
     } else if (g_flow == INSTALL_FLOW && g_page == 1) {
+#ifdef VECTRAS_BOOT_TEST
+        vectras_boot_test_report("installer-page-1-content-start");
+#endif
         cos_gfx::draw_text(content_x, content_y, tr("Условия предварительной сборки", "Preview build terms"),
                            22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
+#ifdef VECTRAS_BOOT_TEST
+        vectras_boot_test_report("installer-page-1-title-drawn");
+#endif
         cos_gfx::fill_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xF7F9FCU);
         cos_gfx::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xE0E6EDU, 1);
         draw_paragraph(storage_get_state() == STORAGE_STATE_IO_ERROR
@@ -291,6 +297,9 @@ static void draw_setup() {
             : tr("Это предварительная Live-сборка C_OS. Если подключен пустой raw IDE-диск до 64 МиБ, C_OS может сохранять VFS-снимки и параметры в C_OSFS. ОС продолжает загружаться с ISO. Нераспознанные диски не изменяются. Это не полноценная установка и не резервная копия.",
                  "This is a preview Live build. If a blank raw IDE disk up to 64 MiB is attached, C_OS can store VFS snapshots and preferences in C_OSFS. The OS still boots from ISO. Unrecognized disks are left untouched. This is not a full install or a backup."),
             content_x + 16, content_y + 64, content_w - 32, 8, 14, 0x4E5E72U);
+#ifdef VECTRAS_BOOT_TEST
+        vectras_boot_test_report("installer-page-1-paragraph-drawn");
+#endif
         cos_gfx::fill_round_rect({content_x, content_y + 256, 26, 26}, 6,
                                   g_license_accepted ? 0x176FE5U : 0xFFFFFFFFU);
         cos_gfx::stroke_round_rect({content_x, content_y + 256, 26, 26}, 6, 0x176FE5U, 1);
@@ -301,6 +310,9 @@ static void draw_setup() {
         cos_gfx::draw_text(content_x + 40, content_y + 262,
             tr("Я понимаю ограничения этой предварительной сборки", "I understand the preview limitations"),
             13, 0x33465BU);
+#ifdef VECTRAS_BOOT_TEST
+        vectras_boot_test_report("installer-page-1-copy-drawn");
+#endif
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
         cos_gfx::draw_text(content_x, content_y, tr("Хранилище и режим запуска", "Storage and session"),
                            22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
@@ -383,6 +395,10 @@ static void draw_setup() {
         }
     }
 
+#ifdef VECTRAS_BOOT_TEST
+    if (g_flow == INSTALL_FLOW && g_page == 1)
+        vectras_boot_test_report("installer-page-1-body-complete");
+#endif
     const int footer_y = card_y + card_h - 68;
     if (g_page > 0) draw_button(card_x + 30, footer_y, 110, 42,
                                 tr("Назад", "Back"), false);
