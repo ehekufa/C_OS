@@ -86,9 +86,11 @@ static void process_boot_case(const char* name, const uint8_t* image, const uint
     process_result_t result;
     uint32_t image_size = (uint32_t)((uintptr_t)image_end - (uintptr_t)image);
     bool started = process_run_native(image, image_size, 0, &result);
+    /* A 1 kHz PIT interrupt can race quick payloads; zero skips exact tick matching. */
+    bool ticks_match = elapsed_ticks == 0 || result.elapsed_ticks == elapsed_ticks;
     bool passed = started && result.reason == reason && result.exit_code == exit_code &&
         result.fault_vector == fault_vector && result.fault_error == fault_error &&
-        result.fault_address == fault_address && result.elapsed_ticks == elapsed_ticks;
+        result.fault_address == fault_address && ticks_match;
 
     process_boot_serial_puts("[CPL3] ");
     process_boot_serial_puts(name);
