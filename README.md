@@ -64,9 +64,9 @@ C_OSFS — небольшой собственный формат снимка V
 
 ## Vectras VM
 
-Для Vectras/QEMU используется 32-bit `i386`, PC/i440FX + legacy BIOS, Standard VGA с VBE/BGA LFB, PS/2 keyboard/mouse и IDE PIO-диск. Дефолтный графический режим снижен до 1280×720; рекомендуемые параметры и ограничения описаны в [`docs/vectras-vm.md`](docs/vectras-vm.md). ISO/загрузка в самой Vectras пока не проверены: в доступной среде нет `qemu-system-i386`, `grub-mkrescue` и `xorriso`.
+Для Vectras Community в Actions дополнительно собирается ROM-пакет `.cvbi`; аппаратный профиль и ограничения описаны в [`docs/vectras-vm.md`](docs/vectras-vm.md). Импортировать нужно именно файл `.cvbi` из одноимённого Actions-артефакта, а не открывать `c_os.iso` как самостоятельную VM. Пакет содержит конфигурацию Vectras, ISO как загрузочный CD/DVD и новый пустой 64 MiB IDE-диск для данных. Headless QEMU проходит в CI, но импорт и работа GUI внутри Android-приложения Vectras ещё не проверены.
 
-## Получение готового ISO из GitHub Actions
+## Получение загрузочных артефактов из GitHub Actions
 
 При каждом `push` или `pull_request` workflow **Build Bootable C_OS ISO** автоматически:
 1. Запускает hosted-набор `make test`.
@@ -75,7 +75,8 @@ C_OSFS — небольшой собственный формат снимка V
 4. Выполняет smoke-тест загрузки ISO в `qemu-system-i386`.
 5. Отдельно собирает тестовое ядро и запускает CPL3 process-boundary smoke suite в QEMU.
 6. Создаёт временный raw IDE-диск и запускает две QEMU-сессии, проверяя ATA PIO запись, reboot/remount и восстановление файла и настроек.
-7. Публикует обычный загрузочный ISO как артефакт **`c_os-25.10-questing-quokka-x86-iso`** на вкладке **Actions** репозитория.
+7. Создаёт Vectras Community ROM-пакет `build/c_os-vectras.cvbi` (конфигурация `rom-data.json`, загрузочный `c_os.iso` и пустой `c_os-data.img` размером 64 MiB).
+8. Загружает ISO и ядро как **`c_os-25.10-questing-quokka-x86-iso`**, а `.cvbi` как **`c_os-25.10-questing-quokka-vectras-cvbi`** на вкладку **Actions**.
 
 ---
 
@@ -91,8 +92,11 @@ sudo apt-get install -y build-essential gcc-multilib g++-multilib binutils \
 ### Сборка ISO и запуск в QEMU (режим по умолчанию 1280×720×32)
 ```bash
 make iso
-make run  # создаст build/c_os-data.raw (64 MiB), если файла ещё нет
+make vectras-cvbi  # создаст build/c_os-vectras.cvbi для импорта в Vectras Community
+make run            # создаст build/c_os-data.raw (64 MiB), если файла ещё нет
 ```
+
+Для Vectras Community скачайте Actions-артефакт `c_os-25.10-questing-quokka-vectras-cvbi`, извлеките из внешнего ZIP файл `c_os-vectras.cvbi` и импортируйте его через **Import ROM**. Это Vectras-пакет; отдельное тестирование его импорта и запуска на Android всё ещё требуется.
 
 Ручной запуск с постоянным raw-диском:
 ```bash

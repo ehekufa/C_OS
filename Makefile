@@ -17,6 +17,7 @@ QEMU_DISK_SIZE ?= 64M
 STORAGE_BOOT_DIR := $(BUILD_DIR)/storage-boot
 STORAGE_BOOT_ISO := $(STORAGE_BOOT_DIR)/storage-boot.iso
 STORAGE_BOOT_DISK := $(STORAGE_BOOT_DIR)/storage-test.raw
+VECTRAS_CVBI := $(BUILD_DIR)/c_os-vectras.cvbi
 
 GCC_INC  := $(shell $(CC) -m32 -print-file-name=include)
 LIBGCC   := $(shell $(CC) -m32 -print-libgcc-file-name)
@@ -181,7 +182,8 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 -include $(OBJS:.o=.d)
 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
-        test-ata test-storage test-stdio-format disk-image storage-boot-test process-boot-iso process-boot-test check-vectras-profile
+        test-ata test-storage test-stdio-format test-vectras-cvbi disk-image storage-boot-test \
+        process-boot-iso process-boot-test check-vectras-profile vectras-cvbi
 
 all: kernel
 
@@ -248,6 +250,12 @@ $(ISO): $(KERNEL) iso/boot/grub/grub.cfg
 	@cp iso/boot/grub/grub.cfg $(ISO_STAGE)/boot/grub/grub.cfg
 	grub-mkrescue -o $(ISO) $(ISO_STAGE)
 
+vectras-cvbi: $(VECTRAS_CVBI)
+
+$(VECTRAS_CVBI): $(ISO) tools/package_vectras_cvbi.py
+	@mkdir -p $(dir $@)
+	python3 tools/package_vectras_cvbi.py --iso $(ISO) --output $@
+
 PROCESS_BOOT_DIR := $(BUILD_DIR)/process-boot
 PROCESS_BOOT_ISO := $(PROCESS_BOOT_DIR)/process-boot.iso
 
@@ -275,7 +283,7 @@ run: $(ISO) $(QEMU_DISK)
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format
+test: test-cxe test-vfs test-paging test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format test-vectras-cvbi
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -340,6 +348,9 @@ test-stdio-format:
 	$(CC) -std=c11 -O2 -Wall -Wextra -fno-builtin tests/stdio_format_test.c \
 		$(BUILD_DIR)/tests/stdio_format.o -o $(BUILD_DIR)/tests/stdio_format_test
 	$(BUILD_DIR)/tests/stdio_format_test
+
+test-vectras-cvbi:
+	python3 -m unittest discover -s tests -p 'test_vectras_cvbi.py' -v
 
 storage-boot-test:
 	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
