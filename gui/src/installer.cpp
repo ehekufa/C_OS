@@ -590,10 +590,12 @@ static void pump(bool installer) {
     g_last_draw = 0;
 #ifdef VECTRAS_BOOT_TEST
     int test_last_reported_page = -1;
+    bool test_russian_page_reported = false;
     bool test_terms_reported = false;
     int test_last_auto_flow = -1;
     int test_last_auto_page = -1;
     bool test_last_auto_terms_accepted = false;
+    bool test_last_auto_language_russian = false;
     uint32_t test_auto_idle_start = 0;
     bool test_auto_idle_pending = false;
     static const char* install_page_events[] = {
@@ -626,6 +628,11 @@ static void pump(bool installer) {
                 vectras_boot_test_report(events[g_page >= 0 && g_page < 3 ? g_page : 0]);
                 test_last_reported_page = g_page;
             }
+            if (g_flow == INSTALL_FLOW && g_page == 0 && g_language_russian &&
+                !test_russian_page_reported) {
+                vectras_boot_test_report("installer-page-0-russian-rendered");
+                test_russian_page_reported = true;
+            }
             if (g_flow == INSTALL_FLOW && g_page == 1 && g_license_accepted && !test_terms_reported) {
                 vectras_boot_test_report("installer-terms-accepted");
                 test_terms_reported = true;
@@ -635,23 +642,34 @@ static void pump(bool installer) {
             g_last_draw = now;
         }
 #ifdef VECTRAS_BOOT_TEST
-        /* Exercise the idle loop, timer wakeups, and repeated redraws before
-           CI advances beyond each first-run screen. */
+        /* Hold each screen in the idle loop, and exercise Russian rendering
+           through the same selection hit-test used by the UI. */
         int test_flow = g_flow == INSTALL_FLOW ? 0 : 1;
         bool test_terms_accepted =
             g_flow == INSTALL_FLOW && g_page == 1 && g_license_accepted;
         if (test_flow != test_last_auto_flow || g_page != test_last_auto_page ||
-            test_terms_accepted != test_last_auto_terms_accepted) {
+            test_terms_accepted != test_last_auto_terms_accepted ||
+            g_language_russian != test_last_auto_language_russian) {
             test_last_auto_flow = test_flow;
             test_last_auto_page = g_page;
             test_last_auto_terms_accepted = test_terms_accepted;
+            test_last_auto_language_russian = g_language_russian;
             test_auto_idle_start = pit_get_ticks();
             test_auto_idle_pending = true;
         }
         if (test_auto_idle_pending &&
             (uint32_t)(pit_get_ticks() - test_auto_idle_start) >= 5000U) {
             test_auto_idle_pending = false;
-            if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
+            if (g_flow == INSTALL_FLOW && g_page == 0 && !g_language_russian) {
+                int card_w = min_i(940, g_screen_w - 36);
+                int card_x = (g_screen_w - card_w) / 2;
+                int content_x = card_x + 40;
+                int content_y = (g_screen_h - min_i(570, g_screen_h - 36)) / 2 + 158;
+                int content_w = card_w - 80;
+                int choice_w = (content_w - 16) / 2;
+                int choice_y = content_y + 112;
+                click_at(content_x + choice_w / 2, choice_y + 47);
+            } else if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
                 g_license_accepted = true;
                 g_dirty = true;
             } else {

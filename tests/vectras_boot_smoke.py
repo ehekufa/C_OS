@@ -158,6 +158,8 @@ def run_test(iso: Path, qemu: str, timeout: float) -> None:
                 try:
                     qmp = connect_qmp(qmp_path, process, min(timeout, 20.0))
                     wait_for_marker("installer-page-0", serial_log, process, timeout)
+                    wait_for_marker("installer-page-0-russian-rendered", serial_log, process,
+                                    min(timeout, 30.0))
                     wait_for_marker("installer-page-1", serial_log, process, timeout)
                     wait_for_marker("installer-terms-accepted", serial_log, process, timeout)
                     wait_for_marker("installer-page-2", serial_log, process, timeout)
