@@ -616,7 +616,9 @@ static void pump(bool installer) {
         }
         g_mouse_was_down = mouse_down;
         uint32_t now = pit_get_ticks();
-        if (g_dirty || now - g_last_draw >= 250U) {
+        bool cursor_refresh_due = g_flow == OOBE_FLOW && g_page == 2 && g_name_focus &&
+                                  now - g_last_draw >= 250U;
+        if (g_dirty || cursor_refresh_due) {
             draw_setup();
 #ifdef VECTRAS_BOOT_TEST
             if (g_page != test_last_reported_page) {
