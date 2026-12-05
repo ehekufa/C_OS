@@ -231,7 +231,15 @@ def main() -> int:
     try:
         run_test(args.iso, args.qemu, args.timeout)
     except Exception as exc:
-        print(str(exc), file=sys.stderr)
+        message = str(exc)
+        print(message, file=sys.stderr)
+        annotation = message[-4000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title=Vectras QEMU boot diagnostic::{annotation}", file=sys.stderr)
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as summary:
+                summary.write("### Vectras-profile QEMU UI boot test failed\n\n")
+                summary.write("```text\n" + message[-12000:] + "\n```\n")
         return 1
     return 0
 
