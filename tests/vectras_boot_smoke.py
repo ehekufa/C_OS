@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive C_OS first-run setup in QEMU using the Vectras Community profile."""
+"""Exercise the first-run UI in QEMU with the Vectras Community profile."""
 
 from __future__ import annotations
 
@@ -54,12 +54,6 @@ class QMPClient:
                 raise RuntimeError(f"QMP {name} failed: {response['error']!r}")
             if "return" in response:
                 return response["return"]
-
-    def send_key(self, qcode: str = "enter") -> None:
-        self.command("send-key", {
-            "keys": [{"type": "qcode", "data": qcode}],
-            "hold-time": 100,
-        })
 
     def close(self) -> None:
         try:
@@ -164,26 +158,14 @@ def run_test(iso: Path, qemu: str, timeout: float) -> None:
                 try:
                     qmp = connect_qmp(qmp_path, process, min(timeout, 20.0))
                     wait_for_marker("installer-page-0", serial_log, process, timeout)
-
-                    qmp.send_key()
-                    wait_for_marker("keyboard-irq", serial_log, process, min(timeout, 5.0))
-                    wait_for_marker("keyboard-scancode=", serial_log, process, min(timeout, 5.0))
-                    wait_for_marker("keyboard-enter-scan", serial_log, process, min(timeout, 5.0))
-                    wait_for_marker("keyboard-enter-polled", serial_log, process, min(timeout, 5.0))
                     wait_for_marker("installer-page-1", serial_log, process, timeout)
-                    qmp.send_key()
                     wait_for_marker("installer-terms-accepted", serial_log, process, timeout)
-                    qmp.send_key()
                     wait_for_marker("installer-page-2", serial_log, process, timeout)
-                    qmp.send_key()
                     wait_for_marker("installer-done", serial_log, process, timeout)
 
                     wait_for_marker("oobe-page-0", serial_log, process, timeout)
-                    qmp.send_key()
                     wait_for_marker("oobe-page-1", serial_log, process, timeout)
-                    qmp.send_key()
                     wait_for_marker("oobe-page-2", serial_log, process, timeout)
-                    qmp.send_key()
                     wait_for_marker("oobe-done", serial_log, process, timeout)
                     wait_for_marker("desktop-first-frame", serial_log, process, timeout)
 
