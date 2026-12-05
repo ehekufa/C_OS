@@ -589,6 +589,14 @@ static void invalidate() {
     cos_gfx::invalidate_all();
 }
 
+static void invalidate_pointer_at(int x, int y) {
+    cos_gfx::invalidate({x - 2, y - 2, 20, 26});
+}
+
+static void invalidate_window_at(int x, int y, int w, int h) {
+    cos_gfx::invalidate({x - 8, y - 8, w + 16, h + 16});
+}
+
 static void refresh_theme_internal() {
     save_theme_preferences();
     invalidate();
@@ -757,10 +765,18 @@ static void handle_mouse() {
     mouse_get_state(&state);
     bool moved = state.x != g_mouse_x || state.y != g_mouse_y;
     if (moved) {
+        const int old_mouse_x = g_mouse_x;
+        const int old_mouse_y = g_mouse_y;
         g_mouse_x = state.x;
         g_mouse_y = state.y;
+        invalidate_pointer_at(old_mouse_x, old_mouse_y);
+        invalidate_pointer_at(g_mouse_x, g_mouse_y);
         if (g_drag_app >= 0 && (state.buttons & MOUSE_LEFT)) {
             WindowState& w = g_windows[g_drag_app];
+            const int old_x = w.x;
+            const int old_y = w.y;
+            const int old_w = w.w;
+            const int old_h = w.h;
             int nx = state.x - g_drag_dx;
             int ny = state.y - g_drag_dy;
             if (nx < -w.w + 90) nx = -w.w + 90;
@@ -768,8 +784,11 @@ static void handle_mouse() {
             if (ny < 4) ny = 4;
             if (ny > g_screen_h - PANEL_H - 52) ny = g_screen_h - PANEL_H - 52;
             w.x = nx; w.y = ny;
+            if (w.x != old_x || w.y != old_y) {
+                invalidate_window_at(old_x, old_y, old_w, old_h);
+                invalidate_window_at(w.x, w.y, w.w, w.h);
+            }
         }
-        invalidate();
     }
     if (state.scroll_delta) {
         if (g_active_app >= 0) {
@@ -789,7 +808,10 @@ static void handle_mouse() {
     }
     bool down = (state.buttons & MOUSE_LEFT) != 0;
     bool was_down = (g_previous_buttons & MOUSE_LEFT) != 0;
-    if (down && !was_down) handle_mouse_press(state.x, state.y);
+    if (down && !was_down) {
+        handle_mouse_press(state.x, state.y);
+        invalidate();
+    }
     if (!down && was_down) g_drag_app = -1;
     g_previous_buttons = state.buttons;
 }

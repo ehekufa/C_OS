@@ -531,6 +531,10 @@ void paint_dirty(void (*draw_scene)(void*), void* userdata) {
 
 void clear(uint32_t rgb) {
     if (!g_fb) return;
+    if (g_clip_enabled) {
+        fill_rect({0, 0, g_width, g_height}, rgb);
+        return;
+    }
     raw_clear(rgb);
 }
 

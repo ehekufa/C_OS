@@ -113,14 +113,21 @@ static bool hit(int x, int y, int rx, int ry, int rw, int rh) {
     return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
 }
 
-static bool pointer_visible_in_setup(int x, int y) {
+static cos_gfx::Rect setup_card_rect() {
     const int card_w = min_i(940, g_screen_w - 36);
     const int card_h = min_i(570, g_screen_h - 36);
-    const int card_x = (g_screen_w - card_w) / 2;
-    const int card_y = (g_screen_h - card_h) / 2;
-    /* Keep the complete 16x22 pointer inside the card so redraws erase it. */
-    return x >= card_x && y >= card_y &&
-           x + 16 < card_x + card_w && y + 22 < card_y + card_h;
+    return {(g_screen_w - card_w) / 2, (g_screen_h - card_h) / 2, card_w, card_h};
+}
+
+static cos_gfx::Rect setup_pointer_rect(int x, int y) {
+    return {x - 2, y - 2, 20, 26};
+}
+
+static bool pointer_visible_in_setup(int x, int y) {
+    const cos_gfx::Rect card = setup_card_rect();
+    /* Keep the pointer's full damage rectangle inside the card for clipped redraws. */
+    return x - 2 >= card.x && y - 2 >= card.y &&
+           x + 18 <= card.x + card.w && y + 24 <= card.y + card.h;
 }
 
 static void draw_button(int x, int y, int w, int h, const char* label, bool primary) {
@@ -469,6 +476,18 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     (void)mode;
 }
 
+struct SetupDrawContext {
+    bool draw_background;
+    int mouse_x;
+    int mouse_y;
+};
+
+static void paint_setup(void* userdata) {
+    const SetupDrawContext* context = (const SetupDrawContext*)userdata;
+    if (!context) return;
+    draw_setup(context->draw_background, context->mouse_x, context->mouse_y);
+}
+
 static void save_preferences() {
     int etc = vfs_resolve("/etc", 0);
     if (etc < 0) etc = vfs_mkdir(0, "etc");
@@ -685,11 +704,10 @@ static void pump(bool installer) {
         while (keyboard_poll(&key)) handle_key(key);
         mouse_state_t mouse;
         mouse_get_state(&mouse);
-        bool mouse_moved = mouse.x != last_mouse_x || mouse.y != last_mouse_y;
+        int previous_mouse_x = last_mouse_x;
+        int previous_mouse_y = last_mouse_y;
+        bool mouse_moved = mouse.x != previous_mouse_x || mouse.y != previous_mouse_y;
         if (mouse_moved) {
-            if (pointer_visible_in_setup(last_mouse_x, last_mouse_y) ||
-                pointer_visible_in_setup(mouse.x, mouse.y))
-                g_dirty = true;
             last_mouse_x = mouse.x;
             last_mouse_y = mouse.y;
         }
@@ -701,7 +719,11 @@ static void pump(bool installer) {
         bool cursor_refresh_due = g_flow == OOBE_FLOW && g_page == 2 && g_name_focus &&
                                   now - g_last_draw >= 250U;
         if (g_dirty || cursor_refresh_due) {
-            draw_setup(!background_drawn, mouse.x, mouse.y);
+            bool draw_background = !background_drawn;
+            if (draw_background) cos_gfx::invalidate_all();
+            else cos_gfx::invalidate(setup_card_rect());
+            SetupDrawContext context = {draw_background, mouse.x, mouse.y};
+            cos_gfx::paint_dirty(paint_setup, &context);
             background_drawn = true;
 #ifdef VECTRAS_BOOT_TEST
             if (g_page != test_last_reported_page) {
@@ -721,6 +743,15 @@ static void pump(bool installer) {
 #endif
             g_dirty = false;
             g_last_draw = now;
+        } else if (mouse_moved &&
+                   (pointer_visible_in_setup(previous_mouse_x, previous_mouse_y) ||
+                    pointer_visible_in_setup(mouse.x, mouse.y))) {
+            if (pointer_visible_in_setup(previous_mouse_x, previous_mouse_y))
+                cos_gfx::invalidate(setup_pointer_rect(previous_mouse_x, previous_mouse_y));
+            if (pointer_visible_in_setup(mouse.x, mouse.y))
+                cos_gfx::invalidate(setup_pointer_rect(mouse.x, mouse.y));
+            SetupDrawContext context = {false, mouse.x, mouse.y};
+            cos_gfx::paint_dirty(paint_setup, &context);
         }
 #ifdef VECTRAS_BOOT_TEST
         /* Hold each screen idle, select Russian through the UI hit-test, and
