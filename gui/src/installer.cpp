@@ -129,10 +129,24 @@ static void draw_paragraph(const char* text, int x, int y, int width, int max_li
     size_t used = 0;
     const char* p = text;
     int drawn = 0;
+#ifdef VECTRAS_BOOT_TEST
+    const bool trace_paragraph = g_flow == INSTALL_FLOW && g_page == 1;
+    int paragraph_steps = 0;
+#endif
     while (*p && drawn < max_lines) {
+#ifdef VECTRAS_BOOT_TEST
+        if (trace_paragraph && (paragraph_steps++ % 8) == 0)
+            vectras_boot_test_report("installer-paragraph-progress");
+#endif
         if (*p == '\n') {
             line[used] = '\0';
+#ifdef VECTRAS_BOOT_TEST
+            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-start");
+#endif
             cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+#ifdef VECTRAS_BOOT_TEST
+            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-done");
+#endif
             ++drawn; used = 0; ++p; continue;
         }
         if (*p == ' ' || *p == '\t') {
@@ -147,9 +161,25 @@ static void draw_paragraph(const char* text, int x, int y, int width, int max_li
         size_t test_len = used;
         if (test_len) test[test_len++] = ' ';
         memcpy(test + test_len, start, n); test[test_len + n] = '\0';
-        if (used && cos_gfx::text_width(test, size) > width) {
+        bool wraps = false;
+        if (used) {
+#ifdef VECTRAS_BOOT_TEST
+            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-width-start");
+#endif
+            wraps = cos_gfx::text_width(test, size) > width;
+#ifdef VECTRAS_BOOT_TEST
+            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-width-done");
+#endif
+        }
+        if (wraps) {
             line[used] = '\0';
+#ifdef VECTRAS_BOOT_TEST
+            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-start");
+#endif
             cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+#ifdef VECTRAS_BOOT_TEST
+            if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-done");
+#endif
             ++drawn; used = 0;
         }
         if (used) line[used++] = ' ';
@@ -158,7 +188,13 @@ static void draw_paragraph(const char* text, int x, int y, int width, int max_li
     }
     if (used && drawn < max_lines) {
         line[used] = '\0';
+#ifdef VECTRAS_BOOT_TEST
+        if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-start");
+#endif
         cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+#ifdef VECTRAS_BOOT_TEST
+        if (trace_paragraph) vectras_boot_test_report("installer-paragraph-line-done");
+#endif
     }
 }
 
