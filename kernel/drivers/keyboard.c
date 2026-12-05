@@ -1,6 +1,7 @@
 #include "keyboard.h"
 #include "idt.h"
 #include "io.h"
+#include "vectras_boot_test.h"
 
 #define KBD_BUF_SIZE 64
 
@@ -13,6 +14,11 @@ static volatile bool ctrl_down  = false;
 static volatile bool alt_down   = false;
 static volatile bool caps_lock  = false;
 static volatile bool e0_prefix  = false;
+#ifdef VECTRAS_BOOT_TEST
+static bool test_keyboard_irq_reported;
+static bool test_keyboard_enter_scan_reported;
+static bool test_keyboard_enter_poll_reported;
+#endif
 
 static const char scancode_normal[128] = {
     0,  27, '1','2','3','4','5','6','7','8','9','0','-','=', '\b',
@@ -50,6 +56,12 @@ static void keyboard_irq(registers_t* regs) {
     }
 
     uint8_t sc = inb(0x60);
+#ifdef VECTRAS_BOOT_TEST
+    if (!test_keyboard_irq_reported) {
+        vectras_boot_test_report("keyboard-irq");
+        test_keyboard_irq_reported = true;
+    }
+#endif
     if (sc == 0xE0) {
         e0_prefix = true;
         return;
@@ -110,6 +122,12 @@ static void keyboard_irq(registers_t* regs) {
 
     if (ch != 0) {
         push_event((uint16_t)(uint8_t)ch, ch, !released);
+#ifdef VECTRAS_BOOT_TEST
+        if (!released && ch == '\n' && !test_keyboard_enter_scan_reported) {
+            vectras_boot_test_report("keyboard-enter-scan");
+            test_keyboard_enter_scan_reported = true;
+        }
+#endif
     }
 }
 
@@ -149,8 +167,13 @@ void keyboard_init(void) {
     e0_prefix = false;
     shift_down = false;
     ctrl_down = false;
-    alt_down = false;
-    caps_lock = false;
+    alt_down   = false;
+    caps_lock  = false;
+#ifdef VECTRAS_BOOT_TEST
+    test_keyboard_irq_reported = false;
+    test_keyboard_enter_scan_reported = false;
+    test_keyboard_enter_poll_reported = false;
+#endif
     irq_register_handler(1, keyboard_irq);
 
     /* Drain stale controller output before requesting its command byte. */
@@ -178,7 +201,15 @@ void keyboard_init(void) {
 
 bool keyboard_poll(key_event_t* out) {
     if (head == tail) return false;
-    if (out) *out = ring_buf[tail];
+    if (out) {
+        *out = ring_buf[tail];
+#ifdef VECTRAS_BOOT_TEST
+        if (out->pressed && out->ascii == '\n' && !test_keyboard_enter_poll_reported) {
+            vectras_boot_test_report("keyboard-enter-polled");
+            test_keyboard_enter_poll_reported = true;
+        }
+#endif
+    }
     tail = (uint8_t)((tail + 1) % KBD_BUF_SIZE);
     return true;
 }

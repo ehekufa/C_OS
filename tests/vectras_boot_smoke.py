@@ -166,6 +166,9 @@ def run_test(iso: Path, qemu: str, timeout: float) -> None:
                     wait_for_marker("installer-page-0", serial_log, process, timeout)
 
                     qmp.send_key()
+                    wait_for_marker("keyboard-irq", serial_log, process, min(timeout, 5.0))
+                    wait_for_marker("keyboard-enter-scan", serial_log, process, min(timeout, 5.0))
+                    wait_for_marker("keyboard-enter-polled", serial_log, process, min(timeout, 5.0))
                     wait_for_marker("installer-page-1", serial_log, process, timeout)
                     qmp.send_key()
                     wait_for_marker("installer-terms-accepted", serial_log, process, timeout)
