@@ -296,19 +296,10 @@ static void draw_setup() {
                              i == 0 ? "RU" : "US", 12, 0x68798DU);
         }
     } else if (g_flow == INSTALL_FLOW && g_page == 1) {
-#ifdef VECTRAS_BOOT_TEST
-        vectras_boot_test_report("installer-page-1-content-start");
-#endif
         cos_gfx::draw_text(content_x, content_y, tr("Условия предварительной сборки", "Preview build terms"),
                            22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
-#ifdef VECTRAS_BOOT_TEST
-        vectras_boot_test_report("installer-page-1-title-drawn");
-#endif
         cos_gfx::fill_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xF7F9FCU);
         cos_gfx::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xE0E6EDU, 1);
-#ifdef VECTRAS_BOOT_TEST
-        vectras_boot_test_report("installer-page-1-panel-drawn");
-#endif
         const char* terms_lines[8];
         int terms_line_count = 0;
         if (storage_get_state() == STORAGE_STATE_IO_ERROR) {
@@ -353,9 +344,6 @@ static void draw_setup() {
             cos_gfx::draw_text(content_x + 16, content_y + 64 + i * 20,
                                terms_lines[i], 12, 0x4E5E72U);
         }
-#ifdef VECTRAS_BOOT_TEST
-        vectras_boot_test_report("installer-page-1-copy-drawn");
-#endif
         cos_gfx::fill_round_rect({content_x, content_y + 256, 26, 26}, 6,
                                   g_license_accepted ? 0x176FE5U : 0xFFFFFFFFU);
         cos_gfx::stroke_round_rect({content_x, content_y + 256, 26, 26}, 6, 0x176FE5U, 1);
@@ -366,9 +354,6 @@ static void draw_setup() {
         cos_gfx::draw_text(content_x + 40, content_y + 262,
             tr("Я понимаю ограничения этой предварительной сборки", "I understand the preview limitations"),
             13, 0x33465BU);
-#ifdef VECTRAS_BOOT_TEST
-        vectras_boot_test_report("installer-page-1-copy-drawn");
-#endif
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
         cos_gfx::draw_text(content_x, content_y, tr("Хранилище и режим запуска", "Storage and session"),
                            22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
@@ -451,10 +436,6 @@ static void draw_setup() {
         }
     }
 
-#ifdef VECTRAS_BOOT_TEST
-    if (g_flow == INSTALL_FLOW && g_page == 1)
-        vectras_boot_test_report("installer-page-1-body-complete");
-#endif
     const int footer_y = card_y + card_h - 68;
     if (g_page > 0) draw_button(card_x + 30, footer_y, 110, 42,
                                 tr("Назад", "Back"), false);
@@ -613,7 +594,8 @@ static void pump(bool installer) {
     int test_last_auto_flow = -1;
     int test_last_auto_page = -1;
     bool test_last_auto_terms_accepted = false;
-    bool test_trace_next_iteration = false;
+    uint32_t test_auto_idle_start = 0;
+    bool test_auto_idle_pending = false;
     static const char* install_page_events[] = {
         "installer-page-0", "installer-page-1", "installer-page-2"
     };
@@ -622,24 +604,11 @@ static void pump(bool installer) {
     };
 #endif
     while (!g_done) {
-#ifdef VECTRAS_BOOT_TEST
-        bool test_trace_iteration = test_trace_next_iteration;
-        if (test_trace_iteration) vectras_boot_test_report("setup-test-loop-enter");
-#endif
         network_poll();
-#ifdef VECTRAS_BOOT_TEST
-        if (test_trace_iteration) vectras_boot_test_report("setup-test-network-polled");
-#endif
         key_event_t key;
         while (keyboard_poll(&key)) handle_key(key);
-#ifdef VECTRAS_BOOT_TEST
-        if (test_trace_iteration) vectras_boot_test_report("setup-test-keyboard-polled");
-#endif
         mouse_state_t mouse;
         mouse_get_state(&mouse);
-#ifdef VECTRAS_BOOT_TEST
-        if (test_trace_iteration) vectras_boot_test_report("setup-test-mouse-polled");
-#endif
         bool mouse_down = (mouse.buttons & MOUSE_LEFT) != 0;
         if (mouse_down && !g_mouse_was_down) {
             click_at(mouse.x, mouse.y);
@@ -647,16 +616,9 @@ static void pump(bool installer) {
         }
         g_mouse_was_down = mouse_down;
         uint32_t now = pit_get_ticks();
-#ifdef VECTRAS_BOOT_TEST
-        if (test_trace_iteration) vectras_boot_test_report("setup-test-before-draw");
-#endif
         if (g_dirty || now - g_last_draw >= 250U) {
             draw_setup();
 #ifdef VECTRAS_BOOT_TEST
-            if (test_trace_iteration) {
-                vectras_boot_test_report("setup-test-after-draw");
-                test_trace_next_iteration = false;
-            }
             if (g_page != test_last_reported_page) {
                 const char** events = g_flow == INSTALL_FLOW ? install_page_events : oobe_page_events;
                 vectras_boot_test_report(events[g_page >= 0 && g_page < 3 ? g_page : 0]);
@@ -671,8 +633,8 @@ static void pump(bool installer) {
             g_last_draw = now;
         }
 #ifdef VECTRAS_BOOT_TEST
-        /* Advance one logical setup action per rendered state; CI must not
-           rely on QEMU input routing or PIT timing to traverse these screens. */
+        /* Exercise the idle loop, timer wakeups, and repeated redraws before
+           CI advances beyond each first-run screen. */
         int test_flow = g_flow == INSTALL_FLOW ? 0 : 1;
         bool test_terms_accepted =
             g_flow == INSTALL_FLOW && g_page == 1 && g_license_accepted;
@@ -681,25 +643,21 @@ static void pump(bool installer) {
             test_last_auto_flow = test_flow;
             test_last_auto_page = g_page;
             test_last_auto_terms_accepted = test_terms_accepted;
-
+            test_auto_idle_start = pit_get_ticks();
+            test_auto_idle_pending = true;
+        }
+        if (test_auto_idle_pending &&
+            (uint32_t)(pit_get_ticks() - test_auto_idle_start) >= 5000U) {
+            test_auto_idle_pending = false;
             if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
                 g_license_accepted = true;
                 g_dirty = true;
             } else {
                 next_page();
             }
-            if (g_page != test_last_auto_page) {
-                test_trace_next_iteration = true;
-                vectras_boot_test_report("setup-test-page-changed");
-            } else if (g_license_accepted != test_last_auto_terms_accepted) {
-                vectras_boot_test_report("setup-test-terms-changed");
-            } else {
-                vectras_boot_test_report("setup-test-state-unchanged");
-            }
         }
-#else
-        __asm__ volatile("hlt");
 #endif
+        __asm__ volatile("hlt");
     }
 }
 
