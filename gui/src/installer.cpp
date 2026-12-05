@@ -511,35 +511,59 @@ static void click_at(int x, int y) {
     if (g_flow == INSTALL_FLOW && g_page == 0) {
         int choice_w = (content_w - 16) / 2;
         int choice_y = content_y + 112;
-        if (hit(x, y, content_x, choice_y, choice_w, 94)) g_language_russian = true;
-        else if (hit(x, y, content_x + choice_w + 16, choice_y, choice_w, 94)) g_language_russian = false;
+        if (hit(x, y, content_x, choice_y, choice_w, 94)) {
+            if (!g_language_russian) { g_language_russian = true; g_dirty = true; }
+            return;
+        }
+        if (hit(x, y, content_x + choice_w + 16, choice_y, choice_w, 94)) {
+            if (g_language_russian) { g_language_russian = false; g_dirty = true; }
+            return;
+        }
     } else if (g_flow == INSTALL_FLOW && g_page == 1) {
-        if (hit(x, y, content_x, content_y + 248, content_w, 44))
+        if (hit(x, y, content_x, content_y + 248, content_w, 44)) {
             g_license_accepted = !g_license_accepted;
+            g_dirty = true;
+            return;
+        }
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
-        if (hit(x, y, content_x, content_y + 116, content_w, 126))
+        if (hit(x, y, content_x, content_y + 116, content_w, 126)) {
             g_live_selected = !g_live_selected;
+            g_dirty = true;
+            return;
+        }
     } else if (g_flow == OOBE_FLOW && g_page == 0) {
         int cols = content_w > 600 ? 2 : 1;
         int cell_w = (content_w - 14) / cols;
         for (int i = 0; i < 5; ++i) {
             int xx = content_x + (i % cols) * (cell_w + 14);
             int yy = content_y + 52 + (i / cols) * 58;
-            if (hit(x, y, xx, yy, cell_w, 46)) g_region = i;
+            if (hit(x, y, xx, yy, cell_w, 46)) {
+                if (g_region != i) { g_region = i; g_dirty = true; }
+                return;
+            }
         }
     } else if (g_flow == OOBE_FLOW && g_page == 1) {
         int card_w_choice = (content_w - 18) / 2;
-        if (hit(x, y, content_x, content_y + 58, card_w_choice, 112)) g_keyboard = 0;
-        else if (hit(x, y, content_x + card_w_choice + 18, content_y + 58, card_w_choice, 112)) g_keyboard = 1;
+        if (hit(x, y, content_x, content_y + 58, card_w_choice, 112)) {
+            if (g_keyboard != 0) { g_keyboard = 0; g_dirty = true; }
+            return;
+        }
+        if (hit(x, y, content_x + card_w_choice + 18, content_y + 58, card_w_choice, 112)) {
+            if (g_keyboard != 1) { g_keyboard = 1; g_dirty = true; }
+            return;
+        }
     } else if (g_flow == OOBE_FLOW && g_page == 2) {
-        if (hit(x, y, content_x, content_y + 52, min_i(content_w, 580), 58)) g_name_focus = true;
+        if (hit(x, y, content_x, content_y + 52, min_i(content_w, 580), 58)) {
+            if (!g_name_focus) { g_name_focus = true; g_dirty = true; }
+            return;
+        }
     }
 
     if (hit(x, y, card_x + 30, footer_y, 110, 42) && g_page > 0) {
-        previous_page(); return;
+        previous_page();
+        return;
     }
     if (hit(x, y, card_x + card_w - 174, footer_y, 144, 42)) next_page();
-    g_dirty = true;
 }
 
 #ifdef VECTRAS_BOOT_TEST
@@ -631,6 +655,7 @@ static void pump(bool installer) {
     int test_last_auto_page = -1;
     bool test_last_auto_terms_accepted = false;
     bool test_last_auto_language_russian = false;
+    bool test_disabled_next_attempted = false;
     uint32_t test_auto_idle_start = 0;
     bool test_auto_idle_pending = false;
     static const char* install_page_events[] = {
@@ -647,10 +672,8 @@ static void pump(bool installer) {
         mouse_state_t mouse;
         mouse_get_state(&mouse);
         bool mouse_down = (mouse.buttons & MOUSE_LEFT) != 0;
-        if (mouse_down && !g_mouse_was_down) {
+        if (mouse_down && !g_mouse_was_down)
             click_at(mouse.x, mouse.y);
-            g_dirty = true;
-        }
         g_mouse_was_down = mouse_down;
         uint32_t now = pit_get_ticks();
         bool cursor_refresh_due = g_flow == OOBE_FLOW && g_page == 2 && g_name_focus &&
@@ -678,8 +701,8 @@ static void pump(bool installer) {
             g_last_draw = now;
         }
 #ifdef VECTRAS_BOOT_TEST
-        /* Hold each screen in the idle loop, and exercise Russian rendering
-           through the same selection hit-test used by the UI. */
+        /* Hold each screen idle, select Russian through the UI hit-test, and
+           verify Next stays disabled until the terms checkbox is selected. */
         int test_flow = g_flow == INSTALL_FLOW ? 0 : 1;
         bool test_terms_accepted =
             g_flow == INSTALL_FLOW && g_page == 1 && g_license_accepted;
@@ -698,6 +721,12 @@ static void pump(bool installer) {
             test_auto_idle_pending = false;
             if (g_flow == INSTALL_FLOW && g_page == 0 && !g_language_russian) {
                 test_click_language_russian();
+            } else if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted &&
+                       !test_disabled_next_attempted) {
+                test_click_next_button();
+                test_disabled_next_attempted = true;
+                test_auto_idle_start = pit_get_ticks();
+                test_auto_idle_pending = true;
             } else if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
                 test_click_terms_checkbox();
             } else {
