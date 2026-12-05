@@ -59,6 +59,7 @@ static void keyboard_irq(registers_t* regs) {
 #ifdef VECTRAS_BOOT_TEST
     if (!test_keyboard_irq_reported) {
         vectras_boot_test_report("keyboard-irq");
+        vectras_boot_test_report_value("keyboard-scancode", sc);
         test_keyboard_irq_reported = true;
     }
 #endif

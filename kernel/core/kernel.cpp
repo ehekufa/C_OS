@@ -23,27 +23,48 @@
 #include "vectras_boot_test.h"
 
 #ifdef VECTRAS_BOOT_TEST
+static bool g_vectras_boot_serial_initialized;
+
+static void vectras_boot_serial_init(void) {
+    if (g_vectras_boot_serial_initialized) return;
+    outb(0x3F9, 0x00);
+    outb(0x3FB, 0x80);
+    outb(0x3F8, 0x03);
+    outb(0x3F9, 0x00);
+    outb(0x3FB, 0x03);
+    outb(0x3FA, 0xC7);
+    outb(0x3FC, 0x0B);
+    g_vectras_boot_serial_initialized = true;
+}
+
 static void vectras_boot_serial_putc(char c) {
     while ((inb(0x3FD) & 0x20U) == 0) {}
     outb(0x3F8, (uint8_t)c);
 }
 
-extern "C" void vectras_boot_test_report(const char* event) {
-    static bool serial_initialized;
-    if (!serial_initialized) {
-        outb(0x3F9, 0x00);
-        outb(0x3FB, 0x80);
-        outb(0x3F8, 0x03);
-        outb(0x3F9, 0x00);
-        outb(0x3FB, 0x03);
-        outb(0x3FA, 0xC7);
-        outb(0x3FC, 0x0B);
-        serial_initialized = true;
-    }
+static void vectras_boot_serial_prefix(const char* event) {
     static const char prefix[] = "[VECTRAS-BOOT] ";
+    vectras_boot_serial_init();
     for (const char* p = prefix; *p; ++p) vectras_boot_serial_putc(*p);
     if (event) {
         for (const char* p = event; *p; ++p) vectras_boot_serial_putc(*p);
+    }
+}
+
+extern "C" void vectras_boot_test_report(const char* event) {
+    vectras_boot_serial_prefix(event);
+    vectras_boot_serial_putc('\r');
+    vectras_boot_serial_putc('\n');
+}
+
+extern "C" void vectras_boot_test_report_value(const char* event, uint32_t value) {
+    static const char hex[] = "0123456789ABCDEF";
+    vectras_boot_serial_prefix(event);
+    vectras_boot_serial_putc('=');
+    vectras_boot_serial_putc('0');
+    vectras_boot_serial_putc('x');
+    for (int shift = 28; shift >= 0; shift -= 4) {
+        vectras_boot_serial_putc(hex[(value >> shift) & 0xFU]);
     }
     vectras_boot_serial_putc('\r');
     vectras_boot_serial_putc('\n');
