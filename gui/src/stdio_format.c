@@ -3,9 +3,14 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <limits.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+
+_Static_assert(sizeof(double) == sizeof(uint64_t) && FLT_RADIX == 2 &&
+               DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,
+               "freestanding formatter requires IEEE-754 binary64 doubles");
 
 /* Small freestanding printf formatter used by the GUI/kernel shims. */
 typedef struct format_out {
@@ -120,11 +125,72 @@ static uint64_t round_fraction_to_even(double value, uint64_t scale, uint64_t wh
     return integral;
 }
 
+#define FIXED_BIGINT_BASE 1000000000U
+#define FIXED_BIGINT_LIMBS 40U
+
+/* Every binary64 value at or above 2^64 is integral. Convert its significand
+ * to base 10^9, then shift it exactly instead of overflowing uint64_t. */
+static size_t make_large_fixed(double value, int precision, bool alternate,
+                               char* out, size_t capacity) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    uint32_t exponent_field = (uint32_t)((bits >> 52) & 0x7FFU);
+    if (exponent_field == 0 || exponent_field == 0x7FFU) return 0;
+
+    uint64_t significand = (bits & 0x000FFFFFFFFFFFFFULL) | (1ULL << 52);
+    int binary_shift = (int)exponent_field - 1023 - 52;
+    if (binary_shift < 0) return 0;
+
+    uint32_t limbs[FIXED_BIGINT_LIMBS];
+    size_t limb_count = 0;
+    while (significand) {
+        limbs[limb_count++] = (uint32_t)(significand % FIXED_BIGINT_BASE);
+        significand /= FIXED_BIGINT_BASE;
+    }
+    if (!limb_count) limbs[limb_count++] = 0;
+
+    for (int bit = 0; bit < binary_shift; ++bit) {
+        uint64_t carry = 0;
+        for (size_t i = 0; i < limb_count; ++i) {
+            uint64_t doubled = (uint64_t)limbs[i] * 2U + carry;
+            limbs[i] = (uint32_t)(doubled % FIXED_BIGINT_BASE);
+            carry = doubled / FIXED_BIGINT_BASE;
+        }
+        if (carry) {
+            if (limb_count == FIXED_BIGINT_LIMBS) return 0;
+            limbs[limb_count++] = (uint32_t)carry;
+        }
+    }
+
+    char leading[16];
+    size_t leading_length = u64_digits(limbs[limb_count - 1U], 10, false, leading);
+    size_t integer_length = leading_length + (limb_count - 1U) * 9U;
+    size_t suffix_length = precision ? (size_t)precision + 1U : (alternate ? 1U : 0U);
+    if (integer_length + suffix_length + 1U > capacity) return 0;
+
+    size_t used = 0;
+    memcpy(out + used, leading, leading_length);
+    used += leading_length;
+    for (size_t i = limb_count - 1U; i > 0; --i) {
+        uint32_t chunk = limbs[i - 1U];
+        for (int digit = 8; digit >= 0; --digit) {
+            out[used + (size_t)digit] = (char)('0' + chunk % 10U);
+            chunk /= 10U;
+        }
+        used += 9U;
+    }
+    if (precision || alternate) out[used++] = '.';
+    for (int i = 0; i < precision; ++i) out[used++] = '0';
+    out[used] = '\0';
+    return used;
+}
+
 static size_t make_fixed(double value, int precision, bool alternate, char* out, size_t capacity) {
     if (precision < 0) precision = 6;
     if (precision > 12) precision = 12;
     if (value < 0.0) value = -value;
-    if (value > 18446744073709549568.0 || !capacity) return 0;
+    if (!capacity) return 0;
+    if (value >= 0x1p64) return make_large_fixed(value, precision, alternate, out, capacity);
 
     uint64_t scale = 1;
     for (int i = 0; i < precision; ++i) scale *= 10U;
@@ -409,7 +475,8 @@ static int format_vsnprintf(char* buffer, size_t capacity, const char* format, v
             double value = length == 8 ? (double)va_arg(ap, long double) : va_arg(ap, double);
             bool negative = value < 0.0 || (value == 0.0 && __builtin_signbit(value));
             char sign = negative ? '-' : (plus ? '+' : (space ? ' ' : 0));
-            char number[160];
+            /* Fixed-format DBL_MAX can occupy 309 integer digits plus precision. */
+            char number[384];
             size_t n = make_float(value, spec, precision, alternate, number, sizeof(number));
             size_t pad = width > (int)(n + (sign ? 1U : 0U)) ? (size_t)(width - (int)(n + (sign ? 1U : 0U))) : 0;
             if (!left && !zero) while (pad > 0) { out_char(&out, ' '); --pad; }

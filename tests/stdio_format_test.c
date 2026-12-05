@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <float.h>
 
 int cos_snprintf(char* buffer, size_t capacity, const char* format, ...);
 int cos_vsnprintf(char* buffer, size_t capacity, const char* format, va_list args);
@@ -23,6 +24,21 @@ static int fail(const char* label, const char* expected, const char* actual,
     if (expected_count != actual_count || strcmp(expected, actual) != 0) \
         return fail(label, expected, actual, expected_count, actual_count); \
 } while (0)
+
+static int check_large_fixed(double value) {
+    for (int precision = 0; precision <= 12; ++precision) {
+        char format[16];
+        char expected[384];
+        char actual[384];
+        snprintf(format, sizeof(format), "%%.%df", precision);
+        int expected_count = snprintf(expected, sizeof(expected), format, value);
+        int actual_count = cos_snprintf(actual, sizeof(actual), format, value);
+        if (expected_count != actual_count || strcmp(expected, actual) != 0)
+            return fail("large fixed float", expected, actual,
+                        expected_count, actual_count);
+    }
+    return 0;
+}
 
 static int host_vformat(char* buffer, size_t capacity, const char* format, ...) {
     va_list args;
@@ -84,6 +100,12 @@ int main(void) {
     actual_count = cos_snprintf(NULL, 0, "%u/%s", 42U, "count only");
     if (expected_count != actual_count)
         return fail("zero-capacity count", "", "", expected_count, actual_count);
+
+    if (check_large_fixed(0x1.fffffffffffffp63) ||
+        check_large_fixed(0x1p64) ||
+        check_large_fixed(0x1.0000000000001p64) ||
+        check_large_fixed(DBL_MAX) ||
+        check_large_fixed(-DBL_MAX)) return 1;
 
     puts("freestanding stdio formatter tests passed");
     return 0;
