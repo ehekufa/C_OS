@@ -123,7 +123,7 @@ def run_boot_phase(iso: Path, qemu: str, bios: Path | None, disk_path: Path, roo
         "-machine", "pc",
         "-cpu", "qemu32",
         "-smp", "sockets=1,cores=1,threads=1",
-        "-m", "512M",
+        "-m", "256M" if bios is not None else "512M",
     ]
     if bios is not None:
         # Match Vectras Community's CVBI selectors: its bundled SeaBIOS,

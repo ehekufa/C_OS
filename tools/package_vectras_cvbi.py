@@ -30,7 +30,7 @@ def vectras_rom_config() -> dict[str, object]:
         "cores": 0,              # First selector entry: one vCPU.
         "threads": 0,            # Vectras stores the selector index; zero means one thread.
         "nvirt": False,
-        "memory": 512,
+        "memory": 256,  # Leave more physical RAM for the Android host and QEMU itself.
         "battery": False,
         "mouse": 0,              # Default PS/2 mouse.
         "keyboard": 0,           # Default PS/2 keyboard.
