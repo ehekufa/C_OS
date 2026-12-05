@@ -541,6 +541,7 @@ static void pump(bool installer) {
     int test_last_auto_flow = -1;
     int test_last_auto_page = -1;
     bool test_last_auto_terms_accepted = false;
+    bool test_trace_next_iteration = false;
     static const char* install_page_events[] = {
         "installer-page-0", "installer-page-1", "installer-page-2"
     };
@@ -549,11 +550,24 @@ static void pump(bool installer) {
     };
 #endif
     while (!g_done) {
+#ifdef VECTRAS_BOOT_TEST
+        bool test_trace_iteration = test_trace_next_iteration;
+        if (test_trace_iteration) vectras_boot_test_report("setup-test-loop-enter");
+#endif
         network_poll();
+#ifdef VECTRAS_BOOT_TEST
+        if (test_trace_iteration) vectras_boot_test_report("setup-test-network-polled");
+#endif
         key_event_t key;
         while (keyboard_poll(&key)) handle_key(key);
+#ifdef VECTRAS_BOOT_TEST
+        if (test_trace_iteration) vectras_boot_test_report("setup-test-keyboard-polled");
+#endif
         mouse_state_t mouse;
         mouse_get_state(&mouse);
+#ifdef VECTRAS_BOOT_TEST
+        if (test_trace_iteration) vectras_boot_test_report("setup-test-mouse-polled");
+#endif
         bool mouse_down = (mouse.buttons & MOUSE_LEFT) != 0;
         if (mouse_down && !g_mouse_was_down) {
             click_at(mouse.x, mouse.y);
@@ -561,9 +575,16 @@ static void pump(bool installer) {
         }
         g_mouse_was_down = mouse_down;
         uint32_t now = pit_get_ticks();
+#ifdef VECTRAS_BOOT_TEST
+        if (test_trace_iteration) vectras_boot_test_report("setup-test-before-draw");
+#endif
         if (g_dirty || now - g_last_draw >= 250U) {
             draw_setup();
 #ifdef VECTRAS_BOOT_TEST
+            if (test_trace_iteration) {
+                vectras_boot_test_report("setup-test-after-draw");
+                test_trace_next_iteration = false;
+            }
             if (g_page != test_last_reported_page) {
                 const char** events = g_flow == INSTALL_FLOW ? install_page_events : oobe_page_events;
                 vectras_boot_test_report(events[g_page >= 0 && g_page < 3 ? g_page : 0]);
@@ -596,6 +617,7 @@ static void pump(bool installer) {
                 next_page();
             }
             if (g_page != test_last_auto_page) {
+                test_trace_next_iteration = true;
                 vectras_boot_test_report("setup-test-page-changed");
             } else if (g_license_accepted != test_last_auto_terms_accepted) {
                 vectras_boot_test_report("setup-test-terms-changed");
