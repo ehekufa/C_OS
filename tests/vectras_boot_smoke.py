@@ -113,50 +113,42 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
         process.wait(timeout=5)
 
 
-def run_test(iso: Path, qemu: str, timeout: float) -> None:
-    iso = iso.resolve()
-    if not iso.is_file() or iso.stat().st_size == 0:
-        raise ValueError(f"boot-test ISO is missing or empty: {iso}")
+def run_boot_phase(iso: Path, qemu: str, disk_path: Path, root: Path,
+                   phase: str, timeout: float, first_run: bool) -> str:
+    qmp_path = root / f"qmp-{phase}.sock"
+    serial_log = root / f"serial-{phase}.log"
+    stderr_log = root / f"qemu-{phase}.stderr"
+    command = [
+        qemu,
+        "-machine", "pc",
+        "-cpu", "qemu32",
+        "-smp", "sockets=1,cores=1,threads=1",
+        "-m", "512M",
+        "-vga", "std",
+        "-display", "none",
+        "-serial", f"file:{serial_log}",
+        "-qmp", f"unix:{qmp_path},server=on,wait=off",
+        "-no-reboot",
+        "-boot", "order=d",
+        "-cdrom", os.fspath(iso),
+        "-drive", f"file={disk_path},format=raw,if=ide,index=0",
+    ]
 
-    with tempfile.TemporaryDirectory(prefix="c_os_vb_") as temp_dir:
-        root = Path(temp_dir)
-        qmp_path = root / "qmp.sock"
-        serial_log = root / "serial.log"
-        stderr_log = root / "qemu.stderr"
-        disk_path = root / "data.img"
-        with disk_path.open("wb") as disk:
-            disk.truncate(DATA_DISK_SIZE)
-
-        command = [
-            qemu,
-            "-machine", "pc",
-            "-cpu", "qemu32",
-            "-smp", "sockets=1,cores=1,threads=1",
-            "-m", "512M",
-            "-vga", "std",
-            "-display", "none",
-            "-serial", f"file:{serial_log}",
-            "-qmp", f"unix:{qmp_path},server=on,wait=off",
-            "-no-reboot",
-            "-boot", "order=d",
-            "-cdrom", os.fspath(iso),
-            "-drive", f"file={disk_path},format=raw,if=ide,index=0",
-        ]
-
-        process: subprocess.Popen[bytes] | None = None
-        qmp: QMPClient | None = None
-        error: Exception | None = None
-        passed = False
-        try:
-            with stderr_log.open("wb") as stderr:
-                process = subprocess.Popen(
-                    command,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=stderr,
-                )
-                try:
-                    qmp = connect_qmp(qmp_path, process, min(timeout, 20.0))
+    process: subprocess.Popen[bytes] | None = None
+    qmp: QMPClient | None = None
+    error: Exception | None = None
+    passed = False
+    try:
+        with stderr_log.open("wb") as stderr:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr,
+            )
+            try:
+                qmp = connect_qmp(qmp_path, process, min(timeout, 20.0))
+                if first_run:
                     wait_for_marker("installer-page-0", serial_log, process, timeout)
                     wait_for_marker("installer-page-0-russian-rendered", serial_log, process,
                                     min(timeout, 30.0))
@@ -164,49 +156,75 @@ def run_test(iso: Path, qemu: str, timeout: float) -> None:
                     wait_for_marker("installer-terms-accepted", serial_log, process, timeout)
                     wait_for_marker("installer-page-2", serial_log, process, timeout)
                     wait_for_marker("installer-done", serial_log, process, timeout)
-
                     wait_for_marker("oobe-page-0", serial_log, process, timeout)
                     wait_for_marker("oobe-page-1", serial_log, process, timeout)
                     wait_for_marker("oobe-page-2", serial_log, process, timeout)
                     wait_for_marker("oobe-done", serial_log, process, timeout)
-                    wait_for_marker("desktop-first-frame", serial_log, process, timeout)
+                else:
+                    wait_for_marker("installer-skipped", serial_log, process, timeout)
+                    wait_for_marker("oobe-skipped", serial_log, process, timeout)
 
-                    status = qmp.command("query-status")
-                    if not isinstance(status, dict) or status.get("status") != "running":
-                        raise RuntimeError(f"QEMU did not stay running at the desktop: {status!r}")
-                    time.sleep(1)
-                    if process.poll() is not None:
-                        raise RuntimeError(
-                            f"QEMU exited after reaching the desktop (status {process.returncode})"
-                        )
-                    passed = True
-                except Exception as exc:
-                    error = exc
-                finally:
-                    if qmp is not None:
-                        if passed:
-                            try:
-                                qmp.command("quit", timeout=2)
-                            except Exception:
-                                pass
-                        qmp.close()
-                    stop_process(process)
+                wait_for_marker("desktop-first-frame", serial_log, process, timeout)
+                serial = read_text(serial_log)
+                if not first_run and (
+                    "[VECTRAS-BOOT] installer-page-0" in serial or
+                    "[VECTRAS-BOOT] oobe-page-0" in serial
+                ):
+                    raise RuntimeError("completed setup was shown again on the persisted-data boot")
 
-        except OSError as exc:
-            error = error or exc
-            stop_process(process)
+                status = qmp.command("query-status")
+                if not isinstance(status, dict) or status.get("status") != "running":
+                    raise RuntimeError(f"QEMU was not running at the desktop: {status!r}")
+                # -no-reboot makes any guest reset terminate QEMU instead of hiding it in a loop.
+                # Keep the guest alive well beyond the first-frame marker to catch delayed resets.
+                time.sleep(10)
+                if process.poll() is not None:
+                    raise RuntimeError(
+                        f"QEMU exited after reaching the desktop (status {process.returncode})"
+                    )
+                passed = True
+            except Exception as exc:
+                error = exc
+            finally:
+                if qmp is not None:
+                    if passed:
+                        try:
+                            qmp.command("quit", timeout=2)
+                        except Exception:
+                            pass
+                    qmp.close()
+                stop_process(process)
+    except OSError as exc:
+        error = error or exc
+        stop_process(process)
 
-        if error is not None:
-            serial = read_text(serial_log)
-            stderr = read_text(stderr_log)
-            details = [f"Vectras-profile QEMU UI smoke test failed: {error}"]
-            if serial:
-                details.append("Guest serial log:\n" + serial[-12000:])
-            if stderr:
-                details.append("QEMU stderr:\n" + stderr[-6000:])
-            raise RuntimeError("\n\n".join(details)) from error
+    if error is not None:
+        serial = read_text(serial_log)
+        stderr = read_text(stderr_log)
+        details = [f"Vectras-profile QEMU {phase} boot failed: {error}"]
+        if serial:
+            details.append("Guest serial log:\n" + serial[-12000:])
+        if stderr:
+            details.append("QEMU stderr:\n" + stderr[-6000:])
+        raise RuntimeError("\n\n".join(details)) from error
+    return read_text(serial_log)
 
-    print("Vectras-profile first-run UI reached the desktop and remained running.")
+
+def run_test(iso: Path, qemu: str, timeout: float) -> None:
+    iso = iso.resolve()
+    if not iso.is_file() or iso.stat().st_size == 0:
+        raise ValueError(f"boot-test ISO is missing or empty: {iso}")
+
+    with tempfile.TemporaryDirectory(prefix="c_os_vb_") as temp_dir:
+        root = Path(temp_dir)
+        disk_path = root / "data.img"
+        with disk_path.open("wb") as disk:
+            disk.truncate(DATA_DISK_SIZE)
+
+        run_boot_phase(iso, qemu, disk_path, root, "first", timeout, first_run=True)
+        run_boot_phase(iso, qemu, disk_path, root, "persisted", timeout, first_run=False)
+
+    print("Vectras-profile setup completed, persisted across a cold boot, and the desktop stayed running.")
 
 
 def main() -> int:

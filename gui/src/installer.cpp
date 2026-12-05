@@ -32,6 +32,7 @@ static char g_profile[41];
 static size_t g_profile_length;
 static bool g_name_focus;
 static bool g_saved_profile;
+static bool g_setup_complete;
 static bool g_dirty;
 static uint32_t g_last_draw;
 static bool g_mouse_was_down;
@@ -77,6 +78,8 @@ static bool config_value(const vfs_node_t* node, const char* key,
 static void load_preferences() {
     const vfs_node_t* locale = vfs_get_node(vfs_resolve("/etc/locale.conf", 0));
     char value[96];
+    g_saved_profile = false;
+    g_setup_complete = false;
     if (config_value(locale, "LANG", value, sizeof(value))) {
         if (strncmp(value, "ru", 2) == 0) g_language_russian = true;
         else if (strncmp(value, "en", 2) == 0) g_language_russian = false;
@@ -98,7 +101,13 @@ static void load_preferences() {
     } else {
         copy_text(g_profile, sizeof(g_profile), "User");
         g_profile_length = strlen(g_profile);
-        g_saved_profile = false;
+    }
+    if (config_value(locale, "SETUP_COMPLETE", value, sizeof(value)) &&
+        strcmp(value, "1") == 0) {
+        g_setup_complete = true;
+    } else {
+        /* Older C_OSFS snapshots used PROFILE_NAME as the completion marker. */
+        g_setup_complete = g_saved_profile;
     }
 }
 
@@ -499,10 +508,13 @@ static void save_preferences() {
     const char* keyboard = g_keyboard == 0 ? "ru" : "us";
     char contents[256];
     int length = snprintf(contents, sizeof(contents),
-                          "LANG=%s\nREGION=%s\nKEYBOARD=%s\nPROFILE_NAME=%s\n",
+                          "LANG=%s\nREGION=%s\nKEYBOARD=%s\nPROFILE_NAME=%s\nSETUP_COMPLETE=1\n",
                           lang, region_code(), keyboard, g_profile[0] ? g_profile : "User");
-    if (length > 0 && (size_t)length < sizeof(contents))
-        (void)vfs_write_file(idx, contents, (uint32_t)length);
+    if (length > 0 && (size_t)length < sizeof(contents) &&
+        vfs_write_file(idx, contents, (uint32_t)length)) {
+        g_saved_profile = true;
+        g_setup_complete = true;
+    }
     int host = vfs_resolve("/etc/hostname", 0);
     if (host >= 0) (void)vfs_write_file(host, "c-os\n", 5);
     g_done = true;
@@ -798,12 +810,24 @@ void run_installer(int, int) {
     g_theme.russian_ui = g_language_russian;
     g_license_accepted = false;
     g_live_selected = true;
+    if (g_setup_complete) {
+#ifdef VECTRAS_BOOT_TEST
+        vectras_boot_test_report("installer-skipped");
+#endif
+        return;
+    }
     pump(true);
 }
 
 void run_oobe(int, int) {
     /* run_installer already loaded preferences; keep its language choice for OOBE. */
     g_theme.russian_ui = g_language_russian;
+    if (g_setup_complete) {
+#ifdef VECTRAS_BOOT_TEST
+        vectras_boot_test_report("oobe-skipped");
+#endif
+        return;
+    }
     pump(false);
 }
 
