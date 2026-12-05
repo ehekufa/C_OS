@@ -113,6 +113,16 @@ static bool hit(int x, int y, int rx, int ry, int rw, int rh) {
     return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
 }
 
+static bool pointer_visible_in_setup(int x, int y) {
+    const int card_w = min_i(940, g_screen_w - 36);
+    const int card_h = min_i(570, g_screen_h - 36);
+    const int card_x = (g_screen_w - card_w) / 2;
+    const int card_y = (g_screen_h - card_h) / 2;
+    /* Keep the complete 16x22 pointer inside the card so redraws erase it. */
+    return x >= card_x && y >= card_y &&
+           x + 16 < card_x + card_w && y + 22 < card_y + card_h;
+}
+
 static void draw_button(int x, int y, int w, int h, const char* label, bool primary) {
     uint32_t bg = primary ? 0x176FE5U : 0xFFFFFFFFU;
     uint32_t fg = primary ? 0xFFFFFFFFU : 0x26364AU;
@@ -219,7 +229,7 @@ static const char* storage_description() {
     }
 }
 
-static void draw_setup(bool draw_background) {
+static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     const vbe_mode_t* mode = vbe_get_mode();
     if (!mode || !mode->fb_ptr) return;
     if (draw_background) {
@@ -454,6 +464,8 @@ static void draw_setup(bool draw_background) {
     }
     const char* hint = tr("Enter — продолжить · Esc — назад", "Enter — continue · Esc — back");
     cos_gfx::draw_text(card_x + 30, card_y + card_h - 27, hint, 10, 0x8895A5U);
+    if (pointer_visible_in_setup(mouse_x, mouse_y))
+        cos_gfx::draw_pointer(mouse_x, mouse_y);
     (void)mode;
 }
 
@@ -646,6 +658,8 @@ static void pump(bool installer) {
     g_name_focus = false;
     g_mouse_was_down = false;
     g_last_draw = 0;
+    int last_mouse_x = -1;
+    int last_mouse_y = -1;
     bool background_drawn = false;
 #ifdef VECTRAS_BOOT_TEST
     int test_last_reported_page = -1;
@@ -671,6 +685,14 @@ static void pump(bool installer) {
         while (keyboard_poll(&key)) handle_key(key);
         mouse_state_t mouse;
         mouse_get_state(&mouse);
+        bool mouse_moved = mouse.x != last_mouse_x || mouse.y != last_mouse_y;
+        if (mouse_moved) {
+            if (pointer_visible_in_setup(last_mouse_x, last_mouse_y) ||
+                pointer_visible_in_setup(mouse.x, mouse.y))
+                g_dirty = true;
+            last_mouse_x = mouse.x;
+            last_mouse_y = mouse.y;
+        }
         bool mouse_down = (mouse.buttons & MOUSE_LEFT) != 0;
         if (mouse_down && !g_mouse_was_down)
             click_at(mouse.x, mouse.y);
@@ -679,7 +701,7 @@ static void pump(bool installer) {
         bool cursor_refresh_due = g_flow == OOBE_FLOW && g_page == 2 && g_name_focus &&
                                   now - g_last_draw >= 250U;
         if (g_dirty || cursor_refresh_due) {
-            draw_setup(!background_drawn);
+            draw_setup(!background_drawn, mouse.x, mouse.y);
             background_drawn = true;
 #ifdef VECTRAS_BOOT_TEST
             if (g_page != test_last_reported_page) {
