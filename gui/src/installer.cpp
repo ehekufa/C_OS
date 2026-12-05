@@ -219,23 +219,26 @@ static const char* storage_description() {
     }
 }
 
-static void draw_setup() {
+static void draw_setup(bool draw_background) {
     const vbe_mode_t* mode = vbe_get_mode();
     if (!mode || !mode->fb_ptr) return;
-    cos_gfx::clear(0xEAF0F7U);
-    for (int y = 0; y < g_screen_h; y += 5) {
-        uint8_t blend = (uint8_t)(y * 42 / (g_screen_h ? g_screen_h : 1));
-        uint32_t color = ((0xE8U - blend / 2U) << 16) |
-                         ((0xF0U - blend / 3U) << 8) | (0xF8U - blend / 4U);
-        cos_gfx::fill_rect({0, y, g_screen_w, min_i(5, g_screen_h - y)}, color);
+    if (draw_background) {
+        cos_gfx::clear(0xEAF0F7U);
+        for (int y = 0; y < g_screen_h; y += 5) {
+            uint8_t blend = (uint8_t)(y * 42 / (g_screen_h ? g_screen_h : 1));
+            uint32_t color = ((0xE8U - blend / 2U) << 16) |
+                             ((0xF0U - blend / 3U) << 8) | (0xF8U - blend / 4U);
+            cos_gfx::fill_rect({0, y, g_screen_w, min_i(5, g_screen_h - y)}, color);
+        }
+        cos_gfx::draw_circle(g_screen_w - 50, 80, 240, 0xB9D9F2U, 40);
     }
-    cos_gfx::draw_circle(g_screen_w - 50, 80, 240, 0xB9D9F2U, 40);
 
     const int card_w = min_i(940, g_screen_w - 36);
     const int card_h = min_i(570, g_screen_h - 36);
     const int card_x = (g_screen_w - card_w) / 2;
     const int card_y = (g_screen_h - card_h) / 2;
-    cos_gfx::fill_round_rect({card_x + 4, card_y + 6, card_w, card_h}, 20, 0x26000000U, 60);
+    if (draw_background)
+        cos_gfx::fill_round_rect({card_x + 4, card_y + 6, card_w, card_h}, 20, 0x26000000U, 60);
     cos_gfx::fill_round_rect({card_x, card_y, card_w, card_h}, 20, 0xFFFFFFFFU);
     cos_gfx::stroke_round_rect({card_x, card_y, card_w, card_h}, 20, 0xD7E0EAU, 1);
 
@@ -619,6 +622,7 @@ static void pump(bool installer) {
     g_name_focus = false;
     g_mouse_was_down = false;
     g_last_draw = 0;
+    bool background_drawn = false;
 #ifdef VECTRAS_BOOT_TEST
     int test_last_reported_page = -1;
     bool test_russian_page_reported = false;
@@ -652,7 +656,8 @@ static void pump(bool installer) {
         bool cursor_refresh_due = g_flow == OOBE_FLOW && g_page == 2 && g_name_focus &&
                                   now - g_last_draw >= 250U;
         if (g_dirty || cursor_refresh_due) {
-            draw_setup();
+            draw_setup(!background_drawn);
+            background_drawn = true;
 #ifdef VECTRAS_BOOT_TEST
             if (g_page != test_last_reported_page) {
                 const char** events = g_flow == INSTALL_FLOW ? install_page_events : oobe_page_events;
