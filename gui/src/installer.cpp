@@ -291,6 +291,9 @@ static void draw_setup() {
 #endif
         cos_gfx::fill_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xF7F9FCU);
         cos_gfx::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xE0E6EDU, 1);
+#ifdef VECTRAS_BOOT_TEST
+        vectras_boot_test_report("installer-page-1-panel-drawn");
+#endif
         draw_paragraph(storage_get_state() == STORAGE_STATE_IO_ERROR
             ? tr("Это предварительная Live-сборка C_OS. ATA сообщил об ошибке; проверьте диск и резервные копии. Нераспознанные носители не изменяются. Это не полноценная установка ОС.",
                  "This is a preview Live build. ATA reported an I/O error; check your disk and backups. Unrecognized media is not modified. This is not a full OS installation.")
