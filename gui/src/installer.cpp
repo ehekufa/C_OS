@@ -11,6 +11,7 @@
 #include "ata.h"
 #include "string.h"
 #include "stdio.h"
+#include "vectras_boot_test.h"
 
 namespace cos_installer {
 namespace {
@@ -534,6 +535,16 @@ static void pump(bool installer) {
     g_name_focus = false;
     g_mouse_was_down = false;
     g_last_draw = 0;
+#ifdef VECTRAS_BOOT_TEST
+    int test_last_reported_page = -1;
+    bool test_terms_reported = false;
+    static const char* install_page_events[] = {
+        "installer-page-0", "installer-page-1", "installer-page-2"
+    };
+    static const char* oobe_page_events[] = {
+        "oobe-page-0", "oobe-page-1", "oobe-page-2"
+    };
+#endif
     while (!g_done) {
         network_poll();
         key_event_t key;
@@ -549,6 +560,17 @@ static void pump(bool installer) {
         uint32_t now = pit_get_ticks();
         if (g_dirty || now - g_last_draw >= 250U) {
             draw_setup();
+#ifdef VECTRAS_BOOT_TEST
+            if (g_page != test_last_reported_page) {
+                const char** events = g_flow == INSTALL_FLOW ? install_page_events : oobe_page_events;
+                vectras_boot_test_report(events[g_page >= 0 && g_page < 3 ? g_page : 0]);
+                test_last_reported_page = g_page;
+            }
+            if (g_flow == INSTALL_FLOW && g_page == 1 && g_license_accepted && !test_terms_reported) {
+                vectras_boot_test_report("installer-terms-accepted");
+                test_terms_reported = true;
+            }
+#endif
             g_dirty = false;
             g_last_draw = now;
         }

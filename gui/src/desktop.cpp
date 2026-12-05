@@ -13,6 +13,7 @@
 #include "vfs.h"
 #include "string.h"
 #include "stdio.h"
+#include "vectras_boot_test.h"
 
 SystemTheme g_theme = {
     false, /* light appearance */
@@ -909,6 +910,9 @@ void init(int scr_w, int scr_h) {
 
 void run_loop() {
     if (!g_initialized) return;
+#ifdef VECTRAS_BOOT_TEST
+    bool test_first_frame = true;
+#endif
     for (;;) {
         network_poll();
         bool browser_changed = cos_browser::tick();
@@ -923,6 +927,12 @@ void run_loop() {
         while (keyboard_poll(&ev)) handle_key(ev);
         if (browser_changed || clock_changed || monitor_changed) invalidate();
         cos_gfx::paint_dirty(draw_scene, nullptr);
+#ifdef VECTRAS_BOOT_TEST
+        if (test_first_frame) {
+            vectras_boot_test_report("desktop-first-frame");
+            test_first_frame = false;
+        }
+#endif
         __asm__ volatile("hlt");
     }
 }

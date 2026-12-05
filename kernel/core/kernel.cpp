@@ -20,6 +20,35 @@
 #include "bootsplash.hpp"
 #include "installer.hpp"
 #include "desktop.hpp"
+#include "vectras_boot_test.h"
+
+#ifdef VECTRAS_BOOT_TEST
+static void vectras_boot_serial_putc(char c) {
+    while ((inb(0x3FD) & 0x20U) == 0) {}
+    outb(0x3F8, (uint8_t)c);
+}
+
+extern "C" void vectras_boot_test_report(const char* event) {
+    static bool serial_initialized;
+    if (!serial_initialized) {
+        outb(0x3F9, 0x00);
+        outb(0x3FB, 0x80);
+        outb(0x3F8, 0x03);
+        outb(0x3F9, 0x00);
+        outb(0x3FB, 0x03);
+        outb(0x3FA, 0xC7);
+        outb(0x3FC, 0x0B);
+        serial_initialized = true;
+    }
+    static const char prefix[] = "[VECTRAS-BOOT] ";
+    for (const char* p = prefix; *p; ++p) vectras_boot_serial_putc(*p);
+    if (event) {
+        for (const char* p = event; *p; ++p) vectras_boot_serial_putc(*p);
+    }
+    vectras_boot_serial_putc('\r');
+    vectras_boot_serial_putc('\n');
+}
+#endif
 
 #ifdef PROCESS_BOOT_TEST
 #include "process.h"
@@ -306,6 +335,7 @@ static void vga_text_fallback(const char* msg) {
 extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     gdt_init();
     idt_init();
+    vectras_boot_test_report("idt-ready");
 
     uint32_t ram_kb = detect_multiboot_ram_kb(mb_magic, mb_addr);
     memory_init(ram_kb);
@@ -323,33 +353,44 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     ata_init();
     vfs_init();
     storage_init();
+    vectras_boot_test_report("storage-ready");
 #ifdef STORAGE_BOOT_TEST
     storage_boot_self_test();
 #endif
 
     if (!vbe_init(mb_magic, mb_addr)) {
+        vectras_boot_test_report("vbe-init-failed");
         vga_text_fallback("C_OS Error: VESA VBE / Bochs BGA linear framebuffer not available.");
         for (;;) cpu_hlt();
     }
+    vectras_boot_test_report("vbe-ready");
 
     const vbe_mode_t* mode = vbe_get_mode();
     keyboard_init();
+    vectras_boot_test_report("keyboard-ready");
     mouse_init((int32_t)mode->width, (int32_t)mode->height);
+    vectras_boot_test_report("mouse-ready");
 
     /* Enable hardware interrupts (PIT 1000Hz, PS/2 Keyboard, PS/2 Mouse) */
     cpu_sti();
-
-    /* Bring up the v86/Bochs NE2000 virtual Ethernet device and DHCP. */
-    (void)network_init();
+    vectras_boot_test_report("display-input-ready");
 
     /* Run the interactive Live setup flow before the boot animation. */
     cos_installer::run_installer((int)mode->width, (int)mode->height);
+    vectras_boot_test_report("installer-done");
 
     /* Show the graphical boot animation, then perform first-run region/account setup. */
     cos_bootsplash::run((int)mode->width, (int)mode->height);
+    vectras_boot_test_report("bootsplash-done");
     cos_installer::run_oobe((int)mode->width, (int)mode->height);
+    vectras_boot_test_report("oobe-done");
+
+    /* Optional networking must not block the interactive first-run screens. */
+    (void)network_init();
+    vectras_boot_test_report("network-init-done");
 
     /* Initialize & run the Xfce-inspired C_OS desktop environment. */
     cos_desktop::init((int)mode->width, (int)mode->height);
+    vectras_boot_test_report("desktop-init");
     cos_desktop::run_loop();
 }

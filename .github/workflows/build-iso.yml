@@ -93,6 +93,9 @@ jobs:
             -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
           echo "QEMU bare-metal boot smoke test passed!"
 
+      - name: Exercise Vectras-profile first-run setup in QEMU
+        run: make vectras-boot-test
+
       - name: Run CPL3 process-boundary smoke tests in QEMU
         shell: bash
         run: |

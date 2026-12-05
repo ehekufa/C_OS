@@ -41,7 +41,7 @@ def vectras_rom_config() -> dict[str, object]:
         "fda": "",
         "fdb": "",
         "sharedFolder": False,
-        "graphicCard": 1,        # QEMU default VGA for an i440FX PC.
+        "graphicCard": 2,        # Explicit Standard VGA for VBE / Bochs DISPI compatibility.
         "networkCard": 0,
         "wifi": False,
         "soundCard": 0,
@@ -80,6 +80,7 @@ def validate_cvbi(path: Path) -> None:
             "drive": DATA_DISK_NAME,
             "cdrom": ISO_NAME,
             "bootFrom": 2,
+            "graphicCard": 2,
             "isUseUefi": False,
         }
         for key, expected in expected_values.items():

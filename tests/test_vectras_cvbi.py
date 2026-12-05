@@ -30,6 +30,7 @@ class VectrasCvbiPackageTests(unittest.TestCase):
                 self.assertEqual(config["arch"], "i386")
                 self.assertEqual(config["machine"], 1)
                 self.assertEqual(config["cpu"], 2)
+                self.assertEqual(config["graphicCard"], 2)
                 self.assertEqual(config["drive"], DATA_DISK_NAME)
                 self.assertEqual(config["cdrom"], ISO_NAME)
                 self.assertEqual(config["bootFrom"], 2)

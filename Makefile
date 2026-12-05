@@ -12,11 +12,14 @@ KERNEL    := $(BUILD_DIR)/kernel.elf
 ISO       ?= c_os.iso
 PROCESS_BOOT_TEST ?= 0
 STORAGE_BOOT_TEST ?= 0
+VECTRAS_BOOT_TEST ?= 0
 QEMU_DISK ?= $(BUILD_DIR)/c_os-data.raw
 QEMU_DISK_SIZE ?= 64M
 STORAGE_BOOT_DIR := $(BUILD_DIR)/storage-boot
 STORAGE_BOOT_ISO := $(STORAGE_BOOT_DIR)/storage-boot.iso
 STORAGE_BOOT_DISK := $(STORAGE_BOOT_DIR)/storage-test.raw
+VECTRAS_BOOT_DIR := $(BUILD_DIR)/vectras-boot
+VECTRAS_BOOT_ISO := $(VECTRAS_BOOT_DIR)/vectras-boot.iso
 VECTRAS_CVBI := $(BUILD_DIR)/c_os-vectras.cvbi
 
 GCC_INC  := $(shell $(CC) -m32 -print-file-name=include)
@@ -37,6 +40,10 @@ endif
 
 ifeq ($(STORAGE_BOOT_TEST),1)
 BASE_FLAGS += -DSTORAGE_BOOT_TEST
+endif
+
+ifeq ($(VECTRAS_BOOT_TEST),1)
+BASE_FLAGS += -DVECTRAS_BOOT_TEST
 endif
 
 # Kernel core & IRQ handlers: strictly no FPU/SSE so interrupts never clobber x87 registers
@@ -183,7 +190,8 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
         test-ata test-storage test-stdio-format test-vectras-cvbi disk-image storage-boot-test \
-        process-boot-iso process-boot-test check-vectras-profile vectras-cvbi
+        process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test \
+        check-vectras-profile vectras-cvbi
 
 all: kernel
 
@@ -361,6 +369,15 @@ storage-boot-test:
 	rm -f $(STORAGE_BOOT_DISK)
 	truncate -s 64M $(STORAGE_BOOT_DISK)
 	bash tools/storage_boot_test.sh "$(STORAGE_BOOT_ISO)" "$(STORAGE_BOOT_DISK)"
+
+vectras-boot-iso:
+	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
+	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
+	$(MAKE) VECTRAS_BOOT_TEST=1 BUILD_DIR=$(VECTRAS_BOOT_DIR) ISO=$(VECTRAS_BOOT_ISO) iso
+
+vectras-boot-test: vectras-boot-iso
+	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
+	python3 tests/vectras_boot_smoke.py --iso "$(VECTRAS_BOOT_ISO)"
 
 clean:
 	rm -rf $(BUILD_DIR) $(ISO)
