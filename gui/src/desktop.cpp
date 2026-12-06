@@ -584,6 +584,12 @@ static void draw_scene(void*) {
     if (g_menu_open) draw_menu();
     if (g_quick_open) draw_quick_panel();
     cos_gfx::draw_pointer(g_mouse_x, g_mouse_y);
+
+    static uint32_t redraw_count = 0;
+    ++redraw_count;
+    serial_write("[C_OS:GUI] desktop-redraw count=");
+    serial_write_hex32(redraw_count);
+    serial_write("\r\n");
 }
 
 static void invalidate() {
