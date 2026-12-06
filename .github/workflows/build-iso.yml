@@ -34,7 +34,13 @@ jobs:
             automake libtool gettext patch openssl qemu-system-x86
 
       - name: Validate pinned configuration and scripts
-        run: make test
+        run: python3 tools/validate_c_os.py
+
+      - name: Compile and smoke-test the framebuffer UI
+        run: bash tools/test_cos_gui.sh
+
+      - name: Test detached release signatures
+        run: bash tools/test_release_signatures.sh
 
       - name: Prepare release signing key
         if: startsWith(github.ref, 'refs/tags/v')
