@@ -25,6 +25,7 @@ static int g_screen_h;
 static bool g_done;
 static bool g_license_accepted;
 static bool g_live_selected;
+static bool g_target_x64;
 static bool g_language_russian;
 static int g_region;
 static int g_keyboard;
@@ -94,6 +95,8 @@ static void load_preferences() {
     if (config_value(locale, "KEYBOARD", value, sizeof(value)))
         g_keyboard = strcmp(value, "us") == 0 ? 1 : 0;
     else g_keyboard = g_language_russian ? 0 : 1;
+    g_target_x64 = config_value(locale, "TARGET_ARCH", value, sizeof(value)) &&
+                   strcmp(value, "x86_64") == 0;
     if (config_value(locale, "PROFILE_NAME", value, sizeof(value)) && value[0]) {
         copy_text(g_profile, sizeof(g_profile), value);
         g_profile_length = strlen(g_profile);
@@ -275,27 +278,32 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                                               : tr("Первоначальная настройка", "First-run setup"),
                        12, 0x625B6EU);
 
-    const char* steps[3];
+    const int step_count = g_flow == INSTALL_FLOW ? 4 : 3;
+    const char* steps[4];
     if (g_flow == INSTALL_FLOW) {
         steps[0] = tr("Язык", "Language");
         steps[1] = tr("Условия", "Terms");
-        steps[2] = tr("Хранилище", "Storage");
+        steps[2] = tr("Система", "System");
+        steps[3] = tr("Запуск", "Live");
     } else {
         steps[0] = tr("Регион", "Region");
         steps[1] = tr("Клавиатура", "Keyboard");
         steps[2] = tr("Профиль", "Profile");
     }
-    int step_x = card_x + 28;
-    int step_y = card_y + 100;
-    int step_w = (card_w - 56) / 3;
-    for (int i = 0; i < 3; ++i) {
-        bool active = i == g_page;
-        bool complete = i < g_page;
-        uint32_t bg = active ? 0x7138C8U : (complete ? 0xE7D7F7U : 0xF5F2FAU);
-        uint32_t fg = active ? 0xFFFFFFU : (complete ? 0x5C3A90U : 0x80778CU);
+    const int step_x = card_x + 28;
+    const int step_y = card_y + 100;
+    const int step_w = (card_w - 56) / step_count;
+    const int step_font = step_count == 4 && card_w < 640 ? 9 : 12;
+    const int step_text_inset = step_count == 4 && card_w < 640 ? 5 : 12;
+    for (int i = 0; i < step_count; ++i) {
+        const bool active = i == g_page;
+        const bool complete = i < g_page;
+        const uint32_t bg = active ? 0x7138C8U : (complete ? 0xE7D7F7U : 0xF5F2FAU);
+        const uint32_t fg = active ? 0xFFFFFFU : (complete ? 0x5C3A90U : 0x80778CU);
         cos_gfx::fill_round_rect({step_x + i * step_w, step_y, step_w - 10, 36}, 4, bg);
         char step[64]; snprintf(step, sizeof(step), "%u. %s", (unsigned)(i + 1), steps[i]);
-        cos_gfx::draw_text(step_x + i * step_w + 12, step_y + 11, step, 12, fg,
+        cos_gfx::draw_text(step_x + i * step_w + step_text_inset,
+                           step_y + 11, step, step_font, fg,
                            active ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
     }
 
@@ -383,8 +391,50 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
             tr("Я понимаю ограничения этой предварительной сборки", "I understand the preview limitations"),
             13, 0x2D2934U);
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
+        const int title_size = content_w < 420 ? 17 : 22;
+        cos_gfx::draw_text(content_x, content_y,
+                           tr("Выберите целевую систему", "Choose target system"),
+                           title_size, 0x211B2FU, cos_gfx::FONT_MEDIUM);
+#if defined(__x86_64__)
+        const char* setup_mode = tr("Этот этап запущен в 64-битном режиме. Выбор архитектуры сохранится для будущей установки.",
+                                    "This setup stage is running in 64-bit mode. The selected architecture is saved for a future installation.");
+        const char* live_mode = tr("Этот экран только запоминает выбор. Установка на диск пока не выполняется; после настройки запустится 64-битный Live-сеанс.",
+                                   "This screen only remembers your choice. No disk installation is performed yet; setup continues into the 64-bit Live session.");
+#else
+        const char* setup_mode = tr("Первый этап работает в 32-битном режиме. Выбранная архитектура сохранится для будущей установки.",
+                                    "This setup stage runs in 32-bit mode. The selected architecture is saved for a future installation.");
+        const char* live_mode = tr("Этот экран только запоминает выбор. Установка на диск пока не выполняется; после настройки запустится 32-битный Live-сеанс.",
+                                   "This screen only remembers your choice. No disk installation is performed yet; setup continues into the 32-bit Live session.");
+#endif
+        draw_paragraph(setup_mode, content_x, content_y + 40, content_w,
+                       3, 13, 0x645B70U);
+        const int choice_y = content_y + 108;
+        const int choice_w = (content_w - 16) / 2;
+        const int choice_h = 104;
+        for (int i = 0; i < 2; ++i) {
+            const int xx = content_x + i * (choice_w + 16);
+            const bool selected = (i == 1) == g_target_x64;
+            cos_gfx::fill_round_rect({xx, choice_y, choice_w, choice_h}, 6,
+                                     selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_gfx::stroke_round_rect({xx, choice_y, choice_w, choice_h}, 6,
+                                       selected ? 0x7138C8U : 0xD4C7E5U,
+                                       selected ? 2 : 1);
+            draw_center_text(xx, choice_y + 10, choice_w, 48,
+                             i == 0 ? "32-bit" : "64-bit", 21,
+                             0x211B2FU, cos_gfx::FONT_MEDIUM);
+            draw_center_text(xx, choice_y + 58, choice_w, 26,
+                             i == 0 ? "i386" : "x86_64", 12, 0x645B70U);
+        }
+        draw_paragraph(live_mode, content_x, content_y + 230, content_w,
+                       4, 12, 0x645B70U);
+    } else if (g_flow == INSTALL_FLOW && g_page == 3) {
         cos_gfx::draw_text(content_x, content_y, tr("Хранилище и режим запуска", "Storage and session"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
+        cos_gfx::draw_text(content_x, content_y + 34,
+                           g_target_x64
+                               ? tr("Целевая система: 64-bit (x86_64)", "Target system: 64-bit (x86_64)")
+                               : tr("Целевая система: 32-bit (i386)", "Target system: 32-bit (i386)"),
+                           12, 0x645B70U, cos_gfx::FONT_MEDIUM);
         const ata_drive_t* drive = storage_get_drive();
         char disk[192];
         if (drive) snprintf(disk, sizeof(disk), "%s  ·  %u MiB  ·  %s",
@@ -472,9 +522,10 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         draw_center_text(card_x + card_w - 198, footer_y, 168, 42,
                          tr("Примите условия", "Accept terms"), 12, 0x655D70U);
     } else {
+        const int last_page = g_flow == INSTALL_FLOW ? 3 : 2;
         const char* next = tr("Далее", "Next");
-        if (g_page == 2) next = g_flow == INSTALL_FLOW
-            ? tr("Запустить C_OS", "Start C_OS") : tr("Готово", "Finish");
+        if (g_page == last_page) next = g_flow == INSTALL_FLOW
+            ? tr("Запустить Live", "Start Live") : tr("Готово", "Finish");
         draw_button(card_x + card_w - 174, footer_y, 144, 42, next, true);
     }
     const char* hint = tr("Enter — продолжить · Esc — назад", "Enter — continue · Esc — back");
@@ -505,14 +556,21 @@ static void save_preferences() {
     if (idx < 0) return;
     const char* lang = g_language_russian ? "ru_RU.UTF-8" : "en_US.UTF-8";
     const char* keyboard = g_keyboard == 0 ? "ru" : "us";
+    const char* target_arch = g_target_x64 ? "x86_64" : "i386";
     char contents[256];
     int length = snprintf(contents, sizeof(contents),
-                          "LANG=%s\nREGION=%s\nKEYBOARD=%s\nPROFILE_NAME=%s\nSETUP_COMPLETE=1\n",
-                          lang, region_code(), keyboard, g_profile[0] ? g_profile : "User");
+                          "LANG=%s\nREGION=%s\nKEYBOARD=%s\nTARGET_ARCH=%s\n"
+                          "PROFILE_NAME=%s\nSETUP_COMPLETE=1\n",
+                          lang, region_code(), keyboard, target_arch,
+                          g_profile[0] ? g_profile : "User");
     if (length > 0 && (size_t)length < sizeof(contents) &&
         vfs_write_file(idx, contents, (uint32_t)length)) {
         g_saved_profile = true;
         g_setup_complete = true;
+#ifdef VECTRAS_BOOT_TEST
+        if (g_target_x64)
+            vectras_boot_test_report("installer-target-x86_64-saved");
+#endif
     }
     int host = vfs_resolve("/etc/hostname", 0);
     if (host >= 0) (void)vfs_write_file(host, "c-os\n", 5);
@@ -521,7 +579,8 @@ static void save_preferences() {
 
 static void next_page() {
     if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) return;
-    if (g_page < 2) {
+    const int last_page = g_flow == INSTALL_FLOW ? 3 : 2;
+    if (g_page < last_page) {
         ++g_page;
         g_dirty = true;
         return;
@@ -568,6 +627,20 @@ static void click_at(int x, int y) {
             return;
         }
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
+        const int choice_w = (content_w - 16) / 2;
+        const int choice_y = content_y + 108;
+        if (hit(x, y, content_x, choice_y, choice_w, 104)) {
+            if (g_target_x64) { g_target_x64 = false; g_dirty = true; }
+            return;
+        }
+        if (hit(x, y, content_x + choice_w + 16, choice_y, choice_w, 104)) {
+            if (!g_target_x64) { g_target_x64 = true; g_dirty = true; }
+#ifdef VECTRAS_BOOT_TEST
+            vectras_boot_test_report("installer-target-x86_64-selected");
+#endif
+            return;
+        }
+    } else if (g_flow == INSTALL_FLOW && g_page == 3) {
         if (hit(x, y, content_x, content_y + 116, content_w, 126)) {
             g_live_selected = !g_live_selected;
             g_dirty = true;
@@ -629,6 +702,18 @@ static void test_click_terms_checkbox() {
     click_at(content_x + 10, content_y + 270);
 }
 
+static void test_click_target_arch_x64() {
+    int card_w = min_i(940, g_screen_w - 36);
+    int card_x = (g_screen_w - card_w) / 2;
+    int content_x = card_x + 40;
+    int content_w = card_w - 80;
+    int card_h = min_i(570, g_screen_h - 36);
+    int content_y = (g_screen_h - card_h) / 2 + 158;
+    int choice_w = (content_w - 16) / 2;
+    int choice_y = content_y + 108;
+    click_at(content_x + choice_w + 16 + choice_w / 2, choice_y + 52);
+}
+
 static void test_click_next_button() {
     int card_w = min_i(940, g_screen_w - 36);
     int card_x = (g_screen_w - card_w) / 2;
@@ -643,12 +728,14 @@ static void handle_key(const key_event_t& ev) {
     if (!ev.pressed) return;
     if (ev.key == KEY_LEFT || ev.key == KEY_UP) {
         if (g_flow == INSTALL_FLOW && g_page == 0) g_language_russian = !g_language_russian;
+        else if (g_flow == INSTALL_FLOW && g_page == 2) g_target_x64 = false;
         else if (g_flow == OOBE_FLOW && g_page == 0) g_region = (g_region + 4) % 5;
         else if (g_flow == OOBE_FLOW && g_page == 1) g_keyboard = (g_keyboard + 1) % 2;
         g_dirty = true; return;
     }
     if (ev.key == KEY_RIGHT || ev.key == KEY_DOWN) {
         if (g_flow == INSTALL_FLOW && g_page == 0) g_language_russian = !g_language_russian;
+        else if (g_flow == INSTALL_FLOW && g_page == 2) g_target_x64 = true;
         else if (g_flow == OOBE_FLOW && g_page == 0) g_region = (g_region + 1) % 5;
         else if (g_flow == OOBE_FLOW && g_page == 1) g_keyboard = (g_keyboard + 1) % 2;
         g_dirty = true; return;
@@ -700,10 +787,11 @@ static void pump(bool installer) {
     bool test_last_auto_terms_accepted = false;
     bool test_last_auto_language_russian = false;
     bool test_disabled_next_attempted = false;
+    bool test_architecture_selected = false;
     uint32_t test_auto_idle_start = 0;
     bool test_auto_idle_pending = false;
     static const char* install_page_events[] = {
-        "installer-page-0", "installer-page-1", "installer-page-2"
+        "installer-page-0", "installer-page-1", "installer-page-2", "installer-page-3"
     };
     static const char* oobe_page_events[] = {
         "oobe-page-0", "oobe-page-1", "oobe-page-2"
@@ -739,7 +827,8 @@ static void pump(bool installer) {
 #ifdef VECTRAS_BOOT_TEST
             if (g_page != test_last_reported_page) {
                 const char** events = g_flow == INSTALL_FLOW ? install_page_events : oobe_page_events;
-                vectras_boot_test_report(events[g_page >= 0 && g_page < 3 ? g_page : 0]);
+                const int event_count = g_flow == INSTALL_FLOW ? 4 : 3;
+                vectras_boot_test_report(events[g_page >= 0 && g_page < event_count ? g_page : 0]);
                 test_last_reported_page = g_page;
             }
             if (g_flow == INSTALL_FLOW && g_page == 0 && g_language_russian &&
@@ -793,6 +882,12 @@ static void pump(bool installer) {
                 test_auto_idle_pending = true;
             } else if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
                 test_click_terms_checkbox();
+            } else if (g_flow == INSTALL_FLOW && g_page == 2 &&
+                       !test_architecture_selected) {
+                test_click_target_arch_x64();
+                test_architecture_selected = true;
+                test_auto_idle_start = pit_get_ticks();
+                test_auto_idle_pending = true;
             } else {
                 test_click_next_button();
             }
@@ -811,6 +906,8 @@ void run_installer(int, int) {
     g_live_selected = true;
     if (g_setup_complete) {
 #ifdef VECTRAS_BOOT_TEST
+        if (g_target_x64)
+            vectras_boot_test_report("installer-target-x86_64-restored");
         vectras_boot_test_report("installer-skipped");
 #endif
         return;

@@ -173,13 +173,17 @@ def run_boot_phase(iso: Path, qemu: str, bios: Path | None, disk_path: Path, roo
                     wait_for_marker("installer-page-1", serial_log, process, timeout)
                     wait_for_marker("installer-terms-accepted", serial_log, process, timeout)
                     wait_for_marker("installer-page-2", serial_log, process, timeout)
+                    wait_for_marker("installer-target-x86_64-selected", serial_log, process, timeout)
+                    wait_for_marker("installer-page-3", serial_log, process, timeout)
                     wait_for_marker("installer-done", serial_log, process, timeout)
                     wait_for_marker("oobe-page-0", serial_log, process, timeout)
                     wait_for_marker("oobe-page-1", serial_log, process, timeout)
                     wait_for_marker("oobe-page-2", serial_log, process, timeout)
+                    wait_for_marker("installer-target-x86_64-saved", serial_log, process, timeout)
                     wait_for_marker("oobe-done", serial_log, process, timeout)
                 else:
                     wait_for_marker("installer-skipped", serial_log, process, timeout)
+                    wait_for_marker("installer-target-x86_64-restored", serial_log, process, timeout)
                     wait_for_marker("oobe-skipped", serial_log, process, timeout)
 
                 wait_for_marker("desktop-first-frame", serial_log, process, timeout)
