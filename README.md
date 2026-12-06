@@ -1,65 +1,46 @@
-# C_OS — Arch Linux для x86_64
+# C_OS — минимальная Arch Linux Live-система с Ran
 
-C_OS переходит с прежнего bare-metal прототипа на **настоящий Arch Linux**. Ядро и драйверы теперь поставляет Arch; собственное ядро C_OS больше не является основой продукта. Первый этап — минимальный live-образ на **Archiso** с готовым лёгким рабочим столом **LXQt** и оформлением C_OS.
+C_OS использует штатное ядро Arch Linux `x86_64`: собственное ядро здесь не требуется. Вместо тяжёлого рабочего стола система запускается прямо в текстовой консоли и содержит только базовый userspace, сеть, инструменты C/Ran и небольшой необязательный графический путь.
 
-## Статус
+## Состав
 
-- [x] Профиль Archiso для x86_64 с загрузкой BIOS и UEFI.
-- [x] Базовый live desktop: LXQt, Openbox, SDDM, NetworkManager, PipeWire.
-- [x] Оформление C_OS Prism, русский/английский переключатель клавиатуры (`Alt` + `Shift`).
-- [ ] Сборка и проверка ISO на Arch Linux/в CI — конфигурация готова, но в текущем Debian workspace `mkarchiso` отсутствует.
-- [ ] Отдельный установочный образ и безопасный установщик C_OS — следующий этап; **текущий ISO пока live-only**, он не устанавливает систему на диск.
+- **Linux + Archiso**: BIOS через Syslinux и UEFI через systemd-boot; стандартные прошивки Linux и микрокод Intel/AMD.
+- **Текстовая live-сессия**: systemd, Bash, временный пользователь `coslive`, shell-утилиты и парольный `sudo` только для live-сессии.
+- **Ran/Singularity**: SDK версии `1.0.1-alpha.1`, зафиксированный на commit `712310006485b6a26e8d1139a9c709ea82e79707`. Компилятор генерирует C11; для `build` и `run` используется GCC.
+- **C и графика**: Raylib `5.5.0`, собранная как небольшая shared-библиотека с X11/OpenGL 2.1 и без audio-модуля. `cos-gfx` запускает лёгкий C_OS Prism demo через Xorg без LXQt, GTK, оконного менеджера или композитора.
+- **Сеть**: NetworkManager + iwd; настройка Wi-Fi — команда `nmtui`.
 
-## Состав live-системы
+Raylib — именно графическая библиотека, а не рабочий стол. Основная сессия остаётся в терминале; окно нужно запускать отдельно командой `cos-gfx`. Raylib собрана для OpenGL 2.1, без аудио, а demo ограничен 30 кадрами/с и простыми 2D-фигурами. Mesa предоставляет OpenGL-драйверы, включая программный fallback; скорость всё равно зависит от драйвера и оборудования.
 
-| Компонент | Выбор |
-|---|---|
-| Архитектура и ядро | Arch Linux `x86_64`, стандартное ядро `linux`, прошивки Linux и микрокод Intel/AMD |
-| Сборка загрузочного носителя | Archiso, BIOS через Syslinux и UEFI через systemd-boot |
-| Рабочий стол | LXQt + Openbox; SDDM запускает временную live-сессию |
-| Сеть | NetworkManager + iwd; собственный лёгкий ярлык C_OS открывает `nmtui` без GTK network tray applet |
-| Звук | PipeWire, ALSA и pavucontrol-qt |
-| Файловые системы/съёмные носители | Arch base, UDisks2 и GVfs |
-| Оформление C_OS | LXQt Prism theme, обои C_OS из палитры старого GUI, компактный DejaVu Sans и иконки Breeze |
+Ran поставляется вместе со стандартными библиотеками SDK и примером смешивания Ran/C: исходник `cos_prism.rn` задаёт цикл программы, а `cos_prism.c` вызывает Raylib через C ABI. У Ran также есть собственная программная `std:canvas`-библиотека для рисования в буфер; она не создаёт окон сама.
 
-В live-образ входит только список пакетов из [`profiles/cos-live/packages.x86_64`](profiles/cos-live/packages.x86_64); прежнее bare-metal ядро, GUI и bundled third-party библиотеки туда не копируются. Их исходники пока оставлены в репозитории как архив перехода, но новый Makefile и ISO-профиль от них не зависят.
+## Использование live-системы
 
-Чтобы не раздувать образ, убраны GTK network applet, GVfs, emoji-font pack и отдельные ALSA CLI utilities: сеть открывается собственным ярлыком C_OS через `nmtui`/iwd, а USB-носители обслуживает UDisks2. Системный пакет прошивок оставлен широким ради запуска на разных x86_64 ПК и ноутбуках.
+```text
+singularity --version
+singularity --help
+nmtui
+cos-gfx
+```
 
-### Live-пользователь
+Исходники графического примера находятся в `/usr/share/c-os-live/ran/`, SDK — в `/opt/ran-sdk`, а `singularity` доступна в `PATH`. Для проверки своего проекта используйте `singularity check`, для нативной сборки — `singularity build` или `singularity run`; смешивание с C поддерживается через `--c-source`, `--c-include` и `--link-lib`.
 
-Система автоматически входит в LXQt под временным пользователем `coslive` (UID/GID 1000), которого создаёт `cos-live-setup.service` перед запуском SDDM. Пароль учётной записи заблокирован; у группы `wheel` есть `sudo` без пароля **только в live-среде**. Изменения хранятся в RAM и теряются при выключении, если пользователь отдельно не подключил постоянное хранилище. Не переносите этот sudoers-файл в установленную систему.
+Это **live-only** образ: изменения хранятся в RAM, установщика и записи на диск при загрузке нет. Временный `coslive` автоматически входит только в live-среду; не переносите правило passwordless sudo в установленную систему.
 
 ## Сборка
 
-Archiso официально предназначен для сборки на Arch Linux. В Arch установите инструменты и проверьте профиль:
+Сборка предназначена для Arch Linux. На машине-сборщике нужны Archiso, C11 toolchain и X11-заголовки для компиляции закреплённой Raylib:
 
 ```bash
-sudo pacman -Syu --needed archiso make python
-make validate
-sudo make iso
+sudo pacman -Syu --needed archiso base-devel cmake curl libx11 libxrandr libxinerama libxcursor libxi mesa
+make test
+sudo make verify-iso
 ```
 
-Итоговый ISO появится в `out/` и будет называться примерно `c-os-live-<YYYY.MM.DD>-x86_64.iso`. Для чистой пересборки:
+Скрипт `tools/build_ran_live_overlay.sh` загружает Ran по зафиксированному commit, проверяет его версию, собирает relocatable SDK и Raylib, компилирует/проверяет C_OS demo в headless-режиме и добавляет результат в Archiso overlay. Готовый ISO появится в `out/`; `make verify-iso` дополнительно проверит BIOS/UEFI payloads, ядро, initramfs, squashfs и El Torito boot catalog. `make clean` удаляет ISO, временную сборку и сгенерированный Ran/Raylib overlay.
 
-```bash
-sudo make clean
-sudo make iso
-```
-
-`make validate` не требует Arch Linux и проверяет структуру профиля, Archiso initramfs hooks, boot-конфиги, состав пакетов, live-пользователя и desktop-оформление. `make verify-iso` дополнительно проверяет готовый образ: El Torito boot catalog, BIOS/UEFI загрузчики, ядро, initramfs и squashfs rootfs. GitHub Actions выполняет эти проверки в Arch Linux контейнере и публикует ISO как workflow artifact. Эта проверка структуры не заменяет визуальный запуск LXQt в QEMU или на реальном ПК.
-
-Пример запуска ISO в QEMU:
-
-```bash
-iso="$(find out -maxdepth 1 -name 'c-os-live-*-x86_64.iso' -print -quit)"
-qemu-system-x86_64 -m 3072 -vga std -boot order=d -cdrom "$iso"
-```
-
-## Следующий этап: установка
-
-Установочный путь намеренно не маскируется под готовый. До выпуска installer-образа нужно определить модель установки и добавить отдельный профиль/процесс, который устанавливает именно C_OS: безопасный выбор целевого диска и разметки, загрузчик, локаль, LXQt и оформление. Пока что есть только Archiso live-профиль; запуск стандартного Arch Linux installer не является установкой C_OS.
+GitHub Actions выполняет ту же сборку в официальном Arch Linux userspace и публикует ISO artifact. Изменение размеров не предполагается «на глаз»: точный размер выводится после успешной сборки. Установочный образ и installer — отдельный будущий этап.
 
 ## Исторические исходники
 
-Предыдущие каталоги `arch/`, `boot/`, `kernel/`, `gui/`, `third_party/`, `tests/` и связанные инструменты сохранены в Git на время перехода. Они не используются новыми целями сборки и не включаются в ISO; их удаление/перенос в архив можно сделать отдельным согласованным cleanup после проверки Archiso-профиля.
+Предыдущие каталоги `arch/`, `boot/`, `kernel/`, `gui/`, `third_party/`, `tests/` и связанные инструменты относятся к старому bare-metal прототипу. Они не используются новым профилем и не копируются в ISO.

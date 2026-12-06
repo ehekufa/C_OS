@@ -1,7 +1,7 @@
 [Unit]
-Description=Create the C_OS live-session account
-After=local-fs.target
-Before=sddm.service
+Description=Create the temporary C_OS live-session account
+After=systemd-sysusers.service local-fs.target
+Before=getty@tty1.service
 
 [Service]
 Type=oneshot
@@ -9,4 +9,4 @@ ExecStart=/usr/bin/systemd-sysusers
 RemainAfterExit=yes
 
 [Install]
-WantedBy=graphical.target
+WantedBy=multi-user.target

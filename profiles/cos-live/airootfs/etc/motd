@@ -1,2 +1,3 @@
-C_OS Live — Arch Linux x86_64
-This is a temporary live session. Files saved outside persistent storage disappear at shutdown.
+C_OS Minimal Live · Arch Linux x86_64
+Ran + C11 SDK is installed. Use `singularity --help` or `cos-gfx`.
+Network setup: `nmtui`. This is a temporary live session; no installer is included.

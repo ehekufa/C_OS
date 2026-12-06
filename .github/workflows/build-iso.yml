@@ -45,7 +45,7 @@ jobs:
             bash -Eeuo pipefail -c '
               pacman-key --init
               pacman-key --populate archlinux
-              pacman -Syu --noconfirm --needed archiso python libarchive xorriso
+              pacman -Syu --noconfirm --needed archiso python libarchive xorriso curl cmake libx11 libxrandr libxinerama libxcursor libxi mesa
               make clean
               make verify-iso
             ' 2>&1 | tee "$build_log"; then

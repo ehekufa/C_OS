@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static checks for the C_OS Archiso profile (no Arch host required)."""
+"""Static checks for the lightweight C_OS Archiso/Ran profile."""
 
 from __future__ import annotations
 
@@ -8,41 +8,58 @@ import os
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
 REQUIRED_PACKAGES = {
+    "amd-ucode",
     "base",
+    "bash-completion",
+    "gcc",
+    "git",
+    "iwd",
+    "intel-ucode",
+    "less",
+    "libnewt",
     "linux",
     "linux-firmware",
+    "make",
+    "mesa",
     "mkinitcpio",
     "mkinitcpio-archiso",
-    "syslinux",
-    "sddm",
-    "xorg-server",
-    "lxqt-session",
-    "lxqt-panel",
-    "openbox",
     "networkmanager",
-    "iwd",
-    "libnewt",
-    "ttf-dejavu",
+    "nano",
+    "pkgconf",
+    "python",
     "sudo",
+    "syslinux",
+    "xf86-input-libinput",
+    "xorg-server",
+    "xorg-xinit",
 }
 
 OMITTED_HEAVY_PACKAGES = {
-    "network-manager-applet",
     "gvfs",
-    "noto-fonts",
-    "noto-fonts-emoji",
-    "alsa-utils",
+    "lxqt-config",
+    "lxqt-panel",
+    "lxqt-session",
+    "network-manager-applet",
+    "openbox",
+    "pavucontrol-qt",
+    "pipewire",
+    "pipewire-pulse",
+    "sddm",
+    "udisks2",
+    "wireplumber",
 }
 
 REQUIRED_FILES = {
     "profiledef.sh",
     "packages.x86_64",
     "pacman.conf",
+    "ran-stack.lock",
+    "ran/cos_prism.c",
+    "ran/cos_prism.rn",
     "syslinux/syslinux.cfg",
     "efiboot/loader/loader.conf",
     "efiboot/loader/entries/01-cos-live.conf",
@@ -52,29 +69,26 @@ REQUIRED_FILES = {
     "airootfs/etc/mkinitcpio.conf.d/archiso.conf",
     "airootfs/etc/sysusers.d/cos-live.conf",
     "airootfs/etc/sudoers.d/10-cos-live",
-    "airootfs/etc/sddm.conf.d/10-cos-live.conf",
-    "airootfs/etc/systemd/system/sddm.service.d/10-cos-live-user.conf",
     "airootfs/etc/systemd/system/cos-live-setup.service",
+    "airootfs/etc/systemd/system/getty@tty1.service.d/10-cos-live-autologin.conf",
     "airootfs/etc/systemd/system/etc-pacman.d-gnupg.mount",
     "airootfs/etc/systemd/system/pacman-init.service",
-    "airootfs/home/coslive/.config/lxqt/lxqt.conf",
-    "airootfs/home/coslive/.config/pcmanfm-qt/lxqt/settings.conf",
-    "airootfs/home/coslive/Desktop/C_OS Network.desktop",
-    "airootfs/usr/share/backgrounds/c_os/c_os-prism.svg",
-    "airootfs/usr/share/lxqt/themes/C_OS/lxqt-panel.qss",
+    "airootfs/etc/X11/xorg.conf.d/00-cos-keyboard.conf",
+    "airootfs/home/coslive/.bash_profile",
+    "airootfs/usr/local/bin/cos-gfx",
+    "airootfs/usr/share/doc/c-os-live/README.txt",
 }
 
 SYSTEMD_LINKS = {
-    "airootfs/etc/systemd/system/default.target": "/usr/lib/systemd/system/graphical.target",
-    "airootfs/etc/systemd/system/display-manager.service": "/usr/lib/systemd/system/sddm.service",
-    "airootfs/etc/systemd/system/graphical.target.wants/sddm.service": "/usr/lib/systemd/system/sddm.service",
-    "airootfs/etc/systemd/system/graphical.target.wants/cos-live-setup.service": "/etc/systemd/system/cos-live-setup.service",
+    "airootfs/etc/systemd/system/default.target": "/usr/lib/systemd/system/multi-user.target",
     "airootfs/etc/systemd/system/multi-user.target.wants/NetworkManager.service": "/usr/lib/systemd/system/NetworkManager.service",
     "airootfs/etc/systemd/system/multi-user.target.wants/iwd.service": "/usr/lib/systemd/system/iwd.service",
+    "airootfs/etc/systemd/system/multi-user.target.wants/cos-live-setup.service": "/etc/systemd/system/cos-live-setup.service",
+    "airootfs/etc/systemd/system/multi-user.target.wants/pacman-init.service": "../pacman-init.service",
+    "airootfs/etc/systemd/system/getty.target.wants/getty@tty1.service": "/usr/lib/systemd/system/getty@.service",
     "airootfs/etc/systemd/system/sysinit.target.wants/systemd-sysusers.service": "/usr/lib/systemd/system/systemd-sysusers.service",
     "airootfs/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service": "/usr/lib/systemd/system/systemd-timesyncd.service",
     "airootfs/etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service": "/usr/lib/systemd/system/systemd-time-wait-sync.service",
-    "airootfs/etc/systemd/system/multi-user.target.wants/pacman-init.service": "../pacman-init.service",
 }
 
 
@@ -97,6 +111,12 @@ def require_contains(path: Path, *needles: str) -> None:
             fail(f"{path}: expected to find {needle!r}")
 
 
+def check_bash(path: Path) -> None:
+    result = subprocess.run(["bash", "-n", str(path)], text=True, capture_output=True)
+    if result.returncode:
+        fail(f"bash -n failed for {path}:\n{result.stderr.strip()}")
+
+
 def validate_profile(profile: Path) -> None:
     profile = profile.resolve()
     if not profile.is_dir():
@@ -107,10 +127,7 @@ def validate_profile(profile: Path) -> None:
         fail("missing required profile files: " + ", ".join(missing))
 
     profiledef = profile / "profiledef.sh"
-    syntax = subprocess.run(["bash", "-n", str(profiledef)], text=True, capture_output=True)
-    if syntax.returncode:
-        fail(f"bash -n failed for {profiledef}:\n{syntax.stderr.strip()}")
-
+    check_bash(profiledef)
     metadata_script = r"""
 set -Eeuo pipefail
 source "$1"
@@ -121,6 +138,7 @@ source "$1"
 [[ " ${bootmodes[*]} " == *" bios.syslinux "* ]]
 [[ " ${bootmodes[*]} " == *" uefi.systemd-boot "* ]]
 [[ "${file_permissions["/etc/sudoers.d/10-cos-live"]}" == "0:0:440" ]]
+[[ "${file_permissions["/home/coslive"]}" == "1000:1000:750" ]]
 """
     env = os.environ.copy()
     env["SOURCE_DATE_EPOCH"] = "0"
@@ -150,7 +168,9 @@ source "$1"
         fail("required packages are missing: " + ", ".join(absent))
     heavy = sorted(OMITTED_HEAVY_PACKAGES.intersection(packages))
     if heavy:
-        fail("packages selected for the lightweight profile were re-added: " + ", ".join(heavy))
+        fail("heavy desktop/audio packages were re-added: " + ", ".join(heavy))
+    if len(packages) > 28:
+        fail(f"lightweight profile has too many direct packages: {len(packages)} > 28")
 
     pacman_conf = read_text(profile / "pacman.conf")
     for repo in ("[core]", "[extra]"):
@@ -203,19 +223,17 @@ source "$1"
     if not re.search(r"(?m)^m\s+coslive\s+wheel\s*$", sysusers):
         fail("coslive must be added to the wheel group")
 
-    sddm = read_text(profile / "airootfs/etc/sddm.conf.d/10-cos-live.conf")
-    for line in ("User=coslive", "Session=lxqt.desktop"):
-        if line not in sddm:
-            fail(f"SDDM autologin is missing {line!r}")
-    require_contains(
-        profile / "airootfs/etc/systemd/system/sddm.service.d/10-cos-live-user.conf",
-        "After=cos-live-setup.service",
-        "Requires=cos-live-setup.service",
-    )
     require_contains(
         profile / "airootfs/etc/systemd/system/cos-live-setup.service",
         "ExecStart=/usr/bin/systemd-sysusers",
-        "Before=sddm.service",
+        "Before=getty@tty1.service",
+        "WantedBy=multi-user.target",
+    )
+    require_contains(
+        profile / "airootfs/etc/systemd/system/getty@tty1.service.d/10-cos-live-autologin.conf",
+        "Requires=cos-live-setup.service",
+        "After=cos-live-setup.service",
+        "--autologin coslive",
     )
     require_contains(
         profile / "airootfs/etc/sudoers.d/10-cos-live",
@@ -233,29 +251,13 @@ source "$1"
         "Where=/etc/pacman.d/gnupg",
     )
 
-    lxqt = profile / "airootfs/home/coslive/.config/lxqt/lxqt.conf"
-    desktop = profile / "airootfs/home/coslive/.config/pcmanfm-qt/lxqt/settings.conf"
-    require_contains(lxqt, "theme=C_OS", "icon_theme=breeze")
-    wallpaper = re.search(r"(?m)^Wallpaper=(.+)$", read_text(desktop))
-    if not wallpaper:
-        fail(f"no wallpaper is configured in {desktop}")
-    wallpaper_path = profile / "airootfs" / wallpaper.group(1).lstrip("/")
-    if not wallpaper_path.is_file():
-        fail(f"configured wallpaper does not exist: {wallpaper_path}")
-    try:
-        ET.parse(wallpaper_path)
-    except ET.ParseError as exc:
-        fail(f"invalid wallpaper SVG {wallpaper_path}: {exc}")
-
-    theme_dir = profile / "airootfs/usr/share/lxqt/themes/C_OS"
-    for theme_file in ("lxqt-panel.qss", "lxqt-runner.qss", "lxqt-config.qss"):
-        if not (theme_dir / theme_file).is_file():
-            fail(f"C_OS LXQt theme is missing {theme_file}")
-
-    mirror_hook = profile / "airootfs/etc/pacman.d/hooks/uncomment-mirrors.hook"
-    cleanup_hook = profile / "airootfs/etc/pacman.d/hooks/zzzz99-remove-custom-hooks-from-airootfs.hook"
-    require_contains(mirror_hook, "Target = pacman-mirrorlist", "remove from airootfs!")
-    require_contains(cleanup_hook, "remove from airootfs!", "grep -Frl")
+    bash_profile = profile / "airootfs/home/coslive/.bash_profile"
+    check_bash(bash_profile)
+    require_contains(bash_profile, "/opt/ran-sdk/bin", "cos-gfx", "nmtui")
+    require_contains(profile / "airootfs/usr/local/bin/cos-gfx", "exec startx", "/usr/lib/c-os-live/ran-prism")
+    singularity_link = profile / "airootfs/usr/local/bin/singularity"
+    if not singularity_link.is_symlink() or os.readlink(singularity_link) != "/opt/ran-sdk/bin/singularity":
+        fail(f"singularity command must link to /opt/ran-sdk/bin/singularity: {singularity_link}")
 
     keyboard = profile / "airootfs/etc/X11/xorg.conf.d/00-cos-keyboard.conf"
     require_contains(keyboard, 'Option "XkbLayout" "us,ru"', 'Option "XkbOptions" "grp:alt_shift_toggle"')
@@ -265,17 +267,45 @@ source "$1"
         "Wants=iwd.service",
         "After=iwd.service",
     )
+
+    lock = read_text(profile / "ran-stack.lock")
+    for key, expected in (
+        ("RANLANG_ARCHIVE_URL", "https://codeload.github.com/ehekufa/ranlang/tar.gz"),
+        ("RANLANG_COMMIT", "712310006485b6a26e8d1139a9c709ea82e79707"),
+        ("RANLANG_VERSION", "1.0.1-alpha.1"),
+        ("RAYLIB_VERSION", "5.5.0"),
+        ("RAYLIB_OPENGL", "2.1"),
+        ("RAYLIB_AUDIO", "disabled"),
+        ("RAYLIB_WINDOW_BACKEND", "x11"),
+    ):
+        if not re.search(rf"(?m)^{key}={re.escape(expected)}$", lock):
+            fail(f"Ran stack lock is missing {key}={expected}")
+
+    ran_source = profile / "ran/cos_prism.rn"
+    require_contains(ran_source, 'unsafe extern "C"', "cos_prism_open", "cos_prism_draw", "cos_prism_close")
+    adapter = profile / "ran/cos_prism.c"
+    require_contains(adapter, "#include <raylib.h>", "C_OS_RAN_TEST", "SetTargetFPS(30)", "DrawRectangleGradientV")
+
+    root = Path(__file__).resolve().parents[1]
+    overlay_script = root / "tools/build_ran_live_overlay.sh"
+    check_bash(overlay_script)
     require_contains(
-        profile / "airootfs/home/coslive/Desktop/C_OS Network.desktop",
-        "Exec=qterminal -e nmtui",
-        "Name[ru]=Настройка сети",
+        overlay_script,
+        "bootstrap-sdk.sh",
+        "OPENGL_VERSION",
+        "SUPPORT_MODULE_RAUDIO=OFF",
+        "GLFW_BUILD_WAYLAND=OFF",
+        "GLFW_BUILD_X11=ON",
     )
-    require_contains(lxqt, "DejaVu Sans")
-    require_contains(desktop, "DejaVu Sans")
+
+    mirror_hook = profile / "airootfs/etc/pacman.d/hooks/uncomment-mirrors.hook"
+    cleanup_hook = profile / "airootfs/etc/pacman.d/hooks/zzzz99-remove-custom-hooks-from-airootfs.hook"
+    require_contains(mirror_hook, "Target = pacman-mirrorlist", "remove from airootfs!")
+    require_contains(cleanup_hook, "remove from airootfs!", "grep -Frl")
 
     print(
-        f"Archiso profile OK: {len(packages)} packages, x86_64, BIOS Syslinux + UEFI systemd-boot, "
-        "LXQt C_OS theme and ephemeral live user."
+        f"Archiso profile OK: {len(packages)} direct packages, x86_64, BIOS/UEFI, "
+        "text-first live session, pinned Ran + low-resource Raylib."
     )
 
 

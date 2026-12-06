@@ -1,29 +1,38 @@
-# Archiso-профиль C_OS
+# Минимальный Archiso-профиль C_OS
 
-Первый продукт миграции — `profiles/cos-live`: один гибридный x86_64 live ISO для BIOS и UEFI. `profiledef.sh` задаёт метаданные и boot modes; `packages.x86_64` — минимальную систему; `airootfs/` содержит только overlay-файлы C_OS; `syslinux/` и `efiboot/` — меню загрузки. Профиль основан на формате Archiso, а не на собственном bootloader/kernel.
+`profiles/cos-live` собирает гибридный live ISO для x86_64 с BIOS/Syslinux и UEFI/systemd-boot. В образ входит штатное ядро Arch Linux, Archiso initramfs и небольшой userspace; это не собственное ядро C_OS и не установщик.
 
-## Live-session
+## Состав и live-сессия
 
-- `mkinitcpio.conf.d/archiso.conf` включает Archiso initramfs hooks; без него ISO не сможет смонтировать live rootfs.
-- `cos-live-setup.service` запускает `systemd-sysusers` перед SDDM, создаёт временного `coslive` (UID/GID 1000), а SDDM автоматически открывает `lxqt.desktop`.
-- `wheel` имеет passwordless sudo только внутри live-образа. Аккаунт не должен переноситься в будущую установку.
-- `NetworkManager.service`, `iwd.service` и `sddm.service` включены ссылками в overlay; `default.target` направлен на `graphical.target`.
-- Вместо GTK `network-manager-applet` используется ярлык C_OS, открывающий `nmtui` в QTerminal; Wi-Fi обслуживает iwd.
-- `pacman-init.service` готовит временный Pacman keyring; `systemd-timesyncd` и `systemd-time-wait-sync` включены для корректной проверки подписей при доступной сети.
-- PCManFM-Qt использует SVG-обои C_OS Prism; LXQt panel/runner/config получают отдельную тему `C_OS`.
-- Xorg получает раскладки `us,ru` с переключением `Alt` + `Shift`; locale остаётся `C.UTF-8`, чтобы не заявлять сгенерированную локаль, которой нет в live rootfs.
-- Pacman mirror hooks нужны во время Archiso build и удаляются из готового rootfs по шаблону Archiso.
+- При загрузке открывается tty1 с временным пользователем `coslive`; LXQt, SDDM, GTK и оконный менеджер не устанавливаются.
+- `cos-live-setup.service` запускает `systemd-sysusers` до autologin getty. Passwordless sudo действует только для ephemeral live-user.
+- NetworkManager + iwd включены ссылками в overlay; Wi-Fi настраивается командой `nmtui`.
+- `mkinitcpio.conf.d/archiso.conf` содержит Archiso hooks; `pacman-init.service` и временный keyring позволяют Pacman работать в live-среде.
+- Пользовательский SDK Ran/Singularity и Raylib готовятся скриптом `tools/build_ran_live_overlay.sh`. Версии Ran, Raylib и graphics backend зафиксированы в `profiles/cos-live/ran-stack.lock`.
+- Ran компилирует в C11. GCC оставлен в образе для `singularity run/build` и C FFI.
+- Raylib собирается как shared library, X11-only, OpenGL 2.1, audio выключен. `cos-gfx` запускает минимальную Xorg-сессию только на время C_OS Prism demo; desktop shell не запускается.
+- Xorg получает клавиатуру `us,ru` с переключением `Alt` + `Shift`; locale остаётся `C.UTF-8`.
+- Mirror hooks применяются во время сборки Archiso и удаляются из итоговой rootfs стандартным механизмом профиля.
 
-## Команды
+## Подготовка и команды
+
+На Arch Linux установите сборочные зависимости:
 
 ```bash
-make validate
-make clean
-sudo make iso
+sudo pacman -Syu --needed archiso base-devel cmake curl libx11 libxrandr libxinerama libxcursor libxi mesa
+make test
+sudo make validate
+sudo make verify-iso
 ```
 
-`make iso` вызывает `mkarchiso -v -w build/archiso -o out profiles/cos-live`. `make verify-iso` после сборки перечисляет ISO через `bsdtar` и проверяет El Torito boot catalog через `xorriso`. Для локального runtime-теста установите QEMU отдельно и запустите ISO командой из README. CI использует `archlinux:base-devel`, устанавливает `archiso`, `libarchive` и `xorriso`, проверяет ISO и сохраняет его как artifact.
+`make iso` сперва загружает pinned Ran source archive, проверяет `RAN_VERSION`, строит SDK, Raylib и C_OS/Ran demo, затем вызывает `mkarchiso`. Требуются X11 development headers для сборки Raylib. `make verify-iso` проверяет BIOS/UEFI loaders, kernel/initramfs/squashfs и El Torito catalog; workflow также печатает точный размер файла в байтах.
 
-## Не входит в текущий этап
+```bash
+make clean
+```
 
-Профиль пока не содержит установщика, разметки/форматирования дисков, сохранения live-сессии, дополнительного браузера или прежнего bare-metal программного стека. Не создавайте target-диск автоматически: будущий installer должен явно показать выбранный диск, предупреждать о потере данных и требовать подтверждения перед записью.
+Очистка удаляет промежуточную сборку, сгенерированный SDK/Raylib overlay и локальный ISO. В CI исходники Ran загружаются из GitHub по commit SHA из `ran-stack.lock`, а итоговый ISO загружается как artifact.
+
+## Вне текущего этапа
+
+ISO не устанавливает систему, не размечает диски и не сохраняет live-сессию. В профиле нет обычного desktop environment; Raylib demo — отдельное графическое окно, а не замена compositor/оконного менеджера. Старый bare-metal GUI/ядро не используются.
