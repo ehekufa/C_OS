@@ -97,6 +97,17 @@ static Rect unite(Rect a, Rect b) {
     return out;
 }
 
+static uint64_t area(Rect rect) {
+    return (uint64_t)(uint32_t)rect.w * (uint64_t)(uint32_t)rect.h;
+}
+
+static bool compact_merge(Rect a, Rect b) {
+    Rect combined = unite(a, b);
+    uint64_t separate_area = area(a) + area(b);
+    /* Keep sparse updates (such as a window's border) as separate clips. */
+    return area(combined) <= separate_area + separate_area / 4U;
+}
+
 static bool pixel_allowed(int x, int y) {
     if (x < 0 || y < 0 || x >= g_width || y >= g_height) return false;
     return !g_clip_enabled || (x >= g_clip.x && y >= g_clip.y &&
@@ -491,10 +502,11 @@ void invalidate(Rect rect) {
         g_dirty[0].w == g_width && g_dirty[0].h == g_height) return;
 
     for (int i = 0; i < g_dirty_count; ++i) {
-        if (touches(g_dirty[i], rect)) {
+        if (touches(g_dirty[i], rect) && compact_merge(g_dirty[i], rect)) {
             g_dirty[i] = unite(g_dirty[i], rect);
             for (int j = 0; j < g_dirty_count; ++j) {
-                if (j != i && touches(g_dirty[i], g_dirty[j])) {
+                if (j != i && touches(g_dirty[i], g_dirty[j]) &&
+                    compact_merge(g_dirty[i], g_dirty[j])) {
                     g_dirty[i] = unite(g_dirty[i], g_dirty[j]);
                     for (int k = j; k + 1 < g_dirty_count; ++k) g_dirty[k] = g_dirty[k + 1];
                     --g_dirty_count;

@@ -72,6 +72,17 @@ static char g_clock[32] = "00:00";
 static char g_date[48] = "";
 static bool g_initialized;
 
+static void invalidate_window(int index);
+static void invalidate_window_chrome(int index);
+static void invalidate_window_at(int x, int y, int w, int h);
+static void invalidate_taskbar(void);
+static void invalidate_start_button(void);
+static void invalidate_quick_indicator(void);
+static void invalidate_speaker_indicator(void);
+static void invalidate_menu_area(void);
+static void invalidate_quick_panel_area(void);
+static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open);
+
 static int min_i(int a, int b) { return a < b ? a : b; }
 
 static const AppIconId g_app_order[APP_COUNT] = {
@@ -232,6 +243,7 @@ static void update_clock() {
 
 static void bring_to_front(int index) {
     if (index < 0 || index >= APP_COUNT) return;
+    int previous_active = g_active_app;
     int found = -1;
     for (int i = 0; i < g_zcount; ++i) if (g_zorder[i] == index) { found = i; break; }
     if (found >= 0) {
@@ -241,6 +253,11 @@ static void bring_to_front(int index) {
     if (g_zcount < MAX_ZORDER) g_zorder[g_zcount++] = index;
     g_active_app = index;
     g_windows[index].minimized = false;
+    if (previous_active != index) {
+        invalidate_window_chrome(previous_active);
+        invalidate_window(index);
+        invalidate_taskbar();
+    }
 }
 
 static void choose_active_fallback(int excluded) {
@@ -251,6 +268,17 @@ static void choose_active_fallback(int excluded) {
         g_active_app = idx;
         break;
     }
+}
+
+static void minimize_window(int idx) {
+    if (idx < 0 || idx >= APP_COUNT || !g_windows[idx].open || g_windows[idx].minimized) return;
+    const WindowState old = g_windows[idx];
+    bool was_active = g_active_app == idx;
+    g_windows[idx].minimized = true;
+    if (was_active) choose_active_fallback(idx);
+    invalidate_window_at(old.x, old.y, old.w, old.h);
+    if (was_active) invalidate_window_chrome(g_active_app);
+    invalidate_taskbar();
 }
 
 static void remove_from_zorder(int index) {
@@ -266,6 +294,8 @@ static void remove_from_zorder(int index) {
 static void open_window(AppIconId app) {
     int idx = app_index(app);
     if (idx < 0) return;
+    bool menu_was_open = g_menu_open;
+    bool quick_was_open = g_quick_open;
     WindowState& w = g_windows[idx];
     if (!w.open) {
         int default_w = g_screen_w > 960 ? 900 : g_screen_w - 64;
@@ -289,6 +319,9 @@ static void open_window(AppIconId app) {
     g_menu_open = false;
     g_quick_open = false;
     g_menu_search_focused = false;
+    invalidate_window(idx);
+    invalidate_taskbar();
+    invalidate_overlay_transition(menu_was_open, quick_was_open);
 }
 
 static void toggle_window(AppIconId app) {
@@ -296,27 +329,35 @@ static void toggle_window(AppIconId app) {
     if (idx < 0) return;
     WindowState& w = g_windows[idx];
     if (!w.open) { open_window(app); return; }
-    if (w.minimized || g_active_app != idx) bring_to_front(idx);
-    else {
-        w.minimized = true;
-        choose_active_fallback(idx);
+    if (w.minimized || g_active_app != idx) {
+        bring_to_front(idx);
+        invalidate_window(idx);
+        invalidate_taskbar();
+    } else {
+        minimize_window(idx);
     }
 }
 
 static void close_window(int idx) {
     if (idx < 0 || idx >= APP_COUNT || !g_windows[idx].open) return;
+    const WindowState old = g_windows[idx];
+    bool was_active = g_active_app == idx;
     g_windows[idx].open = false;
     g_windows[idx].minimized = false;
     remove_from_zorder(idx);
-    if (g_active_app == idx) choose_active_fallback(idx);
+    if (was_active) choose_active_fallback(idx);
     if (idx == ICON_BROWSER) {
         /* Keep an in-flight page alive until the network layer resolves it. */
     }
+    invalidate_window_at(old.x, old.y, old.w, old.h);
+    if (was_active) invalidate_window_chrome(g_active_app);
+    invalidate_taskbar();
 }
 
 static void toggle_maximize(int idx) {
     if (idx < 0 || idx >= APP_COUNT) return;
     WindowState& w = g_windows[idx];
+    const WindowState old = w;
     if (!w.maximized) {
         w.saved_x = w.x; w.saved_y = w.y; w.saved_w = w.w; w.saved_h = w.h;
         w.x = 8; w.y = 8; w.w = g_screen_w - 16; w.h = g_screen_h - PANEL_H - 16;
@@ -325,6 +366,8 @@ static void toggle_maximize(int idx) {
         w.x = w.saved_x; w.y = w.saved_y; w.w = w.saved_w; w.h = w.saved_h;
         w.maximized = false;
     }
+    invalidate_window_at(old.x, old.y, old.w, old.h);
+    invalidate_window(idx);
 }
 
 static void draw_wallpaper() {
@@ -605,6 +648,7 @@ static void report_desktop_redraws() {
 }
 
 static void invalidate() {
+    /* Reserve full-screen invalidation for global appearance/language changes and init. */
     cos_gfx::invalidate_all();
 }
 
@@ -628,6 +672,68 @@ static void invalidate_window(int index) {
     invalidate_window_at(window.x, window.y, window.w, window.h);
 }
 
+static void invalidate_window_chrome(int index) {
+    if (index < 0 || index >= APP_COUNT) return;
+    const WindowState& window = g_windows[index];
+    if (!window.open || window.minimized) return;
+    cos_gfx::invalidate({window.x - 2, window.y - 2,
+                         window.w + 4, WINDOW_TITLE_H + 4});
+    cos_gfx::invalidate({window.x - 2, window.y + WINDOW_TITLE_H - 2,
+                         4, window.h - WINDOW_TITLE_H + 4});
+    cos_gfx::invalidate({window.x + window.w - 2, window.y + WINDOW_TITLE_H - 2,
+                         4, window.h - WINDOW_TITLE_H + 4});
+    cos_gfx::invalidate({window.x - 2, window.y + window.h - 2,
+                         window.w + 4, 4});
+}
+
+static void invalidate_taskbar(void) {
+    cos_gfx::invalidate({0, g_screen_h - PANEL_H, g_screen_w, PANEL_H});
+}
+
+static void invalidate_start_button(void) {
+    cos_gfx::invalidate({6, g_screen_h - PANEL_H + 4, 42, 40});
+}
+
+static void invalidate_quick_indicator(void) {
+    cos_gfx::invalidate({g_screen_w - 26, g_screen_h - PANEL_H + 16, 16, 16});
+}
+
+static void invalidate_speaker_indicator(void) {
+    int tray_x = g_screen_w - 204 - 8;
+    cos_gfx::invalidate({tray_x + 44, g_screen_h - PANEL_H + 8, 30, 32});
+}
+
+static void invalidate_menu_area(void) {
+    int x = 16;
+    int y = g_screen_h - PANEL_H - MENU_H - 12;
+    int w = min_i(MENU_W, g_screen_w - 32);
+    int h = min_i(MENU_H, g_screen_h - PANEL_H - 28);
+    if (y < 8) y = 8;
+    cos_gfx::invalidate({x - 4, y - 6, w + 8, h + 12});
+}
+
+static void invalidate_quick_panel_area(void) {
+    int w = min_i(330, g_screen_w - 24);
+    int h = 290;
+    int x = g_screen_w - w - 12;
+    int y = g_screen_h - PANEL_H - h - 10;
+    if (y < 8) y = 8;
+    cos_gfx::invalidate({x - 2, y - 2, w + 8, h + 7});
+}
+
+static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open) {
+    bool menu_changed = menu_was_open != g_menu_open;
+    bool quick_changed = quick_was_open != g_quick_open;
+    if (menu_changed) {
+        invalidate_menu_area();
+        invalidate_start_button();
+    }
+    if (quick_changed) {
+        invalidate_quick_panel_area();
+        invalidate_quick_indicator();
+    }
+}
+
 static void refresh_theme_internal() {
     save_theme_preferences();
     invalidate();
@@ -646,8 +752,10 @@ static bool handle_menu_click(int x, int y) {
     }
     int sy = my + 76;
     if (point_in(x, y, mx + 18, sy, mw - 36, 40)) {
+        bool focus_changed = !g_menu_search_focused;
         g_menu_search_focused = true;
         g_quick_open = false;
+        if (focus_changed) invalidate_menu_area();
         return true;
     }
     int cols = 3;
@@ -688,6 +796,8 @@ static bool handle_quick_click(int x, int y) {
         refresh_theme_internal();
     } else if (point_in(x, y, px + 24 + (w - 40) / 2, py + 120, (w - 40) / 2, 46)) {
         speaker_set_muted(!speaker_is_muted());
+        invalidate_quick_panel_area();
+        invalidate_speaker_indicator();
     } else if (point_in(x, y, px + 16, py + 176, (w - 40) / 2, 42)) {
         g_theme.russian_ui = !g_theme.russian_ui;
         save_language_preference();
@@ -714,8 +824,7 @@ static bool handle_window_click(int x, int y) {
             } else if (point_in(x, y, max_x, w.y + 3, 42, WINDOW_TITLE_H - 5)) {
                 toggle_maximize(idx);
             } else if (point_in(x, y, min_x, w.y + 3, 42, WINDOW_TITLE_H - 5)) {
-                w.minimized = true;
-                choose_active_fallback(idx);
+                minimize_window(idx);
             } else if (!w.maximized) {
                 g_drag_app = idx;
                 g_drag_dx = x - w.x;
@@ -731,6 +840,7 @@ static bool handle_window_click(int x, int y) {
             (void)cos_browser::mouse_down(content_x, content_y, content_w, content_h);
         else
             (void)cos_apps::mouse_down((AppIconId)idx, content_x, content_y, content_w, content_h);
+        invalidate_window(idx);
         return true;
     }
     return false;
@@ -821,59 +931,67 @@ static void handle_mouse() {
             }
         }
     }
-    if (state.scroll_delta) {
-        if (g_active_app >= 0) {
-            WindowState& w = g_windows[g_active_app];
-            if (!w.minimized && point_in(state.x, state.y, w.x + 1, w.y + WINDOW_TITLE_H,
-                                         w.w - 2, w.h - WINDOW_TITLE_H)) {
-                int local_x = state.x - (w.x + 1);
-                int local_y = state.y - (w.y + WINDOW_TITLE_H);
-                if ((AppIconId)g_active_app == ICON_BROWSER)
-                    cos_browser::scroll(state.scroll_delta);
-                else
-                    cos_apps::scroll((AppIconId)g_active_app, state.scroll_delta);
-                (void)local_x; (void)local_y;
-            }
+    if (state.scroll_delta && g_active_app >= 0) {
+        WindowState& w = g_windows[g_active_app];
+        if (!w.minimized && point_in(state.x, state.y, w.x + 1, w.y + WINDOW_TITLE_H,
+                                     w.w - 2, w.h - WINDOW_TITLE_H)) {
+            if ((AppIconId)g_active_app == ICON_BROWSER)
+                cos_browser::scroll(state.scroll_delta);
+            else
+                cos_apps::scroll((AppIconId)g_active_app, state.scroll_delta);
+            invalidate_window(g_active_app);
         }
-        invalidate();
     }
     bool down = (state.buttons & MOUSE_LEFT) != 0;
     bool was_down = (g_previous_buttons & MOUSE_LEFT) != 0;
     if (down && !was_down) {
+        bool menu_was_open = g_menu_open;
+        bool quick_was_open = g_quick_open;
+        bool menu_search_was_focused = g_menu_search_focused;
         handle_mouse_press(state.x, state.y);
-        invalidate();
+        if (menu_search_was_focused != g_menu_search_focused) invalidate_menu_area();
+        invalidate_overlay_transition(menu_was_open, quick_was_open);
     }
     if (!down && was_down) g_drag_app = -1;
     g_previous_buttons = state.buttons;
 }
 
-static void menu_key(const key_event_t& ev) {
-    if (!ev.pressed) return;
+static bool menu_key(const key_event_t& ev) {
+    if (!ev.pressed) return false;
     if (ev.key == KEY_UP) {
         int count = filtered_app_count();
-        if (count && g_menu_selection > 0) --g_menu_selection;
-        return;
+        if (count && g_menu_selection > 0) {
+            --g_menu_selection;
+            return true;
+        }
+        return false;
     }
     if (ev.key == KEY_DOWN) {
         int count = filtered_app_count();
-        if (count && g_menu_selection + 1 < count) ++g_menu_selection;
-        return;
+        if (count && g_menu_selection + 1 < count) {
+            ++g_menu_selection;
+            return true;
+        }
+        return false;
     }
     if (ev.key == KEY_DELETE || ev.ascii == '\b') {
         size_t n = strlen(g_menu_search);
-        if (n) g_menu_search[n - 1] = '\0';
-        g_menu_selection = 0;
-        return;
+        if (n) {
+            g_menu_search[n - 1] = '\0';
+            g_menu_selection = 0;
+            return true;
+        }
+        return false;
     }
     if (ev.ascii == '\n' || ev.ascii == '\r') {
         int idx = filtered_app_at(g_menu_selection);
         if (idx >= 0) open_window(app_at(idx));
-        return;
+        return false;
     }
     if (ev.ascii == 27) {
         g_menu_open = false;
         g_menu_search_focused = false;
-        return;
+        return false;
     }
     if (g_menu_search_focused && (unsigned char)ev.ascii >= 32 &&
         (unsigned char)ev.ascii < 127) {
@@ -882,45 +1000,43 @@ static void menu_key(const key_event_t& ev) {
             g_menu_search[n] = ev.ascii;
             g_menu_search[n + 1] = '\0';
             g_menu_selection = 0;
+            return true;
         }
     }
+    return false;
 }
 
 static void handle_key(const key_event_t& ev) {
+    bool menu_was_open = g_menu_open;
+    bool quick_was_open = g_quick_open;
+
     if (ev.pressed && ev.ctrl && ev.alt &&
         (ev.ascii == 't' || ev.ascii == 'T')) {
         open_window(ICON_TERMINAL);
-        return;
-    }
-    if (ev.pressed && ev.key == KEY_SUPER) {
+    } else if (ev.pressed && ev.key == KEY_SUPER) {
         g_menu_open = !g_menu_open;
         g_quick_open = false;
         g_menu_search_focused = false;
-        return;
-    }
-    if (g_menu_open) {
-        menu_key(ev);
-        return;
-    }
-    if (g_quick_open && ev.pressed && ev.ascii == 27) {
+    } else if (g_menu_open) {
+        if (menu_key(ev)) invalidate_menu_area();
+    } else if (g_quick_open && ev.pressed && ev.ascii == 27) {
         g_quick_open = false;
-        return;
-    }
-    if (!ev.pressed) return;
-    if (ev.alt && ev.key == KEY_F4) {
+    } else if (ev.pressed && ev.alt && ev.key == KEY_F4) {
         close_window(g_active_app);
-        return;
+    } else if (ev.pressed && g_active_app >= 0) {
+        int target = g_active_app;
+        if ((AppIconId)target == ICON_BROWSER) cos_browser::key_event(ev);
+        else cos_apps::key_event((AppIconId)target, ev);
+        invalidate_window(target);
     }
-    if (g_active_app < 0) return;
-    if ((AppIconId)g_active_app == ICON_BROWSER) cos_browser::key_event(ev);
-    else cos_apps::key_event((AppIconId)g_active_app, ev);
+
+    invalidate_overlay_transition(menu_was_open, quick_was_open);
 }
 
 } // namespace
 
 void open_or_focus_app(AppIconId app_id) {
     open_window(app_id);
-    invalidate();
 }
 
 void refresh_theme() {
