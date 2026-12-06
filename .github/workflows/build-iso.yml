@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Show selected toolchain profile
-        run: echo "Buildroot profile: $BUILDROOT_PROFILE"
+        run: echo "Buildroot profile=$BUILDROOT_PROFILE"
 
       - name: Restore Buildroot download cache
         id: buildroot-download-cache
