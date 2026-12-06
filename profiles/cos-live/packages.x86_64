@@ -33,7 +33,7 @@ ttf-dejavu
 # NetworkManager uses iwd; a small desktop shortcut opens nmtui instead of a GTK tray applet.
 networkmanager
 iwd
-newt
+libnewt
 
 # Removable media and audio.
 udisks2

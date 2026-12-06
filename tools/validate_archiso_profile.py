@@ -26,7 +26,7 @@ REQUIRED_PACKAGES = {
     "openbox",
     "networkmanager",
     "iwd",
-    "newt",
+    "libnewt",
     "ttf-dejavu",
     "sudo",
 }
