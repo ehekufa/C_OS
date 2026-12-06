@@ -127,7 +127,7 @@ jobs:
             echo "x86_64 compatibility-mode CPL3 smoke tests passed."
           else
             status=$?
-            diagnostics="$(grep -Ei 'CPL3|error|fail|qemu|make:|exception|triple fault|CPU Reset| v=[0-9a-f]+' "$test_log" | tail -n 100 || true)"
+            diagnostics="$(grep -Ei '\[CPL3\]|\[C_OS:FAULT\]|CPL3 QEMU|boot smoke test failed|qemu-system|make:|check_exception|triple fault|CPU Reset| v=[0-9a-f]+' "$test_log" | tr -d '\r' | tail -n 100 || true)"
             if [[ -z "$diagnostics" ]]; then
               diagnostics="$(tail -n 80 "$test_log")"
             fi
