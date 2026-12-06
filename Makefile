@@ -315,8 +315,19 @@ process-boot-test: process-boot-iso
 	else \
 		echo "$(ARCH) CPL3 boot smoke test failed (emulator exit $$status)"; \
 		if [ -s $(PROCESS_BOOT_QEMU_LOG) ]; then \
-			echo "CPL3 QEMU exception/interrupt trace:"; \
-			grep -Ei 'check_exception|Triple fault|CPU Reset|Servicing hardware INT| v=[0-9a-f]+' $(PROCESS_BOOT_QEMU_LOG) | tail -n 80 || true; \
+			first_events=$$(grep -E ' v=[0-9a-f]+' $(PROCESS_BOOT_QEMU_LOG) | head -n 6 | tr '\n' ';'); \
+			last_events=$$(grep -E ' v=[0-9a-f]+' $(PROCESS_BOOT_QEMU_LOG) | tail -n 6 | tr '\n' ';'); \
+			echo "CPL3 QEMU first exception frames: $$first_events"; \
+			echo "CPL3 QEMU last exception frames: $$last_events"; \
+			fault_pc=$$(grep -m 1 -E ' v=06 .*cpl=0 IP=' $(PROCESS_BOOT_QEMU_LOG) | sed -nE 's/.*IP=[^:]+:([0-9a-fA-F]+).*/\1/p'); \
+			if [ -n "$$fault_pc" ]; then \
+				fault_address=$$((0x$$fault_pc)); \
+				fault_start=$$((fault_address - 8)); fault_end=$$((fault_address + 16)); \
+				symbol=$$(addr2line -e $(PROCESS_BOOT_DIR)/kernel.elf -f -C 0x$$fault_pc | tr '\n' ' '); \
+				echo "CPL3 fault symbol at 0x$$fault_pc: $$symbol"; \
+				instruction=$$(objdump -d -Mintel --start-address=$$fault_start --stop-address=$$fault_end $(PROCESS_BOOT_DIR)/kernel.elf | awk '/^[[:space:]]*[0-9a-f]+:/{printf "%s | ", $$0}'); \
+				echo "CPL3 fault disassembly: $$instruction"; \
+			fi; \
 		fi; \
 		exit 1; \
 	fi
