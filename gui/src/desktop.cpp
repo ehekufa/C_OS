@@ -415,12 +415,12 @@ static void draw_sidebar() {
     cos_gfx::fill_rect({0, divider_y - 3, rail_content_w, 6}, 0x000000U);
     cos_gfx::draw_icon(cos_gfx::ICON_START, (rail_content_w - 42) / 2, 18, 42);
 
-    const char* notifications = tr("Уведомления", "Notifications");
-    const int notification_size = 13;
-    const int notification_width = cos_gfx::font_line_height(notification_size,
+    const char* applications = tr("Приложения", "Applications");
+    const int applications_size = 13;
+    const int applications_width = cos_gfx::font_line_height(applications_size,
                                                               cos_gfx::FONT_MEDIUM);
-    cos_gfx::draw_text_rotated_cw((rail_content_w - notification_width) / 2, 88,
-                                  notifications, notification_size, 0x111015U,
+    cos_gfx::draw_text_rotated_cw((rail_content_w - applications_width) / 2, 88,
+                                  applications, applications_size, 0x111015U,
                                   cos_gfx::FONT_MEDIUM);
 
     const char* status = g_active_app >= 0
@@ -589,77 +589,96 @@ static void menu_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
     if (h_out) *h_out = h;
 }
 
+static int menu_list_y(int y) { return y + 114; }
+
+static int menu_row_height(int h) {
+    int available = h - 46 - 114 - 8;
+    if (available < 1) return 1;
+    int row_height = available / APP_COUNT;
+    return row_height < 31 ? row_height : 31;
+}
+
 static void draw_menu() {
     int x, y, w, h;
     menu_bounds(&x, &y, &w, &h);
-    cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 5, 0x30000000U, 150);
-    cos_gfx::fill_round_rect({x, y, w, h}, rgb(g_theme.surface_color()), 255);
-    cos_gfx::stroke_round_rect({x, y, w, h}, 5,
-                               g_theme.dark_mode ? 0xFFF7F4FCU : 0xFF000000U, 2);
+
+    const uint32_t shell = g_theme.dark_mode ? 0xFF2B2336U : 0xFF3B2A46U;
+    const uint32_t cobalt = 0xFF1724F4U;
+    cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 7, 0x000000U, 150);
+    cos_gfx::fill_round_rect({x, y, w, h}, shell, 248);
+    int glow_radius = min_i(w / 2 - 12, h / 2 - 16);
+    if (glow_radius > 0)
+        cos_gfx::draw_circle(x + w / 2, y + h / 2, glow_radius, cobalt, 244);
+    cos_gfx::stroke_round_rect({x, y, w, h}, 7, 0xFF08060CU, 2);
 
     cos_gfx::draw_icon(cos_gfx::ICON_START, x + 20, y + 18, 30);
-    cos_gfx::draw_text(x + 60, y + 18, "C_OS", 18, text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 60, y + 18, "C_OS", 18, 0xFFFDF9FFU,
+                       cos_gfx::FONT_MEDIUM);
     cos_gfx::draw_text(x + 60, y + 41, tr("Рабочая среда", "Workspace"), 11,
-                       text_secondary());
+                       0xFFE0D4E9U);
 
     const int sx = x + 18;
     const int sy = y + 68;
     const int sw = w - 36;
-    cos_gfx::fill_round_rect({sx, sy, sw, 38}, 5,
-                              g_menu_search_focused ? rgb(g_theme.accent_tint())
-                                                    : rgb(g_theme.surface_high()));
+    const uint32_t search_bg = g_menu_search_focused ? 0xFFE6E7FFU : 0xFFFBFAFFU;
+    cos_gfx::fill_round_rect({sx, sy, sw, 38}, 5, search_bg);
     cos_gfx::stroke_round_rect({sx, sy, sw, 38}, 5,
-                               g_menu_search_focused ? accent() : rgb(g_theme.outline_soft()), 1);
-    uint32_t search_color = g_menu_search_focused ? rgb(g_theme.on_accent_tint())
-                                                 : text_secondary();
-    cos_gfx::draw_circle(sx + 16, sy + 17, 6, search_color);
-    cos_gfx::draw_circle(sx + 16, sy + 17, 3,
-                         g_menu_search_focused ? rgb(g_theme.accent_tint())
-                                               : rgb(g_theme.surface_high()));
-    cos_gfx::draw_line(sx + 20, sy + 21, sx + 25, sy + 26, search_color, 2);
+                               g_menu_search_focused ? cobalt : 0xFF17131DU,
+                               g_menu_search_focused ? 2 : 1);
+    const uint32_t search_ink = 0xFF292431U;
+    cos_gfx::draw_circle(sx + 16, sy + 17, 6, search_ink);
+    cos_gfx::draw_circle(sx + 16, sy + 17, 3, search_bg);
+    cos_gfx::draw_line(sx + 20, sy + 21, sx + 25, sy + 26, search_ink, 2);
     const char* placeholder = tr("Найти приложение…", "Find an application…");
     cos_gfx::draw_text(sx + 34, sy + 11, g_menu_search[0] ? g_menu_search : placeholder,
-                       13, g_menu_search[0] ? text_primary() : text_secondary());
+                       13, g_menu_search[0] ? 0xFF17131DU : 0xFF635D69U);
 
     const int list_x = x + 16;
-    const int list_y = sy + 46;
-    const int row_h = 31;
+    const int list_y = menu_list_y(y);
+    const int row_h = menu_row_height(h);
     const int row_w = w - 32;
+    const int icon_size = row_h > 8 ? min_i(25, row_h - 6) : row_h;
+    const int label_size = row_h >= 26 ? 12 : (row_h >= 22 ? 10 : 8);
+    const int label_h = cos_gfx::font_line_height(label_size, cos_gfx::FONT_MEDIUM);
     int drawn = 0;
     for (int i = 0; i < APP_COUNT; ++i) {
         AppIconId id = app_at(i);
         if (!app_matches(id, g_menu_search)) continue;
         int row_y = list_y + drawn * row_h;
         bool selected = drawn == g_menu_selection;
-        cos_gfx::fill_round_rect({list_x, row_y, row_w, row_h - 2}, 4,
-                                  selected ? rgb(g_theme.accent_tint())
-                                           : rgb(g_theme.surface_raised()));
-        if (selected) cos_gfx::fill_rect({list_x, row_y + 4, 3, row_h - 10}, accent());
-        cos_gfx::draw_icon((cos_gfx::IconId)((int)id + 1), list_x + 4, row_y + 2, 25);
-        cos_gfx::draw_text(list_x + 40, row_y + 8, app_title(id), 12,
-                           selected ? rgb(g_theme.on_accent_tint()) : text_primary(),
+        const int row_box_h = row_h > 2 ? row_h - 2 : row_h;
+        cos_gfx::fill_round_rect({list_x, row_y, row_w, row_box_h}, 4,
+                                  selected ? 0xFFDDE2FFU : 0xFFFBFAFFU);
+        cos_gfx::stroke_round_rect({list_x, row_y, row_w, row_box_h}, 4,
+                                   cobalt, selected ? 2 : 1);
+        int icon_y = row_y + (row_h - icon_size) / 2;
+        cos_gfx::draw_icon((cos_gfx::IconId)((int)id + 1), list_x + 5, icon_y,
+                           icon_size);
+        cos_gfx::draw_text(list_x + 40, row_y + (row_h - label_h) / 2,
+                           app_title(id), label_size, 0xFF111015U,
                            cos_gfx::FONT_MEDIUM);
         if (g_windows[(int)id].open)
-            cos_gfx::draw_circle(list_x + row_w - 12, row_y + 13, 3, accent());
+            cos_gfx::draw_circle(list_x + row_w - 12, row_y + row_h / 2, 3, cobalt);
         ++drawn;
     }
     if (drawn == 0) {
         cos_gfx::draw_text(list_x + 10, list_y + 10,
                            tr("Приложения не найдены", "No applications found"),
-                           13, text_secondary());
+                           13, 0xFFF8F4FCU);
     }
 
-    int footer_y = y + h - 46;
+    const int footer_y = y + h - 46;
     cos_gfx::draw_line(x + 16, footer_y, x + w - 16, footer_y,
-                       rgb(g_theme.outline_soft()), 1);
+                       0xFFB9ADC8U, 1);
     cos_gfx::draw_text(x + 20, footer_y + 16,
-                       tr("C_OS • Рабочее пространство", "C_OS • Workspace"),
-                       11, text_secondary(), cos_gfx::FONT_MEDIUM);
-    int power_x = x + w - 130;
-    cos_gfx::fill_round_rect({power_x, footer_y + 4, 116, 36}, 5,
-                              rgb(g_theme.surface_high()));
+                       tr("C_OS • Приложения", "C_OS • Applications"),
+                       11, 0xFFF1E8F7U, cos_gfx::FONT_MEDIUM);
+    const int power_x = x + w - 130;
+    cos_gfx::fill_round_rect({power_x, footer_y + 4, 116, 36}, 5, 0xFFFBFAFFU);
+    cos_gfx::stroke_round_rect({power_x, footer_y + 4, 116, 36}, 5, 0xFF141018U, 1);
     cos_gfx::draw_text(power_x + 14, footer_y + 16,
-                       tr("Выключить", "Power off"), 12, text_primary(), cos_gfx::FONT_MEDIUM);
+                       tr("Выключить", "Power off"), 12, 0xFF17131DU,
+                       cos_gfx::FONT_MEDIUM);
 }
 
 static void draw_panel_button(int x, int y, int w, int h, const char* label, bool active) {
@@ -897,15 +916,16 @@ static bool handle_menu_click(int x, int y) {
         return true;
     }
     int list_x = mx + 16;
-    int list_y = sy + 46;
-    int row_h = 31;
+    int list_y = menu_list_y(my);
+    int row_h = menu_row_height(mh);
     int row_w = mw - 32;
     int drawn = 0;
     for (int i = 0; i < APP_COUNT; ++i) {
         AppIconId id = app_at(i);
         if (!app_matches(id, g_menu_search)) continue;
         int row_y = list_y + drawn * row_h;
-        if (point_in(x, y, list_x, row_y, row_w, row_h - 2)) {
+        int row_hit_h = row_h > 2 ? row_h - 2 : row_h;
+        if (point_in(x, y, list_x, row_y, row_w, row_hit_h)) {
             open_window(id);
             return true;
         }

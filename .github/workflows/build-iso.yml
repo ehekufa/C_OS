@@ -93,6 +93,37 @@ jobs:
             -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
           echo "QEMU bare-metal boot smoke test passed!"
 
+      - name: Build and smoke-test x86_64 kernel & ISO
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" ARCH=x86_64 iso
+          grub-file --is-x86-multiboot2 build/x86_64/kernel.elf
+          boot_log=build/x86_64/qemu-boot.log
+          set +e
+          timeout 12s qemu-system-x86_64 -cdrom c_os-x86_64.iso -m 512M \
+            -vga std -display none -serial "file:${boot_log}" -no-reboot \
+            -netdev user,id=net0 -device ne2k_pci,netdev=net0
+          status=$?
+          set -e
+          if [[ $status -ne 0 && $status -ne 124 ]]; then
+            echo "x86_64 QEMU exited unexpectedly ($status)" >&2
+            cat "$boot_log" || true
+            exit "$status"
+          fi
+          grep -Fq '[C_OS:BOOT] vbe-ready' "$boot_log" || {
+            echo "x86_64 guest did not reach framebuffer initialization" >&2
+            cat "$boot_log" || true
+            exit 1
+          }
+          echo "x86_64 Multiboot2 boot smoke test passed."
+
+      - name: Run x86_64 compatibility-mode CPL3 smoke tests
+        shell: bash
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" ARCH=x86_64 process-boot-test 2>&1 | tee build/x86_64/process-boot-test.log
+
       - name: Download pinned Vectras Community BIOS test fixture
         env:
           GH_TOKEN: ${{ github.token }}
@@ -165,6 +196,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload x86_64 ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: c_os-x86_64-iso
+          path: |
+            c_os-x86_64.iso
+            build/x86_64/kernel.elf
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload Vectras Community ROM Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -179,4 +220,5 @@ jobs:
         with:
           files: |
             c_os.iso
+            c_os-x86_64.iso
             build/c_os-vectras.cvbi

@@ -1,5 +1,6 @@
 /* Raw user-mode smoke payloads linked into a PROCESS_BOOT_TEST kernel only. */
 .intel_syntax noprefix
+.code32
 .section .rodata.process_smoke,"a",@progbits
 .balign 4
 

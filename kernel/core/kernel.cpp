@@ -326,7 +326,14 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
 
     cpu_detect();
     const cpu_info_t* cpu = cpu_get_info();
+#if defined(__x86_64__)
+    if (!paging_init(cpu ? cpu->features_edx : 0))
+        serial_log("MEM", "x86_64-bootstrap-paging-attach-failed");
+    else
+        serial_log("MEM", "x86_64-bootstrap-PML4-ready");
+#else
     (void)paging_init(cpu ? cpu->features_edx : 0);
+#endif
     pit_init(1000);
 #ifdef PROCESS_BOOT_TEST
     cpu_sti();

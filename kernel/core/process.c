@@ -99,9 +99,15 @@ static uint32_t read_eflags(void) {
 #ifdef PROCESS_TEST
     return process_test_read_eflags();
 #else
+#if defined(__x86_64__)
+    uint64_t value;
+    __asm__ volatile ("pushfq; popq %0" : "=r"(value));
+    return (uint32_t)value;
+#else
     uint32_t value;
     __asm__ volatile ("pushfl; popl %0" : "=r"(value));
     return value;
+#endif
 #endif
 }
 
@@ -109,9 +115,15 @@ static uint32_t read_cr0(void) {
 #ifdef PROCESS_TEST
     return process_test_read_cr0();
 #else
+#if defined(__x86_64__)
+    uint64_t value;
+    __asm__ volatile ("mov %%cr0, %0" : "=r"(value));
+    return (uint32_t)value;
+#else
     uint32_t value;
     __asm__ volatile ("mov %%cr0, %0" : "=r"(value));
     return value;
+#endif
 #endif
 }
 
@@ -119,7 +131,12 @@ static void write_cr0(uint32_t value) {
 #ifdef PROCESS_TEST
     process_test_write_cr0(value);
 #else
+#if defined(__x86_64__)
+    uint64_t wide_value = value;
+    __asm__ volatile ("mov %0, %%cr0" : : "r"(wide_value) : "memory");
+#else
     __asm__ volatile ("mov %0, %%cr0" : : "r"(value) : "memory");
+#endif
 #endif
 }
 
@@ -127,9 +144,15 @@ static uint32_t read_cr4(void) {
 #ifdef PROCESS_TEST
     return process_test_read_cr4();
 #else
+#if defined(__x86_64__)
+    uint64_t value;
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(value));
+    return (uint32_t)value;
+#else
     uint32_t value;
     __asm__ volatile ("mov %%cr4, %0" : "=r"(value));
     return value;
+#endif
 #endif
 }
 
@@ -137,7 +160,12 @@ static void write_cr4(uint32_t value) {
 #ifdef PROCESS_TEST
     process_test_write_cr4(value);
 #else
+#if defined(__x86_64__)
+    uint64_t wide_value = value;
+    __asm__ volatile ("mov %0, %%cr4" : : "r"(wide_value) : "memory");
+#else
     __asm__ volatile ("mov %0, %%cr4" : : "r"(value) : "memory");
+#endif
 #endif
 }
 
@@ -211,9 +239,15 @@ static uint32_t read_cr2(void) {
 #ifdef PROCESS_TEST
     return process_test_read_cr2();
 #else
+#if defined(__x86_64__)
+    uint64_t address;
+    __asm__ volatile ("mov %%cr2, %0" : "=r"(address));
+    return (uint32_t)address;
+#else
     uint32_t address;
     __asm__ volatile ("mov %%cr2, %0" : "=r"(address));
     return address;
+#endif
 #endif
 }
 

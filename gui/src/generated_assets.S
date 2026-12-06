@@ -12,6 +12,7 @@
     .balign 4
 .endm
 
+embed_png cos_asset_c_os_logo_24, gui/assets/runtime/icons/c_os_logo_24.png
 embed_png cos_asset_files_icon, gui/assets/runtime/icons/icon_files.png
 embed_png cos_asset_browser_icon, gui/assets/runtime/icons/icon_browser.png
 embed_png cos_asset_browser_icon_76, gui/assets/runtime/icons/icon_browser_76.png

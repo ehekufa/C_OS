@@ -24,7 +24,11 @@ struct gdt_entry {
 
 struct gdt_ptr {
     uint16_t limit;
+#if defined(__x86_64__)
+    uint64_t base;
+#else
     uint32_t base;
+#endif
 } PACKED;
 
 void gdt_init(void);

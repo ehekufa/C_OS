@@ -15,7 +15,7 @@ PROFILE_BPP = 32
 
 
 def fail(message: str) -> None:
-    raise SystemExit(f"Vectras boot-profile check failed: {message}")
+    raise SystemExit(f"C_OS boot-profile check failed: {message}")
 
 
 def find_header(image: bytes, magic: int, alignment: int, limit: int) -> int:
@@ -29,14 +29,18 @@ def find_header(image: bytes, magic: int, alignment: int, limit: int) -> int:
     return offset
 
 
-def check_elf32_x86(image: bytes) -> None:
-    if len(image) < 52 or image[:4] != b"\x7fELF":
-        fail("kernel is not an ELF image")
-    if image[4] != 1 or image[5] != 1:
-        fail("kernel must be little-endian ELF32")
+def check_elf_arch(image: bytes) -> int:
+    if len(image) < 64 or image[:4] != b"\x7fELF":
+        fail("kernel is not a complete ELF image")
+    if image[5] != 1:
+        fail("kernel must be little-endian")
+    elf_class = image[4]
     machine = struct.unpack_from("<H", image, 18)[0]
-    if machine != 3:
-        fail(f"ELF machine is {machine}, expected EM_386 (3)")
+    if elf_class == 1 and machine == 3:
+        return 32
+    if elf_class == 2 and machine == 62:
+        return 64
+    fail(f"unsupported ELF class/machine pair: class={elf_class}, machine={machine}")
 
 
 def check_multiboot2(image: bytes) -> None:
@@ -102,8 +106,9 @@ def check_multiboot1(image: bytes) -> None:
         fail("Multiboot1 video request is not linear 1280x720x32")
 
 
-def check_grub_config(root: Path) -> None:
-    config_path = root / "iso/boot/grub/grub.cfg"
+def check_grub_config(root: Path, bits: int) -> None:
+    config_name = "grub-x86_64.cfg" if bits == 64 else "grub.cfg"
+    config_path = root / "iso/boot/grub" / config_name
     try:
         config = config_path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -112,6 +117,8 @@ def check_grub_config(root: Path) -> None:
         fail("GRUB mode order is not the low-overhead 1280x720 fallback list")
     if "set gfxpayload=keep" not in config:
         fail("GRUB must keep its graphics mode for the kernel")
+    if "multiboot2 /boot/kernel.elf" not in config:
+        fail(f"{config_name} must load the kernel with Multiboot2")
 
 
 def main() -> None:
@@ -124,11 +131,13 @@ def main() -> None:
         fail(f"cannot read {kernel_path}: {exc}")
 
     root = Path(__file__).resolve().parents[1]
-    check_elf32_x86(image)
-    check_multiboot1(image)
+    bits = check_elf_arch(image)
+    if bits == 32:
+        check_multiboot1(image)
     check_multiboot2(image)
-    check_grub_config(root)
-    print("Multiboot1/2 and 1280x720x32 GRUB requests verified (static check only).")
+    check_grub_config(root, bits)
+    protocols = "Multiboot1/2" if bits == 32 else "Multiboot2"
+    print(f"ELF{bits} {protocols} and 1280x720x32 GRUB requests verified (static check only).")
 
 
 if __name__ == "__main__":

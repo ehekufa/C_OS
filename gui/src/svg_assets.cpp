@@ -9,6 +9,8 @@
 namespace cos_svg {
 
 extern "C" {
+extern const uint8_t cos_asset_c_os_logo_24_start[];
+extern const uint8_t cos_asset_c_os_logo_24_end[];
 extern const uint8_t cos_asset_files_icon_start[];
 extern const uint8_t cos_asset_files_icon_end[];
 extern const uint8_t cos_asset_browser_icon_start[];
@@ -686,7 +688,9 @@ void init_assets(int scr_w, int scr_h) {
     render_cursor_pluto();
     render_android_pluto(&g_android_96_dsc, 96, false);
 
-    render_c_os_mark(&g_start_icon_dsc, 24);
+    if (!decode_png_to_dsc(&g_start_icon_dsc, cos_asset_c_os_logo_24_start,
+                           cos_asset_c_os_logo_24_end, 24, 24, false))
+        render_c_os_mark(&g_start_icon_dsc, 24);
     if (!decode_png_to_dsc(&g_ff_76_dsc, cos_asset_browser_icon_76_start,
                            cos_asset_browser_icon_76_end, 76, 76, false))
         render_firefox_pluto(&g_ff_76_dsc, 76, false);

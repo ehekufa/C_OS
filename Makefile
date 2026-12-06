@@ -6,10 +6,11 @@ CXX     := g++
 LD      := ld
 OBJCOPY := objcopy
 
-BUILD_DIR ?= build
+ARCH ?= i386
+BUILD_DIR ?= $(if $(filter i386,$(ARCH)),build,build/$(ARCH))
 ISO_STAGE := $(BUILD_DIR)/isodir
 KERNEL    := $(BUILD_DIR)/kernel.elf
-ISO       ?= c_os.iso
+ISO       ?= $(if $(filter i386,$(ARCH)),c_os.iso,c_os-$(ARCH).iso)
 PROCESS_BOOT_TEST ?= 0
 STORAGE_BOOT_TEST ?= 0
 VECTRAS_BOOT_TEST ?= 0
@@ -22,8 +23,35 @@ VECTRAS_BOOT_DIR := $(BUILD_DIR)/vectras-boot
 VECTRAS_BOOT_ISO := $(VECTRAS_BOOT_DIR)/vectras-boot.iso
 VECTRAS_CVBI := $(BUILD_DIR)/c_os-vectras.cvbi
 
-GCC_INC  := $(shell $(CC) -m32 -print-file-name=include)
-LIBGCC   := $(shell $(CC) -m32 -print-libgcc-file-name)
+ifeq ($(ARCH),i386)
+ARCH_FLAGS := -m32
+ARCH_LINKER := linker.ld
+ARCH_GRUB_CFG := iso/boot/grub/grub.cfg
+ARCH_QEMU := qemu-system-i386
+GUI_FP_FLAGS := -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387
+ARCH_ASM_SRCS := $(wildcard boot/*.S) $(wildcard kernel/core/*.S) gui/src/start_logo.S
+ARCH_KRN_C_SRCS := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)
+else ifeq ($(ARCH),x86_64)
+ARCH_FLAGS := -m64 -mno-red-zone
+ARCH_LINKER := arch/x86_64/linker.ld
+ARCH_GRUB_CFG := iso/boot/grub/grub-x86_64.cfg
+ARCH_QEMU := qemu-system-x86_64
+GUI_FP_FLAGS := -msse2 -mno-mmx -m80387 -mfpmath=387
+ARCH_ASM_SRCS := arch/x86_64/boot.S boot/fonts.S arch/x86_64/gdt_flush.S \
+                 arch/x86_64/interrupt.S $(wildcard kernel/core/*.S) \
+                 gui/src/start_logo.S
+ARCH_KRN_C_SRCS := $(filter-out kernel/core/gdt.c kernel/core/idt.c kernel/core/paging.c,\
+                       $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)) \
+                   arch/x86_64/gdt.c arch/x86_64/idt.c arch/x86_64/paging.c
+else
+$(error Unsupported ARCH '$(ARCH)'; use ARCH=i386 or ARCH=x86_64)
+endif
+
+GCC_INC  := $(shell $(CC) $(ARCH_FLAGS) -print-file-name=include)
+LIBGCC   := $(shell $(CC) $(ARCH_FLAGS) -print-libgcc-file-name)
+ifeq ($(ARCH),x86_64)
+KERNEL_SUPPORT_LIBS := $(LIBGCC)
+endif
 
 BASE_INC := -nostdinc -isystem $(GCC_INC) \
             -Ikernel/include -Ikernel/include/libc -Igui/include \
@@ -32,7 +60,7 @@ BASE_INC := -nostdinc -isystem $(GCC_INC) \
             -Ithird_party/mjs/src -Ithird_party/mjs/src/common -Ithird_party/mjs/src/frozen
 
 MBEDTLS_CONFIG := -DMBEDTLS_CONFIG_FILE='"mbedtls_config.h"'
-BASE_FLAGS := -m32 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -O2 $(MBEDTLS_CONFIG)
+BASE_FLAGS := $(ARCH_FLAGS) -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -O2 $(MBEDTLS_CONFIG)
 
 ifeq ($(PROCESS_BOOT_TEST),1)
 BASE_FLAGS += -DPROCESS_BOOT_TEST
@@ -50,9 +78,9 @@ endif
 KRN_FLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -mno-80387 -Wall -Wextra $(BASE_INC)
 
 # Native framebuffer GUI uses the initialized x87 FPU for stb_truetype glyph rasterization.
-GUI_FLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387 $(BASE_INC)
+GUI_FLAGS   := $(BASE_FLAGS) $(GUI_FP_FLAGS) $(BASE_INC)
 
-ASFLAGS      := -m32 -ffreestanding -nostdlib
+ASFLAGS      := $(ARCH_FLAGS) -ffreestanding -nostdlib
 KRN_CFLAGS   := $(KRN_FLAGS) -std=c11
 KRN_CXXFLAGS := $(KRN_FLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics
 LWIP_CFLAGS  := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -mno-80387 -Wall -Wextra -Wno-unused-parameter $(BASE_INC) -std=c11
@@ -65,15 +93,14 @@ LODEPNG_DEFS := -DLODEPNG_NO_COMPILE_PNG -DLODEPNG_NO_COMPILE_ENCODER \
                 -DLODEPNG_NO_COMPILE_DISK -DLODEPNG_NO_COMPILE_ANCILLARY_CHUNKS \
                 -DLODEPNG_NO_COMPILE_ERROR_TEXT
 
-LDFLAGS := -m elf_i386 -nostdlib -z max-page-size=0x1000 -T linker.ld
+LDFLAGS := -m $(if $(filter i386,$(ARCH)),elf_i386,elf_x86_64) -nostdlib -z max-page-size=0x1000 -T $(ARCH_LINKER)
 DEPFLAGS := -MMD -MP
 
-ASM_SRCS     := $(wildcard boot/*.S) $(wildcard kernel/core/*.S)
+ASM_SRCS     := $(ARCH_ASM_SRCS)
 ifeq ($(PROCESS_BOOT_TEST),1)
 ASM_SRCS += tests/process_smoke.S
 endif
-KRN_C_SRCS   := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c) \
-                third_party/lodepng/lodepng.c
+KRN_C_SRCS   := $(ARCH_KRN_C_SRCS) third_party/lodepng/lodepng.c
 KRN_CPP_SRCS := $(wildcard kernel/core/*.cpp)
 GUI_C_SRCS   := $(wildcard gui/src/*.c)
 GUI_CPP_SRCS := gui/src/light_renderer.cpp gui/src/web_page.cpp gui/src/native_browser.cpp \
@@ -189,7 +216,7 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 -include $(OBJS:.o=.d)
 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
-        test-ata test-storage test-stdio-format test-vectras-cvbi disk-image storage-boot-test \
+        test-ata test-storage test-stdio-format test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
         process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test \
         check-vectras-profile vectras-cvbi
 
@@ -211,6 +238,10 @@ $(BUILD_DIR)/kernel/%.o: kernel/%.c
 $(BUILD_DIR)/kernel/%.o: kernel/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(KRN_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/arch/%.o: arch/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(KRN_CFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gui/src/web_js.o: gui/src/web_js.c
 	@mkdir -p $(dir $@)
@@ -244,23 +275,24 @@ $(BUILD_DIR)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(GUI_CFLAGS) $(DEPFLAGS) -c $< -o $@
 
-$(KERNEL): $(OBJS) linker.ld
+$(KERNEL): $(OBJS) $(ARCH_LINKER)
 	@mkdir -p $(BUILD_DIR)
-	$(LD) $(LDFLAGS) -o $@ $(OBJS)
+	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(KERNEL_SUPPORT_LIBS)
 
 iso: $(ISO)
 
-$(ISO): $(KERNEL) iso/boot/grub/grub.cfg
+$(ISO): $(KERNEL) $(ARCH_GRUB_CFG) tools/check_multiboot_profile.py
 	python3 tools/check_multiboot_profile.py $(KERNEL)
 	@rm -rf $(ISO_STAGE)
 	@mkdir -p $(ISO_STAGE)/boot/grub
 	@cp $(KERNEL) $(ISO_STAGE)/boot/kernel.elf
-	@cp iso/boot/grub/grub.cfg $(ISO_STAGE)/boot/grub/grub.cfg
+	@cp $(ARCH_GRUB_CFG) $(ISO_STAGE)/boot/grub/grub.cfg
 	grub-mkrescue -o $(ISO) $(ISO_STAGE)
 
 vectras-cvbi: $(VECTRAS_CVBI)
 
 $(VECTRAS_CVBI): $(ISO) tools/package_vectras_cvbi.py
+	@test "$(ARCH)" = i386 || { echo "Vectras CVBI currently supports ARCH=i386 only"; exit 1; }
 	@mkdir -p $(dir $@)
 	python3 tools/package_vectras_cvbi.py --iso $(ISO) --output $@
 
@@ -273,12 +305,12 @@ process-boot-iso:
 	$(MAKE) PROCESS_BOOT_TEST=1 BUILD_DIR=$(PROCESS_BOOT_DIR) ISO=$(PROCESS_BOOT_ISO) iso
 
 process-boot-test: process-boot-iso
-	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
-	@set +e; timeout 30s qemu-system-i386 -cdrom $(PROCESS_BOOT_ISO) -m 256M \
+	@command -v $(ARCH_QEMU) >/dev/null 2>&1 || { echo "Missing dependency: $(ARCH_QEMU)"; exit 1; }
+	@set +e; timeout 30s $(ARCH_QEMU) -cdrom $(PROCESS_BOOT_ISO) -m 256M \
 		-vga std -display none -serial stdio -no-reboot \
 		-device isa-debug-exit,iobase=0xf4,iosize=0x04; status=$$?; \
-	if [ $$status -eq 33 ]; then echo "CPL3 boot smoke test passed"; \
-	else echo "CPL3 boot smoke test failed (emulator exit $$status)"; exit 1; fi
+	if [ $$status -eq 33 ]; then echo "$(ARCH) CPL3 boot smoke test passed"; \
+	else echo "$(ARCH) CPL3 boot smoke test failed (emulator exit $$status)"; exit 1; fi
 
 disk-image: $(QEMU_DISK)
 
@@ -287,11 +319,11 @@ $(QEMU_DISK):
 	truncate -s $(QEMU_DISK_SIZE) $@
 
 run: $(ISO) $(QEMU_DISK)
-	qemu-system-i386 -cdrom $(ISO) -m 256M -vga std -serial stdio \
+	$(ARCH_QEMU) -cdrom $(ISO) -m 256M -vga std -serial stdio \
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format test-vectras-cvbi
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format test-vectras-cvbi
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -308,6 +340,13 @@ test-paging:
 	@mkdir -p $(BUILD_DIR)/tests
 	$(CC) -std=c11 -O2 -Wall -Wextra -DPAGING_TEST -Ikernel/include tests/paging_test.c kernel/core/paging.c -o $(BUILD_DIR)/tests/paging_test
 	$(BUILD_DIR)/tests/paging_test
+
+test-paging-x86_64:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -no-pie -DPAGING_TEST -Ikernel/include \
+		tests/paging_x86_64_test.c arch/x86_64/paging.c \
+		-o $(BUILD_DIR)/tests/paging_x86_64_test
+	$(BUILD_DIR)/tests/paging_x86_64_test
 
 test-process:
 	@mkdir -p $(BUILD_DIR)/tests
@@ -361,6 +400,7 @@ test-vectras-cvbi:
 	python3 -m unittest discover -s tests -p 'test_vectras_cvbi.py' -v
 
 storage-boot-test:
+	@test "$(ARCH)" = i386 || { echo "storage-boot-test currently supports ARCH=i386 only"; exit 1; }
 	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
 	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
 	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
@@ -371,6 +411,7 @@ storage-boot-test:
 	bash tools/storage_boot_test.sh "$(STORAGE_BOOT_ISO)" "$(STORAGE_BOOT_DISK)"
 
 vectras-boot-iso:
+	@test "$(ARCH)" = i386 || { echo "Vectras boot profile currently supports ARCH=i386 only"; exit 1; }
 	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
 	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
 	$(MAKE) VECTRAS_BOOT_TEST=1 BUILD_DIR=$(VECTRAS_BOOT_DIR) ISO=$(VECTRAS_BOOT_ISO) iso

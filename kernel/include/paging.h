@@ -15,7 +15,7 @@ extern "C" {
 
 typedef struct paging_space paging_space_t;
 
-/* Builds supervisor-only identity mappings and enables 4 MiB pages when supported. */
+/* Attaches the architecture's supervisor identity map and enables paging support. */
 bool paging_init(uint32_t cpu_features_edx);
 bool paging_is_active(void);
 bool paging_user_address_valid(uint32_t address);

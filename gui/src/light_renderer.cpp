@@ -5,6 +5,8 @@
 #include "math.h"
 
 extern "C" {
+extern const uint8_t cos_start_logo_32_start[];
+extern const uint8_t cos_start_logo_32_end[];
 extern const uint8_t font_ubuntu_regular_start[];
 extern const uint8_t font_ubuntu_regular_end[];
 extern const uint8_t font_ubuntu_medium_start[];
@@ -232,6 +234,17 @@ static void icon_round_box(IconSurface* s, int x, int y, int w, int h,
     }
 }
 
+static bool load_start_logo(IconSurface* surface) {
+    if (!surface || (size_t)(cos_start_logo_32_end - cos_start_logo_32_start) !=
+                    ICON_SIDE * ICON_SIDE * 4U) return false;
+    for (int i = 0; i < ICON_SIDE * ICON_SIDE; ++i) {
+        const uint8_t* px = cos_start_logo_32_start + i * 4;
+        surface->pixel[i] = ((uint32_t)px[3] << 24) | ((uint32_t)px[0] << 16) |
+                            ((uint32_t)px[1] << 8) | px[2];
+    }
+    return true;
+}
+
 static void build_icon_cache() {
     static const uint32_t tile[ICON_COUNT] = {
         0x38204DU, 0x643A8AU, 0x2F6FADU, 0x386AC2U, 0x63357DU,
@@ -240,6 +253,8 @@ static void build_icon_cache() {
     for (int i = 0; i < ICON_COUNT; ++i) {
         IconSurface* s = &g_icons[i];
         for (int p = 0; p < ICON_SIDE * ICON_SIDE; ++p) s->pixel[p] = 0;
+        /* Keep a procedural fallback, but prefer the supplied C_OS logo artwork. */
+        if (i == ICON_START && load_start_logo(s)) continue;
         icon_circle(s, 16, 16, 15, icon_rgba(tile[i]));
         uint32_t white = icon_rgba(0xFFF7FFU);
         uint32_t dark = icon_rgba(0x1B1830U);
