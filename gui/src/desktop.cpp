@@ -608,12 +608,24 @@ static void invalidate() {
     cos_gfx::invalidate_all();
 }
 
+static void invalidate_clock() {
+    /* Clock/date occupy only the right side of the taskbar; avoid repainting the wallpaper. */
+    cos_gfx::invalidate({g_screen_w - 140, g_screen_h - PANEL_H, 84, PANEL_H});
+}
+
 static void invalidate_pointer_at(int x, int y) {
     cos_gfx::invalidate({x - 2, y - 2, 20, 26});
 }
 
 static void invalidate_window_at(int x, int y, int w, int h) {
     cos_gfx::invalidate({x - 8, y - 8, w + 16, h + 16});
+}
+
+static void invalidate_window(int index) {
+    if (index < 0 || index >= APP_COUNT) return;
+    const WindowState& window = g_windows[index];
+    if (!window.open || window.minimized) return;
+    invalidate_window_at(window.x, window.y, window.w, window.h);
 }
 
 static void refresh_theme_internal() {
@@ -965,13 +977,19 @@ void run_loop() {
         cos_apps::tick();
         uint32_t second = pit_get_seconds();
         bool clock_changed = second != g_last_clock_second;
-        if (clock_changed) update_clock();
+        if (clock_changed) {
+            update_clock();
+            invalidate_clock();
+        }
         bool monitor_changed = g_active_app == ICON_SYSMON && second != g_last_sysmon_second;
-        if (monitor_changed) g_last_sysmon_second = second;
+        if (monitor_changed) {
+            g_last_sysmon_second = second;
+            invalidate_window(ICON_SYSMON);
+        }
+        if (browser_changed) invalidate_window(ICON_BROWSER);
         handle_mouse();
         key_event_t ev;
         while (keyboard_poll(&ev)) handle_key(ev);
-        if (browser_changed || clock_changed || monitor_changed) invalidate();
         cos_gfx::paint_dirty(draw_scene, nullptr);
         report_desktop_redraws();
         if (first_frame) {
