@@ -1,5 +1,6 @@
 #include "cpu.h"
 #include "io.h"
+#include "serial.h"
 #include "string.h"
 
 extern void asm_cpuid(uint32_t leaf, uint32_t subleaf,
@@ -68,6 +69,7 @@ const cpu_info_t* cpu_get_info(void) {
 }
 
 void system_reboot(void) {
+    serial_log("RESET", "reboot-requested");
     cpu_cli();
     uint8_t good = 0x02;
     int guard = 100000;
@@ -79,6 +81,7 @@ void system_reboot(void) {
 }
 
 void system_poweroff(void) {
+    serial_log("RESET", "poweroff-requested");
     cpu_cli();
     /* QEMU / Bochs / VirtualBox ACPI poweroff ports */
     outw(0x604,  0x2000);

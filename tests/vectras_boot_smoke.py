@@ -178,6 +178,8 @@ def run_boot_phase(iso: Path, qemu: str, bios: Path | None, disk_path: Path, roo
 
                 wait_for_marker("desktop-first-frame", serial_log, process, timeout)
                 serial = read_text(serial_log)
+                if "[C_OS:GUI] desktop-first-frame" not in serial:
+                    raise RuntimeError("serial diagnostics did not report the first desktop frame")
                 if not first_run and (
                     "[VECTRAS-BOOT] installer-page-0" in serial or
                     "[VECTRAS-BOOT] oobe-page-0" in serial

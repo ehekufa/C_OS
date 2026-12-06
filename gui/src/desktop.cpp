@@ -13,6 +13,7 @@
 #include "vfs.h"
 #include "string.h"
 #include "stdio.h"
+#include "serial.h"
 #include "vectras_boot_test.h"
 
 SystemTheme g_theme = {
@@ -903,11 +904,13 @@ void save_language_preference() {
 }
 
 void init(int scr_w, int scr_h) {
+    serial_log("GUI", "desktop-init-start");
     g_screen_w = scr_w > 0 ? scr_w : 1280;
     g_screen_h = scr_h > 0 ? scr_h : 720;
     if (!cos_gfx::init((void*)vbe_get_mode()->fb_ptr, g_screen_w, g_screen_h,
                        vbe_get_mode()->pitch, vbe_get_mode()->bpp,
                        vbe_get_mode()->is_bgr)) {
+        serial_log("GUI", "desktop-init-renderer-failed");
         return;
     }
     load_theme_preferences();
@@ -928,13 +931,16 @@ void init(int scr_w, int scr_h) {
     cos_apps::init();
     cos_browser::init();
     invalidate();
+    serial_log("GUI", "desktop-init-done");
 }
 
 void run_loop() {
-    if (!g_initialized) return;
-#ifdef VECTRAS_BOOT_TEST
-    bool test_first_frame = true;
-#endif
+    if (!g_initialized) {
+        serial_log("GUI", "desktop-loop-not-started");
+        return;
+    }
+    serial_log("GUI", "desktop-loop-enter");
+    bool first_frame = true;
     for (;;) {
         network_poll();
         bool browser_changed = cos_browser::tick();
@@ -949,12 +955,13 @@ void run_loop() {
         while (keyboard_poll(&ev)) handle_key(ev);
         if (browser_changed || clock_changed || monitor_changed) invalidate();
         cos_gfx::paint_dirty(draw_scene, nullptr);
+        if (first_frame) {
+            serial_log("GUI", "desktop-first-frame");
 #ifdef VECTRAS_BOOT_TEST
-        if (test_first_frame) {
             vectras_boot_test_report("desktop-first-frame");
-            test_first_frame = false;
-        }
 #endif
+            first_frame = false;
+        }
         __asm__ volatile("hlt");
     }
 }
