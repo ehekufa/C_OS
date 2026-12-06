@@ -36,7 +36,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --privileged --rm \
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          build_log="$GITHUB_WORKSPACE/out/archiso-build.log"
+          if ! docker run --privileged --rm \
             --volume "$GITHUB_WORKSPACE:/workspace" \
             --workdir /workspace \
             archlinux:base-devel \
@@ -44,7 +46,17 @@ jobs:
               pacman -Syu --noconfirm --needed archiso python libarchive xorriso
               make clean
               make verify-iso
-            '
+            ' 2>&1 | tee "$build_log"; then
+            {
+              echo "### Archiso build failed"
+              echo '```text'
+              tail -n 100 "$build_log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            excerpt="$(tail -n 100 "$build_log" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+            echo "::error title=Archiso build output::${excerpt}"
+            exit 1
+          fi
 
       - name: Upload live ISO
         uses: actions/upload-artifact@v4
