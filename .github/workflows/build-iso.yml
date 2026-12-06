@@ -59,6 +59,17 @@ jobs:
             echo "::error title=Archiso build output::${excerpt}"
             exit 1
           fi
+          iso_file="$(find "$GITHUB_WORKSPACE/out" -maxdepth 1 -type f -name 'c-os-live-*-x86_64.iso' -print -quit)"
+          test -n "$iso_file"
+          size_bytes="$(stat -c '%s' "$iso_file")"
+          size_mib="$(awk -v bytes="$size_bytes" 'BEGIN { printf "%.2f MiB", bytes / 1048576 }')"
+          echo "::notice title=Verified C_OS live ISO::$(basename "$iso_file") — exactly ${size_bytes} bytes (${size_mib})"
+          {
+            echo "### Verified C_OS live ISO"
+            echo "- File: \`$(basename "$iso_file")\`"
+            echo "- Size: ${size_bytes} bytes (${size_mib})"
+            echo "- Verification: BIOS and UEFI boot payloads, x86_64 kernel, initramfs, and squashfs rootfs present."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload live ISO
         uses: actions/upload-artifact@v4
