@@ -32,7 +32,9 @@ GUI_FP_FLAGS := -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387
 ARCH_ASM_SRCS := $(wildcard boot/*.S) $(wildcard kernel/core/*.S) gui/src/start_logo.S
 ARCH_KRN_C_SRCS := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)
 else ifeq ($(ARCH),x86_64)
-ARCH_FLAGS := -m64 -mno-red-zone
+# Keep generated instructions at the architectural x86-64 baseline; QEMU's default CPU
+# and real target systems do not necessarily provide newer BMI/AVX extensions.
+ARCH_FLAGS := -m64 -march=x86-64 -mno-red-zone
 ARCH_LINKER := arch/x86_64/linker.ld
 ARCH_GRUB_CFG := iso/boot/grub/grub-x86_64.cfg
 ARCH_QEMU := qemu-system-x86_64
