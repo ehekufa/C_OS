@@ -2,19 +2,7 @@
 #define COS_LVGL_HPP
 
 #include "lvgl/lvgl.h"
-#include "theme.hpp"
-
-enum AppIconId {
-    ICON_MATERIAL_YOU = 0,
-    ICON_BROWSER,      /* Mozilla Firefox (LVGL + PlutoVG) */
-    ICON_FILES,
-    ICON_MUSIC,
-    ICON_EDITOR,
-    ICON_APPCENTER,
-    ICON_SETTINGS,
-    ICON_TERMINAL,
-    ICON_SYSMON
-};
+#include "desktop.hpp"
 
 namespace cos_lvgl {
 
@@ -69,8 +57,8 @@ const lv_image_dsc_t*  star_18(bool filled);
 
 namespace cos_apps {
 
-void build_material_you(lv_obj_t* content_root);
-void restyle_material_you();
+void build_showcase(lv_obj_t* content_root);
+void restyle_showcase();
 
 void build_firefox(lv_obj_t* content_root);
 void firefox_navigate(const char* url);

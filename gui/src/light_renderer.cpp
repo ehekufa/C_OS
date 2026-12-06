@@ -234,62 +234,66 @@ static void icon_round_box(IconSurface* s, int x, int y, int w, int h,
 
 static void build_icon_cache() {
     static const uint32_t tile[ICON_COUNT] = {
-        0x182B47U, 0x5469D4U, 0x1687D9U, 0xD89B31U, 0x8558B4U,
-        0x258B72U, 0x3D63B8U, 0x607D8BU, 0x28364BU, 0x2F7797U
+        0x38204DU, 0x643A8AU, 0x2F6FADU, 0x386AC2U, 0x63357DU,
+        0x8C376FU, 0x42579FU, 0x655481U, 0x29253EU, 0x3D66A5U
     };
     for (int i = 0; i < ICON_COUNT; ++i) {
         IconSurface* s = &g_icons[i];
         for (int p = 0; p < ICON_SIDE * ICON_SIDE; ++p) s->pixel[p] = 0;
-        icon_round_box(s, 0, 0, ICON_SIDE, ICON_SIDE, 8, icon_rgba(tile[i]));
-        uint32_t white = icon_rgba(0xFFFFFFU);
-        uint32_t dark = icon_rgba(0x152238U);
+        icon_circle(s, 16, 16, 15, icon_rgba(tile[i]));
+        uint32_t white = icon_rgba(0xFFF7FFU);
+        uint32_t dark = icon_rgba(0x1B1830U);
         switch ((IconId)i) {
             case ICON_START:
-                icon_round_box(s, 8, 8, 7, 7, 1, icon_rgba(0x9BCBFFU));
-                icon_round_box(s, 17, 8, 7, 7, 1, white);
-                icon_round_box(s, 8, 17, 7, 7, 1, white);
-                icon_round_box(s, 17, 17, 7, 7, 1, icon_rgba(0x9BCBFFU));
+                /* C_OS orbit mark: a violet ring with cyan and rose satellites. */
+                icon_circle(s, 16, 16, 11, icon_rgba(0xD18CFFU));
+                icon_circle(s, 16, 16, 7, icon_rgba(tile[i]));
+                icon_round_box(s, 18, 9, 14, 15, 5, icon_rgba(tile[i]));
+                icon_circle(s, 22, 16, 3, icon_rgba(0x64D5F2U));
+                icon_circle(s, 13, 16, 2, white);
+                icon_circle(s, 10, 8, 2, icon_rgba(0xFF91D7U));
                 break;
-            case ICON_MATERIAL:
-                icon_circle(s, 16, 16, 10, icon_rgba(0xF8D56BU));
-                icon_circle(s, 16, 16, 5, icon_rgba(0xFFFAE7U));
-                icon_line(s, 16, 5, 16, 27, white, 2);
-                icon_line(s, 6, 12, 26, 20, white, 2);
+            case ICON_SHOWCASE:
+                icon_circle(s, 16, 16, 10, icon_rgba(0x75D7F0U));
+                icon_circle(s, 16, 16, 7, icon_rgba(tile[i]));
+                icon_ring(s, 16, 16, 5, 1, white);
+                icon_line(s, 16, 8, 16, 24, white, 2);
+                icon_circle(s, 23, 10, 2, icon_rgba(0xFF91D7U));
                 break;
             case ICON_BROWSER:
-                icon_circle(s, 16, 16, 11, icon_rgba(0xD9F1FFU));
-                icon_ring(s, 16, 16, 9, 2, icon_rgba(0x2476D2U));
-                icon_line(s, 7, 16, 25, 16, icon_rgba(0x2476D2U), 2);
-                icon_line(s, 11, 8, 21, 24, icon_rgba(0xEF4D57U), 3);
+                icon_circle(s, 16, 16, 11, icon_rgba(0xEAF9FFU));
+                icon_ring(s, 16, 16, 9, 2, icon_rgba(0x3954AEU));
+                icon_line(s, 7, 16, 25, 16, icon_rgba(0x3954AEU), 2);
+                icon_line(s, 11, 8, 21, 24, icon_rgba(0xE46BC1U), 3);
                 break;
             case ICON_FILES:
-                icon_round_box(s, 6, 11, 21, 15, 3, icon_rgba(0xF9D36AU));
-                icon_round_box(s, 7, 8, 10, 6, 2, icon_rgba(0xFFE59BU));
-                icon_line(s, 9, 17, 24, 17, icon_rgba(0xA76D1FU), 1);
+                icon_round_box(s, 6, 11, 21, 15, 3, icon_rgba(0x9BE9FFU));
+                icon_round_box(s, 7, 8, 10, 6, 2, icon_rgba(0xD4F7FFU));
+                icon_line(s, 9, 17, 24, 17, icon_rgba(0x29528AU), 1);
                 break;
             case ICON_MUSIC:
                 icon_line(s, 13, 7, 23, 5, white, 2);
                 icon_line(s, 23, 5, 23, 21, white, 2);
                 icon_line(s, 13, 9, 13, 24, white, 2);
-                icon_circle(s, 10, 24, 4, icon_rgba(0xFFFFFFU));
-                icon_circle(s, 20, 21, 4, icon_rgba(0xFFFFFFU));
-                icon_circle(s, 10, 24, 2, icon_rgba(0x70449BU));
-                icon_circle(s, 20, 21, 2, icon_rgba(0x70449BU));
+                icon_circle(s, 10, 24, 4, white);
+                icon_circle(s, 20, 21, 4, white);
+                icon_circle(s, 10, 24, 2, icon_rgba(0x6E4AA6U));
+                icon_circle(s, 20, 21, 2, icon_rgba(0x6E4AA6U));
                 break;
             case ICON_EDITOR:
                 icon_round_box(s, 8, 5, 17, 22, 3, white);
-                icon_line(s, 11, 11, 21, 11, icon_rgba(0x5B84C8U), 1);
-                icon_line(s, 11, 16, 21, 16, icon_rgba(0x5B84C8U), 1);
-                icon_line(s, 11, 21, 19, 21, icon_rgba(0x5B84C8U), 1);
+                icon_line(s, 11, 11, 21, 11, icon_rgba(0x7650B5U), 1);
+                icon_line(s, 11, 16, 21, 16, icon_rgba(0x7650B5U), 1);
+                icon_line(s, 11, 21, 19, 21, icon_rgba(0x7650B5U), 1);
                 break;
             case ICON_STORE:
                 icon_round_box(s, 7, 12, 19, 15, 3, white);
-                icon_line(s, 11, 14, 11, 9, icon_rgba(0xC8DBFFU), 2);
-                icon_line(s, 22, 14, 22, 9, icon_rgba(0xC8DBFFU), 2);
-                icon_line(s, 11, 9, 22, 9, icon_rgba(0xC8DBFFU), 2);
+                icon_line(s, 11, 14, 11, 9, icon_rgba(0xA5E8F6U), 2);
+                icon_line(s, 22, 14, 22, 9, icon_rgba(0xA5E8F6U), 2);
+                icon_line(s, 11, 9, 22, 9, icon_rgba(0xA5E8F6U), 2);
                 break;
             case ICON_SETTINGS:
-                icon_circle(s, 16, 16, 10, icon_rgba(0xD5E0E9U));
+                icon_circle(s, 16, 16, 10, icon_rgba(0xDDD4F3U));
                 icon_circle(s, 16, 16, 4, icon_rgba(tile[i]));
                 for (int k = 0; k < 8; ++k) {
                     int ax = 16, ay = 16;
@@ -312,13 +316,13 @@ static void build_icon_cache() {
                 icon_round_box(s, 5, 7, 22, 18, 3, dark);
                 icon_line(s, 9, 12, 13, 16, white, 2);
                 icon_line(s, 13, 16, 9, 20, white, 2);
-                icon_line(s, 16, 20, 22, 20, icon_rgba(0x80D5B6U), 2);
+                icon_line(s, 16, 20, 22, 20, icon_rgba(0x75D7F0U), 2);
                 break;
             case ICON_MONITOR:
-                icon_round_box(s, 5, 6, 22, 16, 3, icon_rgba(0xDFF5FFU));
-                icon_line(s, 9, 18, 13, 14, icon_rgba(0x178BCEU), 2);
-                icon_line(s, 13, 14, 17, 17, icon_rgba(0x178BCEU), 2);
-                icon_line(s, 17, 17, 23, 10, icon_rgba(0x178BCEU), 2);
+                icon_round_box(s, 5, 6, 22, 16, 3, icon_rgba(0xEFF8FFU));
+                icon_line(s, 9, 18, 13, 14, icon_rgba(0x3477C7U), 2);
+                icon_line(s, 13, 14, 17, 17, icon_rgba(0x3477C7U), 2);
+                icon_line(s, 17, 17, 23, 10, icon_rgba(0x3477C7U), 2);
                 icon_line(s, 16, 22, 16, 27, white, 2);
                 icon_line(s, 10, 27, 22, 27, white, 2);
                 break;
@@ -731,6 +735,47 @@ void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, Fon
                 for (int col = 0; col < glyph->width; ++col) {
                     uint8_t alpha = glyph->bitmap[row * glyph->width + col];
                     if (alpha) put_pixel(gx + col, gy + row, rgb, alpha);
+                }
+            }
+        }
+        pen += glyph->advance;
+        previous = cp;
+    }
+}
+
+void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
+                          uint32_t rgb, FontFace face) {
+    if (!g_fb || !utf8 || face > FONT_MONO) return;
+    if (pixel_size < 6) pixel_size = 6;
+    if (pixel_size > 64) pixel_size = 64;
+    FontFaceData* f = &g_fonts[(int)face];
+    if (!f->ready) return;
+    float scale = stbtt_ScaleForPixelHeight(&f->info, (float)pixel_size);
+    int baseline_offset = (int)(scale * f->ascent + 0.5f);
+    int line_height = font_line_height(pixel_size, face);
+    float pen = 0.0f;
+    uint32_t previous = 0;
+    const char* p = utf8;
+    while (*p) {
+        uint32_t cp = utf8_next(p);
+        if (cp == '\n') {
+            pen = 0.0f;
+            previous = 0;
+            continue;
+        }
+        GlyphEntry* glyph = glyph_get(face, pixel_size, cp);
+        if (!glyph) continue;
+        if (previous) pen += kerning(face, pixel_size, previous, cp);
+        int glyph_x = (int)(pen + 0.5f) + glyph->x_offset;
+        int glyph_y = baseline_offset + glyph->y_offset;
+        if (glyph->bitmap && glyph->width > 0 && glyph->height > 0) {
+            for (int row = 0; row < glyph->height; ++row) {
+                for (int col = 0; col < glyph->width; ++col) {
+                    uint8_t alpha = glyph->bitmap[row * glyph->width + col];
+                    if (!alpha) continue;
+                    int rotated_x = x + line_height - 1 - (glyph_y + row);
+                    int rotated_y = y + glyph_x + col;
+                    put_pixel(rotated_x, rotated_y, rgb, alpha);
                 }
             }
         }

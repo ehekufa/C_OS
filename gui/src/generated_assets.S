@@ -12,9 +12,6 @@
     .balign 4
 .endm
 
-embed_png cos_asset_wallpaper, gui/assets/runtime/wallpaper_windows_11.png
-embed_png cos_asset_start_icon, gui/assets/runtime/icons/icon_start.png
-embed_png cos_asset_material_you_icon, gui/assets/runtime/icons/icon_material_you.png
 embed_png cos_asset_files_icon, gui/assets/runtime/icons/icon_files.png
 embed_png cos_asset_browser_icon, gui/assets/runtime/icons/icon_browser.png
 embed_png cos_asset_browser_icon_76, gui/assets/runtime/icons/icon_browser_76.png

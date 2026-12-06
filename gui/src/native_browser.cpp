@@ -1,5 +1,6 @@
 #include "native_browser.hpp"
 #include "cos_gfx.hpp"
+#include "theme.hpp"
 #include "web_page.hpp"
 #include "http_client.h"
 #include "network.h"
@@ -256,35 +257,40 @@ static void draw_wrapped_document(const char* text, int x, int y, int width,
     if (scroll > max_scroll) scroll = max_scroll;
     if (scroll < 0) scroll = 0;
     for (int i = 0; i < visible && scroll + i < g_line_count; ++i)
-        cos_gfx::draw_text(x, y + i * line_h, g_lines[scroll + i], size, 0x28364BU);
+        cos_gfx::draw_text(x, y + i * line_h, g_lines[scroll + i], size,
+                           rgb(g_theme.text_color()));
 }
 
 static void draw_button(int x, int y, int width, int height, const char* label,
                         bool active, bool disabled = false) {
-    uint32_t bg = active ? 0xDCE8FCU : 0xF5F7FAU;
-    if (disabled) bg = 0xECEFF3U;
-    cos_gfx::fill_round_rect({x, y, width, height}, 8, bg);
-    cos_gfx::stroke_round_rect({x, y, width, height}, 8, 0xD1D8E0U, 1);
+    uint32_t bg = active ? rgb(g_theme.accent_tint()) : rgb(g_theme.surface_high());
+    if (disabled) bg = rgb(g_theme.surface_raised());
+    const int radius = 5;
+    cos_gfx::fill_round_rect({x, y, width, height}, radius, bg);
+    cos_gfx::stroke_round_rect({x, y, width, height}, radius, rgb(g_theme.outline_soft()), 1);
     int tw = cos_gfx::text_width(label, 13);
     int th = cos_gfx::font_line_height(13);
     cos_gfx::draw_text(x + (width - tw) / 2, y + (height - th) / 2,
-                       label, 13, disabled ? 0x8793A0U : 0x26364AU,
+                       label, 13, disabled ? rgb(g_theme.muted_text()) : rgb(g_theme.text_color()),
                        cos_gfx::FONT_MEDIUM);
 }
 
 static void draw_home(int x, int y, int width, int height) {
-    cos_gfx::draw_text(x, y, "Welcome to C_OS Browser", 24, 0x182A43U, cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x, y, "Welcome to C_OS Browser", 24,
+                       rgb(g_theme.text_color()), cos_gfx::FONT_MEDIUM);
     cos_gfx::draw_text(x, y + 40, "A lightweight native browser for the C_OS live session.",
-                       14, 0x637286U);
+                       14, rgb(g_theme.muted_text()));
     cos_gfx::draw_text(x, y + 84, "Type an HTTP or HTTPS address above, or enter a search phrase.",
-                       14, 0x35465AU);
-    cos_gfx::draw_text(x, y + 132, "Examples", 15, 0x26364AU, cos_gfx::FONT_MEDIUM);
-    cos_gfx::fill_round_rect({x, y + 160, min_i(width - 4, 430), 40}, 10, 0xEFF4FCU);
-    cos_gfx::draw_text(x + 12, y + 171, "http://example.com", 14, 0x2861B0U);
-    cos_gfx::fill_round_rect({x, y + 211, min_i(width - 4, 430), 40}, 10, 0xEFF4FCU);
-    cos_gfx::draw_text(x + 12, y + 222, "http://neverssl.com", 14, 0x2861B0U);
+                       14, rgb(g_theme.text_color()));
+    cos_gfx::draw_text(x, y + 132, "Examples", 15, rgb(g_theme.text_color()), cos_gfx::FONT_MEDIUM);
+    cos_gfx::fill_round_rect({x, y + 160, min_i(width - 4, 430), 40}, 4,
+                              rgb(g_theme.surface_high()));
+    cos_gfx::draw_text(x + 12, y + 171, "http://example.com", 14, rgb(g_theme.accent_color()));
+    cos_gfx::fill_round_rect({x, y + 211, min_i(width - 4, 430), 40}, 4,
+                              rgb(g_theme.surface_high()));
+    cos_gfx::draw_text(x + 12, y + 222, "http://neverssl.com", 14, rgb(g_theme.accent_color()));
     cos_gfx::draw_text(x, y + 278, "Note: network access depends on the Vectras/QEMU network device.",
-                       13, 0x7A8795U);
+                       13, rgb(g_theme.muted_text()));
     (void)height;
 }
 
@@ -356,9 +362,9 @@ bool tick() {
 void draw(int x, int y, int width, int height) {
     if (!g_browser.initialized) init();
     if (width < 100 || height < 100) return;
-    uint32_t surface = 0xFFFDFEFFU;
-    uint32_t ink = 0xFF1D1B20U;
-    uint32_t muted = 0xFF49454FU;
+    uint32_t surface = g_theme.surface_color();
+    uint32_t ink = g_theme.text_color();
+    uint32_t muted = g_theme.muted_text();
     cos_gfx::fill_rect({x, y, width, height}, rgb(surface));
 
     const int pad = 10;
@@ -374,16 +380,18 @@ void draw(int x, int y, int width, int height) {
 
     const int address_x = x + pad + 180;
     const int address_w = max_i(80, width - (pad * 2 + 180 + 54));
-    cos_gfx::fill_round_rect({address_x, row_y, address_w, button_h}, 10,
-                              g_browser.address_focused ? 0xFFF9EFFFU : 0xFFF2F4F7U);
-    cos_gfx::stroke_round_rect({address_x, row_y, address_w, button_h}, 10,
-                                g_browser.address_focused ? 0xFF6750A4U : 0xFFD4D9E0U, 1);
+    cos_gfx::fill_round_rect({address_x, row_y, address_w, button_h}, 5,
+                              g_browser.address_focused ? rgb(g_theme.accent_tint())
+                                                       : rgb(g_theme.surface_high()));
+    cos_gfx::stroke_round_rect({address_x, row_y, address_w, button_h}, 5,
+                                g_browser.address_focused ? rgb(g_theme.accent_color())
+                                                         : rgb(g_theme.outline_soft()), 1);
     const char* address = g_browser.address[0] ? g_browser.address : "Search or enter an address";
     cos_gfx::draw_text(address_x + 12, row_y + 10, address, 13,
-                       g_browser.address[0] ? 0xFF26364AU : 0xFF7B8794U);
+                       g_browser.address[0] ? rgb(ink) : rgb(muted));
     if (g_browser.address_focused && (pit_get_ticks() / 500U) % 2U == 0) {
         int caret_x = address_x + 12 + cos_gfx::text_width(g_browser.address, 13);
-        cos_gfx::fill_rect({caret_x, row_y + 8, 1, 19}, 0xFF6750A4U);
+        cos_gfx::fill_rect({caret_x, row_y + 8, 1, 19}, rgb(g_theme.accent_color()));
     }
     draw_button(x + width - pad - 42, row_y, 42, button_h, "Go", true);
 
@@ -400,8 +408,10 @@ void draw(int x, int y, int width, int height) {
     const int card_h = height - 86;
     const int card_x = x + pad;
     const int card_w = width - pad * 2;
-    cos_gfx::fill_round_rect({card_x, card_y, card_w, card_h}, 14, 0xFFF7F8FAU);
-    cos_gfx::stroke_round_rect({card_x, card_y, card_w, card_h}, 14, 0xFFE0E3E8U, 1);
+    cos_gfx::fill_round_rect({card_x, card_y, card_w, card_h}, 6,
+                              rgb(g_theme.surface_raised()));
+    cos_gfx::stroke_round_rect({card_x, card_y, card_w, card_h}, 6,
+                                rgb(g_theme.outline_soft()), 1);
     int inner_x = card_x + 18;
     int inner_y = card_y + 16;
     int inner_w = card_w - 36;
@@ -419,12 +429,14 @@ void draw(int x, int y, int width, int height) {
         int link_y = text_y + text_h + 10;
         for (int i = 0; i < cos_web::link_count() && i < 4; ++i) {
             bool selected = i == g_browser.selected_link;
-            cos_gfx::fill_round_rect({inner_x, link_y + i * 25, inner_w, 22}, 6,
-                                      selected ? 0xFFDCE8FCU : 0xFFEFF3F8U);
+            cos_gfx::fill_round_rect({inner_x, link_y + i * 25, inner_w, 22}, 4,
+                                      selected ? rgb(g_theme.accent_tint())
+                                               : rgb(g_theme.surface_high()));
             char link_line[128];
             snprintf(link_line, sizeof(link_line), "%u. %s", (unsigned)(i + 1), cos_web::link_text(i));
             cos_gfx::draw_text(inner_x + 8, link_y + i * 25 + 4, link_line, 12,
-                               selected ? 0xFF245C9AU : 0xFF386A9EU);
+                               selected ? rgb(g_theme.on_accent_tint())
+                                        : rgb(g_theme.accent_color()));
         }
     } else {
         cos_gfx::draw_text(inner_x, inner_y, "No page loaded", 18, rgb(ink), cos_gfx::FONT_MEDIUM);
@@ -434,7 +446,7 @@ void draw(int x, int y, int width, int height) {
         if (http_client_is_secure()) {
             cos_gfx::draw_text(inner_x, inner_y + 90,
                                "HTTPS requires the TLS/network profile to be available in this VM.",
-                               12, 0xFF7B4A45U);
+                               12, rgb(g_theme.error_color()));
         }
     }
 }

@@ -615,7 +615,25 @@ static void render_remote_web_page(lv_obj_t* vp, const char* url, bool dark,
     lv_obj_set_style_text_color(address, lv_color_hex(fg_sub), 0);
 
     if (cos_web::has_document()) {
-        cos_web::render(vp, dark, f, on_nav_link_cb);
+        lv_obj_t* body = lv_label_create(vp);
+        lv_obj_set_width(body, lv_pct(100));
+        lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(body, cos_web::document_text());
+        lv_obj_set_style_text_font(body, f.reg_14, 0);
+        lv_obj_set_style_text_color(body, lv_color_hex(fg_main), 0);
+
+        for (int i = 0; i < cos_web::link_count(); ++i) {
+            const char* url_text = cos_web::link_url(i);
+            if (!url_text || !url_text[0]) continue;
+            lv_obj_t* link = lv_label_create(vp);
+            lv_obj_set_width(link, lv_pct(100));
+            lv_label_set_long_mode(link, LV_LABEL_LONG_WRAP);
+            lv_label_set_text(link, cos_web::link_text(i));
+            lv_obj_set_style_text_font(link, f.reg_14, 0);
+            lv_obj_set_style_text_color(link, lv_color_hex(dark ? 0xBCA4FF : 0x5836B0), 0);
+            lv_obj_add_flag(link, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(link, on_nav_link_cb, LV_EVENT_CLICKED, (void*)url_text);
+        }
     } else {
         lv_obj_t* note = lv_label_create(vp);
         lv_obj_set_width(note, lv_pct(100));
@@ -939,7 +957,7 @@ static void render_viewport_content() {
             "kernel/               GDT/IDT, 96 MiB heap, Full HD 1920x1080x32 BGA, PS/2, RAMFS",
             "third_party/lvgl/     Official LVGL v9.6.0 GUI engine + TinyTTF vector font renderer",
             "third_party/plutovg/  Official PlutoVG v1.3.3 2D W3C SVG & gradient vector engine",
-            "gui/src/              Material You desktop, My App showcase & Mozilla Firefox",
+            "gui/src/              C_OS desktop, native app showcase & C_OS Browser",
             ".github/workflows/    Automated GitHub Actions bootable GRUB c_os.iso build"
         };
         for (int i = 0; i < 6; i++) {

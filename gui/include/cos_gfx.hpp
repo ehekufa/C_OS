@@ -20,7 +20,7 @@ enum FontFace : uint8_t {
 
 enum IconId : uint8_t {
     ICON_START = 0,
-    ICON_MATERIAL,
+    ICON_SHOWCASE,
     ICON_BROWSER,
     ICON_FILES,
     ICON_MUSIC,
@@ -52,6 +52,8 @@ void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb,
 void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity = 255);
 void draw_text(int x, int y, const char* utf8, int pixel_size,
                uint32_t rgb, FontFace face = FONT_REGULAR);
+void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
+                          uint32_t rgb, FontFace face = FONT_REGULAR);
 int text_width(const char* utf8, int pixel_size, FontFace face = FONT_REGULAR);
 int font_line_height(int pixel_size, FontFace face = FONT_REGULAR);
 void draw_icon(IconId icon, int x, int y, int size);

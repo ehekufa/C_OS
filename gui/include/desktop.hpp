@@ -4,7 +4,7 @@
 #include "theme.hpp"
 
 enum AppIconId : uint8_t {
-    ICON_MATERIAL_YOU = 0,
+    ICON_SHOWCASE = 0,
     ICON_BROWSER,
     ICON_FILES,
     ICON_MUSIC,

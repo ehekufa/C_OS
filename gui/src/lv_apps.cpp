@@ -22,15 +22,15 @@ static void on_focus_ta_cb(lv_event_t* e) {
     cos_lvgl::focus_textarea((lv_obj_t*)lv_event_get_target(e));
 }
 
-static lv_obj_t* make_m3_card(lv_obj_t* parent) {
+static lv_obj_t* make_c_os_card(lv_obj_t* parent) {
     lv_obj_t* c = lv_obj_create(parent);
     lv_obj_set_width(c, lv_pct(100));
     lv_obj_set_height(c, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(c, mcol(g_theme.md_surface_container()), 0);
+    lv_obj_set_style_bg_color(c, mcol(g_theme.surface_raised()), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(c, 20, 0);
+    lv_obj_set_style_radius(c, 6, 0);
     lv_obj_set_style_border_width(c, 1, 0);
-    lv_obj_set_style_border_color(c, mcol(g_theme.md_outline_variant()), 0);
+    lv_obj_set_style_border_color(c, mcol(g_theme.outline_soft()), 0);
     lv_obj_set_style_pad_all(c, 18, 0);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(c, 10, 0);
@@ -38,31 +38,31 @@ static lv_obj_t* make_m3_card(lv_obj_t* parent) {
     return c;
 }
 
-static lv_obj_t* make_m3_btn(lv_obj_t* parent, const char* txt, int variant /*0=filled,1=tonal,2=outlined*/,
+static lv_obj_t* make_c_os_button(lv_obj_t* parent, const char* txt, int variant /*0=accent,1=selected,2=quiet*/,
                              lv_event_cb_t cb, void* ud) {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
     lv_obj_t* b = lv_button_create(parent);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_radius(b, 5, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_pad_hor(b, 18, 0);
     lv_obj_set_style_pad_ver(b, 9, 0);
 
-    uint32_t fg = g_theme.md_on_primary();
+    uint32_t fg = g_theme.on_accent();
     if (variant == 0) {
-        lv_obj_set_style_bg_color(b, mcol(g_theme.md_primary()), 0);
+        lv_obj_set_style_bg_color(b, mcol(g_theme.accent_color()), 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(b, 0, 0);
-        fg = g_theme.md_on_primary();
+        fg = g_theme.on_accent();
     } else if (variant == 1) {
-        lv_obj_set_style_bg_color(b, mcol(g_theme.md_secondary_container()), 0);
+        lv_obj_set_style_bg_color(b, mcol(g_theme.selection()), 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(b, 0, 0);
-        fg = g_theme.md_on_secondary_container();
+        fg = g_theme.on_selection();
     } else {
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(b, 1, 0);
-        lv_obj_set_style_border_color(b, mcol(g_theme.md_outline()), 0);
-        fg = g_theme.md_primary();
+        lv_obj_set_style_border_color(b, mcol(g_theme.outline()), 0);
+        fg = g_theme.accent_color();
     }
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
 
@@ -74,7 +74,7 @@ static lv_obj_t* make_m3_btn(lv_obj_t* parent, const char* txt, int variant /*0=
 }
 
 /* =========================================================================
- * 1. MATERIAL YOU SHOWCASE ("My App" — deepseek_html_20261203_305fe9.html)
+ * 1. C_OS WORKSPACE SHOWCASE (native C_OS visual language)
  * ========================================================================= */
 struct MyAppState {
     lv_obj_t* root;
@@ -129,14 +129,14 @@ static void on_my_fab_cb(lv_event_t* e) {
     (void)e;
     if (g_my.contact_count < 6) g_my.contact_count++;
     snprintf(g_my.snack_msg, sizeof(g_my.snack_msg),
-             "Added team member #%d to Material You workspace", g_my.contact_count);
+             "Added team member #%d to C_OS workspace", g_my.contact_count);
     render_my_app();
 }
 
 static void on_my_snack_cb(lv_event_t* e) {
     (void)e;
     snprintf(g_my.snack_msg, sizeof(g_my.snack_msg),
-             "Material Design 3 rendered by LVGL v9.6.0 + PlutoVG!");
+             "C_OS workspace controls rendered by LVGL v9.6.0 + PlutoVG!");
     render_my_app();
 }
 
@@ -157,7 +157,7 @@ static void render_my_app() {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
     bool ru = g_theme.russian_ui;
 
-    lv_obj_set_style_bg_color(g_my.root, mcol(g_theme.md_surface()), 0);
+    lv_obj_set_style_bg_color(g_my.root, mcol(g_theme.surface_color()), 0);
     lv_obj_set_style_bg_opa(g_my.root, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(g_my.root, 0, 0);
     lv_obj_set_style_pad_row(g_my.root, 0, 0);
@@ -167,7 +167,7 @@ static void render_my_app() {
     /* Top App Bar */
     lv_obj_t* top = lv_obj_create(g_my.root);
     lv_obj_set_size(top, lv_pct(100), 54);
-    lv_obj_set_style_bg_color(top, mcol(g_theme.md_surface_container()), 0);
+    lv_obj_set_style_bg_color(top, mcol(g_theme.surface_raised()), 0);
     lv_obj_set_style_radius(top, 0, 0);
     lv_obj_set_style_border_width(top, 0, 0);
     lv_obj_set_style_pad_hor(top, 20, 0);
@@ -176,20 +176,20 @@ static void render_my_app() {
     lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* ttl = lv_label_create(top);
-    lv_label_set_text(ttl, ru ? "Моё приложение  •  Material Design 3" : "My App  •  Material Design 3");
+    lv_label_set_text(ttl, ru ? "Витрина C_OS" : "C_OS Showcase");
     lv_obj_set_style_text_font(ttl, f.med_18, 0);
-    lv_obj_set_style_text_color(ttl, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(ttl, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* av = lv_obj_create(top);
     lv_obj_set_size(av, 34, 34);
     lv_obj_set_style_radius(av, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(av, mcol(g_theme.md_primary_container()), 0);
+    lv_obj_set_style_bg_color(av, mcol(g_theme.accent_tint()), 0);
     lv_obj_set_style_border_width(av, 0, 0);
     lv_obj_remove_flag(av, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t* avl = lv_label_create(av);
     lv_label_set_text(avl, "A");
     lv_obj_set_style_text_font(avl, f.med_15, 0);
-    lv_obj_set_style_text_color(avl, mcol(g_theme.md_on_primary_container()), 0);
+    lv_obj_set_style_text_color(avl, mcol(g_theme.on_accent_tint()), 0);
     lv_obj_center(avl);
 
     /* Scrollable Body */
@@ -205,15 +205,15 @@ static void render_my_app() {
     /* Search Pill */
     lv_obj_t* sbar = lv_textarea_create(body);
     lv_textarea_set_one_line(sbar, true);
-    lv_textarea_set_placeholder_text(sbar, ru ? "Поиск компонентов Material 3..." : "Search Material 3 components...");
+    lv_textarea_set_placeholder_text(sbar, ru ? "Поиск элементов C_OS..." : "Search C_OS components...");
     lv_obj_set_width(sbar, lv_pct(100));
     lv_obj_set_style_radius(sbar, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(sbar, mcol(g_theme.md_surface_container_high()), 0);
+    lv_obj_set_style_bg_color(sbar, mcol(g_theme.surface_high()), 0);
     lv_obj_set_style_border_width(sbar, 0, 0);
     lv_obj_set_style_pad_hor(sbar, 18, 0);
     lv_obj_set_style_pad_ver(sbar, 10, 0);
     lv_obj_set_style_text_font(sbar, f.reg_14, 0);
-    lv_obj_set_style_text_color(sbar, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(sbar, mcol(g_theme.text_color()), 0);
     lv_obj_add_event_cb(sbar, on_focus_ta_cb, LV_EVENT_CLICKED, nullptr);
 
     /* Filter Chips Row */
@@ -232,18 +232,18 @@ static void render_my_app() {
         bool sel = g_my.chips[i];
         char lbl_buf[40];
         snprintf(lbl_buf, sizeof(lbl_buf), "%s%s", sel ? LV_SYMBOL_OK " " : "", ru ? chip_ru[i] : chip_en[i]);
-        make_m3_btn(crow, lbl_buf, sel ? 1 : 2, on_my_chip_cb, (void*)(intptr_t)i);
+        make_c_os_button(crow, lbl_buf, sel ? 1 : 2, on_my_chip_cb, (void*)(intptr_t)i);
     }
 
     /* Hero Featured Card */
-    lv_obj_t* hero = make_m3_card(body);
-    lv_obj_set_style_bg_color(hero, mcol(g_theme.md_primary_container()), 0);
+    lv_obj_t* hero = make_c_os_card(body);
+    lv_obj_set_style_bg_color(hero, mcol(g_theme.accent_tint()), 0);
     lv_obj_set_style_border_width(hero, 0, 0);
 
     lv_obj_t* hh = lv_label_create(hero);
-    lv_label_set_text(hh, ru ? "Система Material You (LVGL v9.6)" : "Material Design 3  •  Dynamic Color");
+    lv_label_set_text(hh, ru ? "Система C_OS" : "C_OS  •  Palette and controls");
     lv_obj_set_style_text_font(hh, f.med_22, 0);
-    lv_obj_set_style_text_color(hh, mcol(g_theme.md_on_primary_container()), 0);
+    lv_obj_set_style_text_color(hh, mcol(g_theme.on_accent_tint()), 0);
 
     lv_obj_t* hp = lv_label_create(hero);
     lv_obj_set_width(hp, lv_pct(100));
@@ -252,7 +252,7 @@ static void render_my_app() {
         ? "Настоящие векторные кнопки, переключатели, прогресс-бары и шрифты Ubuntu TTF на базе готовой библиотеки LVGL 9.6 + PlutoVG."
         : "True anti-aliased vector buttons, switches, progress indicators, and Ubuntu TrueType typography powered by LVGL v9.6.0 + PlutoVG.");
     lv_obj_set_style_text_font(hp, f.reg_14, 0);
-    lv_obj_set_style_text_color(hp, mcol(g_theme.md_on_primary_container()), 0);
+    lv_obj_set_style_text_color(hp, mcol(g_theme.on_accent_tint()), 0);
 
     lv_obj_t* hbtns = lv_obj_create(hero);
     lv_obj_set_size(hbtns, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -261,12 +261,12 @@ static void render_my_app() {
     lv_obj_set_style_pad_all(hbtns, 0, 0);
     lv_obj_set_flex_flow(hbtns, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(hbtns, 10, 0);
-    make_m3_btn(hbtns, ru ? "Диалог" : "Open Dialog", 0, on_my_dialog_cb, (void*)1);
-    make_m3_btn(hbtns, "Mozilla Firefox", 1, on_my_open_ff_cb, nullptr);
-    make_m3_btn(hbtns, "Snackbar", 2, on_my_snack_cb, nullptr);
+    make_c_os_button(hbtns, ru ? "Диалог" : "Open Dialog", 0, on_my_dialog_cb, (void*)1);
+    make_c_os_button(hbtns, "Mozilla Firefox", 1, on_my_open_ff_cb, nullptr);
+    make_c_os_button(hbtns, "System notice", 2, on_my_snack_cb, nullptr);
 
     /* Controls Card: Dark Mode Switch + Notifications Switch + Linear Progress */
-    lv_obj_t* ctrl = make_m3_card(body);
+    lv_obj_t* ctrl = make_c_os_card(body);
 
     /* Row 1: Dark Theme Switch */
     lv_obj_t* r1 = lv_obj_create(ctrl);
@@ -280,12 +280,12 @@ static void render_my_app() {
     lv_obj_t* r1l = lv_label_create(r1);
     lv_label_set_text(r1l, ru ? "Тёмная тема ОС (Dark Mode)" : "System Dark Theme");
     lv_obj_set_style_text_font(r1l, f.med_15, 0);
-    lv_obj_set_style_text_color(r1l, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(r1l, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* sw_dark = lv_switch_create(r1);
     lv_obj_set_size(sw_dark, 50, 28);
     if (g_theme.dark_mode) lv_obj_add_state(sw_dark, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(sw_dark, mcol(g_theme.md_primary()), (int)LV_PART_INDICATOR | (int)LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw_dark, mcol(g_theme.accent_color()), (int)LV_PART_INDICATOR | (int)LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw_dark, on_my_dark_sw_cb, LV_EVENT_VALUE_CHANGED, nullptr);
 
     /* Row 2: Notifications Switch */
@@ -300,12 +300,12 @@ static void render_my_app() {
     lv_obj_t* r2l = lv_label_create(r2);
     lv_label_set_text(r2l, ru ? "Мгновенные уведомления" : "Push Notifications");
     lv_obj_set_style_text_font(r2l, f.med_15, 0);
-    lv_obj_set_style_text_color(r2l, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(r2l, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* sw_ntf = lv_switch_create(r2);
     lv_obj_set_size(sw_ntf, 50, 28);
     if (g_my.notif_on) lv_obj_add_state(sw_ntf, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(sw_ntf, mcol(g_theme.md_primary()), (int)LV_PART_INDICATOR | (int)LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw_ntf, mcol(g_theme.accent_color()), (int)LV_PART_INDICATOR | (int)LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw_ntf, on_my_notif_sw_cb, LV_EVENT_VALUE_CHANGED, nullptr);
 
     /* Row 3: Progress Bar */
@@ -314,7 +314,7 @@ static void render_my_app() {
     lv_obj_t* plbl = lv_label_create(ctrl);
     lv_label_set_text(plbl, ptxt);
     lv_obj_set_style_text_font(plbl, f.reg_14, 0);
-    lv_obj_set_style_text_color(plbl, mcol(g_theme.md_on_surface_variant()), 0);
+    lv_obj_set_style_text_color(plbl, mcol(g_theme.muted_text()), 0);
 
     lv_obj_t* pbar = lv_bar_create(ctrl);
     lv_obj_set_size(pbar, lv_pct(100), 8);
@@ -322,8 +322,8 @@ static void render_my_app() {
     lv_bar_set_value(pbar, g_my.progress, LV_ANIM_OFF);
     lv_obj_set_style_radius(pbar, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_radius(pbar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(pbar, mcol(g_theme.md_surface_container_highest()), 0);
-    lv_obj_set_style_bg_color(pbar, mcol(g_theme.md_primary()), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(pbar, mcol(g_theme.surface_highest()), 0);
+    lv_obj_set_style_bg_color(pbar, mcol(g_theme.accent_color()), LV_PART_INDICATOR);
 
     lv_obj_t* pbtns = lv_obj_create(ctrl);
     lv_obj_set_size(pbtns, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -332,11 +332,11 @@ static void render_my_app() {
     lv_obj_set_style_pad_all(pbtns, 0, 0);
     lv_obj_set_flex_flow(pbtns, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(pbtns, 8, 0);
-    make_m3_btn(pbtns, "+15%", 1, on_my_prog_step_cb, (void*)15);
-    make_m3_btn(pbtns, "Reset", 2, on_my_prog_step_cb, (void*)0);
+    make_c_os_button(pbtns, "+15%", 1, on_my_prog_step_cb, (void*)15);
+    make_c_os_button(pbtns, "Reset", 2, on_my_prog_step_cb, (void*)0);
 
     /* Team Contacts List + FAB */
-    lv_obj_t* clist = make_m3_card(body);
+    lv_obj_t* clist = make_c_os_card(body);
     lv_obj_t* chdr = lv_obj_create(clist);
     lv_obj_set_size(chdr, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(chdr, LV_OPA_TRANSP, 0);
@@ -348,12 +348,12 @@ static void render_my_app() {
     lv_obj_t* ctl = lv_label_create(chdr);
     lv_label_set_text(ctl, ru ? "Команда C_OS" : "Workspace Collaborators");
     lv_obj_set_style_text_font(ctl, f.med_18, 0);
-    lv_obj_set_style_text_color(ctl, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(ctl, mcol(g_theme.text_color()), 0);
 
-    make_m3_btn(chdr, "+ Add Member (FAB)", 0, on_my_fab_cb, nullptr);
+    make_c_os_button(chdr, "+ Add Member", 0, on_my_fab_cb, nullptr);
 
     static const char* names[6] = {
-        "Alex Morgan  —  UI / Material Design 3 Lead",
+        "Alex Morgan  —  C_OS UI Contributor",
         "Maria Ivanova  —  Bare-Metal x86 Kernel Architect",
         "Dmitry Volkov  —  LVGL 9.6 & PlutoVG Graphics Engineer",
         "Elena Smirnova  —  Mozilla Firefox Embedded Port",
@@ -364,29 +364,29 @@ static void render_my_app() {
         lv_obj_t* item = lv_label_create(clist);
         lv_label_set_text(item, names[i]);
         lv_obj_set_style_text_font(item, f.reg_14, 0);
-        lv_obj_set_style_text_color(item, mcol(g_theme.md_on_surface_variant()), 0);
+        lv_obj_set_style_text_color(item, mcol(g_theme.muted_text()), 0);
     }
 
     if (g_my.dialog_open) {
-        lv_obj_t* dlg = make_m3_card(body);
-        lv_obj_set_style_bg_color(dlg, mcol(g_theme.md_surface_container_highest()), 0);
+        lv_obj_t* dlg = make_c_os_card(body);
+        lv_obj_set_style_bg_color(dlg, mcol(g_theme.surface_highest()), 0);
         lv_obj_t* dh = lv_label_create(dlg);
-        lv_label_set_text(dh, "Material 3 Dialog  •  LVGL v9.6.0");
+        lv_label_set_text(dh, "C_OS Dialog  •  LVGL v9.6.0");
         lv_obj_set_style_text_font(dh, f.med_18, 0);
-        lv_obj_set_style_text_color(dh, mcol(g_theme.md_on_surface()), 0);
+        lv_obj_set_style_text_color(dh, mcol(g_theme.text_color()), 0);
 
         lv_obj_t* dp = lv_label_create(dlg);
         lv_obj_set_width(dp, lv_pct(100));
         lv_label_set_long_mode(dp, LV_LABEL_LONG_WRAP);
         lv_label_set_text(dp, "All rounded corners, pills, switches, and glyphs are rendered natively by LVGL 9.6 software AA!");
         lv_obj_set_style_text_font(dp, f.reg_14, 0);
-        lv_obj_set_style_text_color(dp, mcol(g_theme.md_on_surface_variant()), 0);
+        lv_obj_set_style_text_color(dp, mcol(g_theme.muted_text()), 0);
 
-        make_m3_btn(dlg, "Close Dialog", 0, on_my_dialog_cb, (void*)0);
+        make_c_os_button(dlg, "Close Dialog", 0, on_my_dialog_cb, (void*)0);
     }
 
     if (g_my.snack_msg[0]) {
-        lv_obj_t* sn = make_m3_card(body);
+        lv_obj_t* sn = make_c_os_card(body);
         lv_obj_set_style_bg_color(sn, lv_color_hex(0x322F35), 0);
         lv_obj_set_style_pad_all(sn, 12, 0);
         lv_obj_t* sl = lv_label_create(sn);
@@ -398,7 +398,7 @@ static void render_my_app() {
     /* Bottom Navigation Bar (Home / Explore / Profile) */
     lv_obj_t* bnav = lv_obj_create(g_my.root);
     lv_obj_set_size(bnav, lv_pct(100), 58);
-    lv_obj_set_style_bg_color(bnav, mcol(g_theme.md_surface_container()), 0);
+    lv_obj_set_style_bg_color(bnav, mcol(g_theme.surface_raised()), 0);
     lv_obj_set_style_radius(bnav, 0, 0);
     lv_obj_set_style_border_width(bnav, 0, 0);
     lv_obj_set_flex_flow(bnav, LV_FLEX_FLOW_ROW);
@@ -407,21 +407,21 @@ static void render_my_app() {
 
     static const char* nav_en[3] = {LV_SYMBOL_HOME "  Home", LV_SYMBOL_EYE_OPEN "  Explore", LV_SYMBOL_SETTINGS "  Profile"};
     for (int i = 0; i < 3; i++) {
-        make_m3_btn(bnav, nav_en[i], (g_my.active_nav == i) ? 1 : 2, on_my_nav_cb, (void*)(intptr_t)i);
+        make_c_os_button(bnav, nav_en[i], (g_my.active_nav == i) ? 1 : 2, on_my_nav_cb, (void*)(intptr_t)i);
     }
 }
 
-void build_material_you(lv_obj_t* content_root) {
+void build_showcase(lv_obj_t* content_root) {
     g_my.root = content_root;
     render_my_app();
 }
 
-void restyle_material_you() {
+void restyle_showcase() {
     render_my_app();
 }
 
 /* =========================================================================
- * 2. SETTINGS APP (Material You Palettes, Dark Mode, Wallpaper, Language)
+ * 2. SETTINGS APP (C_OS Palette, Dark Mode, Wallpaper, Language)
  * ========================================================================= */
 static lv_obj_t* g_settings_root = nullptr;
 static void render_settings();
@@ -449,17 +449,17 @@ static void render_settings() {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
     bool ru = g_theme.russian_ui;
 
-    lv_obj_set_style_bg_color(g_settings_root, mcol(g_theme.md_surface()), 0);
+    lv_obj_set_style_bg_color(g_settings_root, mcol(g_theme.surface_color()), 0);
     lv_obj_set_style_pad_all(g_settings_root, 18, 0);
     lv_obj_set_flex_flow(g_settings_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(g_settings_root, 14, 0);
 
     /* Card 1: Appearance & Dark Mode */
-    lv_obj_t* c1 = make_m3_card(g_settings_root);
+    lv_obj_t* c1 = make_c_os_card(g_settings_root);
     lv_obj_t* c1h = lv_label_create(c1);
-    lv_label_set_text(c1h, ru ? "Оформление Material You" : "Wallpaper & Style (Material You)");
+    lv_label_set_text(c1h, ru ? "Оформление C_OS" : "Wallpaper & Style");
     lv_obj_set_style_text_font(c1h, f.med_18, 0);
-    lv_obj_set_style_text_color(c1h, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(c1h, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* drow = lv_obj_create(c1);
     lv_obj_set_size(drow, lv_pct(100), LV_SIZE_CONTENT);
@@ -472,15 +472,15 @@ static void render_settings() {
     lv_obj_t* dl = lv_label_create(drow);
     lv_label_set_text(dl, ru ? "Тёмный режим (Dark Theme)" : "Dark Theme");
     lv_obj_set_style_text_font(dl, f.reg_15, 0);
-    lv_obj_set_style_text_color(dl, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(dl, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* sw = lv_switch_create(drow);
     lv_obj_set_size(sw, 50, 28);
     if (g_theme.dark_mode) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(sw, mcol(g_theme.md_primary()), (int)LV_PART_INDICATOR | (int)LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, mcol(g_theme.accent_color()), (int)LV_PART_INDICATOR | (int)LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, on_my_dark_sw_cb, LV_EVENT_VALUE_CHANGED, nullptr);
 
-    /* 8 Seed Swatches */
+    /* Eight C_OS accent swatches */
     lv_obj_t* sw_row = lv_obj_create(c1);
     lv_obj_set_size(sw_row, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(sw_row, LV_OPA_TRANSP, 0);
@@ -494,9 +494,9 @@ static void render_settings() {
         lv_obj_t* dot = lv_button_create(sw_row);
         lv_obj_set_size(dot, 38, 38);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(dot, mcol(g_theme.seed_swatch(i)), 0);
+        lv_obj_set_style_bg_color(dot, mcol(g_theme.accent_swatch(i)), 0);
         lv_obj_set_style_border_width(dot, (g_theme.accent_idx == i) ? 3 : 0, 0);
-        lv_obj_set_style_border_color(dot, mcol(g_theme.md_on_surface()), 0);
+        lv_obj_set_style_border_color(dot, mcol(g_theme.text_color()), 0);
         lv_obj_set_style_shadow_width(dot, 0, 0);
         lv_obj_add_event_cb(dot, on_set_accent_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     }
@@ -511,17 +511,17 @@ static void render_settings() {
     lv_obj_set_style_pad_column(wprow, 10, 0);
     lv_obj_set_style_pad_row(wprow, 8, 0);
 
-    static const char* wp_names[4] = {"Violet Silk", "Windows 11", "Emerald Teal", "Ubuntu Sunset"};
+    static const char* wp_names[4] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "Blue Hour"};
     for (int i = 0; i < 4; i++) {
-        make_m3_btn(wprow, wp_names[i], (g_theme.wallpaper_idx == i) ? 0 : 1, on_set_wp_cb, (void*)(intptr_t)i);
+        make_c_os_button(wprow, wp_names[i], (g_theme.wallpaper_idx == i) ? 0 : 1, on_set_wp_cb, (void*)(intptr_t)i);
     }
 
     /* Card 2: Language (English / Русский) */
-    lv_obj_t* c2 = make_m3_card(g_settings_root);
+    lv_obj_t* c2 = make_c_os_card(g_settings_root);
     lv_obj_t* c2h = lv_label_create(c2);
     lv_label_set_text(c2h, ru ? "Язык интерфейса (Ubuntu TrueType UTF-8)" : "System Language (Ubuntu TrueType UTF-8)");
     lv_obj_set_style_text_font(c2h, f.med_18, 0);
-    lv_obj_set_style_text_color(c2h, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(c2h, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* lrow = lv_obj_create(c2);
     lv_obj_set_size(lrow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -530,12 +530,12 @@ static void render_settings() {
     lv_obj_set_style_pad_all(lrow, 0, 0);
     lv_obj_set_flex_flow(lrow, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(lrow, 10, 0);
-    make_m3_btn(lrow, "English", !ru ? 0 : 2, on_set_lang_cb, (void*)0);
-    make_m3_btn(lrow, "Русский", ru ? 0 : 2, on_set_lang_cb, (void*)1);
+    make_c_os_button(lrow, "English", !ru ? 0 : 2, on_set_lang_cb, (void*)0);
+    make_c_os_button(lrow, "Русский", ru ? 0 : 2, on_set_lang_cb, (void*)1);
 
     /* Card 3: System Info */
     const vbe_mode_t* vm = vbe_get_mode();
-    lv_obj_t* c3 = make_m3_card(g_settings_root);
+    lv_obj_t* c3 = make_c_os_card(g_settings_root);
     char abt[320];
     snprintf(abt, sizeof(abt),
         "C_OS 25.10 (Bare-Metal x86, No Linux Kernel)\n"
@@ -546,7 +546,7 @@ static void render_settings() {
     lv_obj_t* al = lv_label_create(c3);
     lv_label_set_text(al, abt);
     lv_obj_set_style_text_font(al, f.mono_14, 0);
-    lv_obj_set_style_text_color(al, mcol(g_theme.md_on_surface_variant()), 0);
+    lv_obj_set_style_text_color(al, mcol(g_theme.muted_text()), 0);
 
     const ata_drive_t* storage_drive = storage_get_drive();
     char storage_line[192];
@@ -560,7 +560,7 @@ static void render_settings() {
     lv_label_set_text(storage_label, storage_line);
     lv_label_set_long_mode(storage_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(storage_label, f.reg_14, 0);
-    lv_obj_set_style_text_color(storage_label, mcol(g_theme.md_on_surface_variant()), 0);
+    lv_obj_set_style_text_color(storage_label, mcol(g_theme.muted_text()), 0);
 }
 
 void build_settings(lv_obj_t* content_root) { g_settings_root = content_root; render_settings(); }
@@ -652,7 +652,7 @@ static void render_files() {
         if (home > 0) g_files_cwd = home;
     }
 
-    lv_obj_set_style_bg_color(g_files_root, mcol(g_theme.md_surface()), 0);
+    lv_obj_set_style_bg_color(g_files_root, mcol(g_theme.surface_color()), 0);
     lv_obj_set_style_pad_all(g_files_root, 16, 0);
     lv_obj_set_flex_flow(g_files_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(g_files_root, 12, 0);
@@ -660,22 +660,22 @@ static void render_files() {
     char path_buf[128];
     vfs_get_path(g_files_cwd, path_buf, sizeof(path_buf));
 
-    lv_obj_t* bar = make_m3_card(g_files_root);
+    lv_obj_t* bar = make_c_os_card(g_files_root);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(bar, 12, 0);
 
     const vfs_node_t* cur = vfs_get_node(g_files_cwd);
     if (cur && cur->parent >= 0 && g_files_cwd != 0) {
-        make_m3_btn(bar, LV_SYMBOL_UP " Up", 1, on_files_nav_cb, (void*)(intptr_t)cur->parent);
+        make_c_os_button(bar, LV_SYMBOL_UP " Up", 1, on_files_nav_cb, (void*)(intptr_t)cur->parent);
     }
 
     lv_obj_t* pl = lv_label_create(bar);
     lv_label_set_text(pl, path_buf);
     lv_obj_set_style_text_font(pl, f.mono_14, 0);
-    lv_obj_set_style_text_color(pl, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(pl, mcol(g_theme.text_color()), 0);
 
-    make_m3_btn(bar, "+ New File", 0, on_files_new_cb, nullptr);
+    make_c_os_button(bar, "+ New File", 0, on_files_new_cb, nullptr);
 
     int children[64];
     int cnt = vfs_list_children(g_files_cwd, children, 64);
@@ -685,7 +685,7 @@ static void render_files() {
         lv_obj_t* row = lv_button_create(g_files_root);
         lv_obj_set_size(row, lv_pct(100), 48);
         lv_obj_set_style_radius(row, 14, 0);
-        lv_obj_set_style_bg_color(row, mcol(g_theme.md_surface_container()), 0);
+        lv_obj_set_style_bg_color(row, mcol(g_theme.surface_raised()), 0);
         lv_obj_set_style_shadow_width(row, 0, 0);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -698,7 +698,7 @@ static void render_files() {
         lv_obj_t* nl = lv_label_create(row);
         lv_label_set_text(nl, name_line);
         lv_obj_set_style_text_font(nl, f.med_15, 0);
-        lv_obj_set_style_text_color(nl, mcol(g_theme.md_on_surface()), 0);
+        lv_obj_set_style_text_color(nl, mcol(g_theme.text_color()), 0);
 
         char sz_line[64];
         if (ch->type == VFS_TYPE_DIR) {
@@ -712,7 +712,7 @@ static void render_files() {
         lv_obj_t* sl = lv_label_create(row);
         lv_label_set_text(sl, sz_line);
         lv_obj_set_style_text_font(sl, f.reg_12, 0);
-        lv_obj_set_style_text_color(sl, mcol(g_theme.md_on_surface_variant()), 0);
+        lv_obj_set_style_text_color(sl, mcol(g_theme.muted_text()), 0);
     }
 }
 
@@ -890,7 +890,7 @@ void editor_open_file(const char* path) {
 
 void build_editor(lv_obj_t* content_root) {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
-    lv_obj_set_style_bg_color(content_root, mcol(g_theme.md_surface()), 0);
+    lv_obj_set_style_bg_color(content_root, mcol(g_theme.surface_color()), 0);
     lv_obj_set_style_pad_all(content_root, 14, 0);
     lv_obj_set_flex_flow(content_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(content_root, 10, 0);
@@ -898,7 +898,7 @@ void build_editor(lv_obj_t* content_root) {
 
     lv_obj_t* tbar = lv_obj_create(content_root);
     lv_obj_set_size(tbar, lv_pct(100), 46);
-    lv_obj_set_style_bg_color(tbar, mcol(g_theme.md_surface_container()), 0);
+    lv_obj_set_style_bg_color(tbar, mcol(g_theme.surface_raised()), 0);
     lv_obj_set_style_radius(tbar, 14, 0);
     lv_obj_set_style_border_width(tbar, 0, 0);
     lv_obj_set_style_pad_hor(tbar, 14, 0);
@@ -909,7 +909,7 @@ void build_editor(lv_obj_t* content_root) {
     g_ed_status = lv_label_create(tbar);
     lv_label_set_text(g_ed_status, g_ed_path);
     lv_obj_set_style_text_font(g_ed_status, f.mono_14, 0);
-    lv_obj_set_style_text_color(g_ed_status, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(g_ed_status, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* acts = lv_obj_create(tbar);
     lv_obj_set_size(acts, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -918,16 +918,16 @@ void build_editor(lv_obj_t* content_root) {
     lv_obj_set_style_pad_all(acts, 0, 0);
     lv_obj_set_flex_flow(acts, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(acts, 8, 0);
-    make_m3_btn(acts, LV_SYMBOL_SAVE " Save", 0, on_ed_save_cb, nullptr);
-    make_m3_btn(acts, "Open in Firefox", 1, on_ed_preview_ff_cb, nullptr);
+    make_c_os_button(acts, LV_SYMBOL_SAVE " Save", 0, on_ed_save_cb, nullptr);
+    make_c_os_button(acts, "Open in Firefox", 1, on_ed_preview_ff_cb, nullptr);
 
     g_ed_ta = lv_textarea_create(content_root);
     lv_obj_set_width(g_ed_ta, lv_pct(100));
     lv_obj_set_flex_grow(g_ed_ta, 1);
-    lv_obj_set_style_bg_color(g_ed_ta, mcol(g_theme.md_surface_container_high()), 0);
+    lv_obj_set_style_bg_color(g_ed_ta, mcol(g_theme.surface_high()), 0);
     lv_obj_set_style_radius(g_ed_ta, 14, 0);
     lv_obj_set_style_text_font(g_ed_ta, f.mono_14, 0);
-    lv_obj_set_style_text_color(g_ed_ta, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(g_ed_ta, mcol(g_theme.text_color()), 0);
     lv_obj_add_event_cb(g_ed_ta, on_focus_ta_cb, LV_EVENT_CLICKED, nullptr);
 
     editor_open_file(g_ed_path);
@@ -952,32 +952,32 @@ static void sysmon_timer_cb(lv_timer_t* t) {
 
 void build_sysmon(lv_obj_t* content_root) {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
-    lv_obj_set_style_bg_color(content_root, mcol(g_theme.md_surface()), 0);
+    lv_obj_set_style_bg_color(content_root, mcol(g_theme.surface_color()), 0);
     lv_obj_set_style_pad_all(content_root, 16, 0);
     lv_obj_set_flex_flow(content_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(content_root, 14, 0);
 
-    lv_obj_t* c1 = make_m3_card(content_root);
+    lv_obj_t* c1 = make_c_os_card(content_root);
     lv_obj_t* ch = lv_label_create(c1);
     lv_label_set_text(ch, "CPU & LVGL Render Telemetry (lv_chart)");
     lv_obj_set_style_text_font(ch, f.med_18, 0);
-    lv_obj_set_style_text_color(ch, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(ch, mcol(g_theme.text_color()), 0);
 
     g_mon_chart = lv_chart_create(c1);
     lv_obj_set_size(g_mon_chart, lv_pct(100), 130);
     lv_chart_set_type(g_mon_chart, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(g_mon_chart, 28);
     lv_chart_set_range(g_mon_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
-    lv_obj_set_style_bg_color(g_mon_chart, mcol(g_theme.md_surface_container_high()), 0);
+    lv_obj_set_style_bg_color(g_mon_chart, mcol(g_theme.surface_high()), 0);
     lv_obj_set_style_radius(g_mon_chart, 12, 0);
-    g_mon_ser = lv_chart_add_series(g_mon_chart, mcol(g_theme.md_primary()), LV_CHART_AXIS_PRIMARY_Y);
+    g_mon_ser = lv_chart_add_series(g_mon_chart, mcol(g_theme.accent_color()), LV_CHART_AXIS_PRIMARY_Y);
     for (int i = 0; i < 28; i++) {
         lv_chart_set_next_value(g_mon_chart, g_mon_ser, 16 + (i * 5) % 22);
     }
     if (!g_mon_tmr) g_mon_tmr = lv_timer_create(sysmon_timer_cb, 500, nullptr);
 
     /* Kernel Heap Bar */
-    lv_obj_t* c2 = make_m3_card(content_root);
+    lv_obj_t* c2 = make_c_os_card(content_root);
     uint32_t used_kb = memory_get_used_bytes() / 1024U;
     uint32_t tot_kb  = memory_get_heap_size_bytes() / 1024U;
     char mbuf[96];
@@ -985,7 +985,7 @@ void build_sysmon(lv_obj_t* content_root) {
     lv_obj_t* ml = lv_label_create(c2);
     lv_label_set_text(ml, mbuf);
     lv_obj_set_style_text_font(ml, f.med_15, 0);
-    lv_obj_set_style_text_color(ml, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(ml, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* mbar = lv_bar_create(c2);
     lv_obj_set_size(mbar, lv_pct(100), 10);
@@ -993,14 +993,14 @@ void build_sysmon(lv_obj_t* content_root) {
     lv_bar_set_value(mbar, (int32_t)used_kb, LV_ANIM_OFF);
     lv_obj_set_style_radius(mbar, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_radius(mbar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(mbar, mcol(g_theme.md_primary()), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(mbar, mcol(g_theme.accent_color()), LV_PART_INDICATOR);
 
     /* PCI Devices */
-    lv_obj_t* c3 = make_m3_card(content_root);
+    lv_obj_t* c3 = make_c_os_card(content_root);
     lv_obj_t* ph = lv_label_create(c3);
     lv_label_set_text(ph, "Hardware PCI Bus Devices");
     lv_obj_set_style_text_font(ph, f.med_18, 0);
-    lv_obj_set_style_text_color(ph, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(ph, mcol(g_theme.text_color()), 0);
 
     int pcnt = pci_get_device_count();
     for (int i = 0; i < pcnt; i++) {
@@ -1013,7 +1013,7 @@ void build_sysmon(lv_obj_t* content_root) {
         lv_obj_t* l = lv_label_create(c3);
         lv_label_set_text(l, pl);
         lv_obj_set_style_text_font(l, f.mono_14, 0);
-        lv_obj_set_style_text_color(l, mcol(g_theme.md_on_surface_variant()), 0);
+        lv_obj_set_style_text_color(l, mcol(g_theme.muted_text()), 0);
     }
 }
 
@@ -1029,7 +1029,7 @@ static void on_store_launch_cb(lv_event_t* e) {
 
 void build_appcenter(lv_obj_t* content_root) {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
-    lv_obj_set_style_bg_color(content_root, mcol(g_theme.md_surface()), 0);
+    lv_obj_set_style_bg_color(content_root, mcol(g_theme.surface_color()), 0);
     lv_obj_set_style_pad_all(content_root, 16, 0);
     lv_obj_set_flex_flow(content_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(content_root, 12, 0);
@@ -1037,14 +1037,14 @@ void build_appcenter(lv_obj_t* content_root) {
     struct StoreEntry { AppIconId id; const char* name; const char* desc; };
     static const StoreEntry items[6] = {
         {ICON_BROWSER,      "Mozilla Firefox",   "Built-in Quantum web browser with tabs, AwesomeBar & VFS HTML"},
-        {ICON_MATERIAL_YOU, "My App (MD3)",      "Material Design 3 dynamic color & interactive LVGL widget showcase"},
+        {ICON_SHOWCASE, "C_OS Showcase",      "C_OS palette, workspace controls and native interaction showcase"},
         {ICON_FILES,        "Files Explorer",    "Browse bare-metal RAMFS directories, HTML pages & notes"},
         {ICON_TERMINAL,     "Terminal",          "Interactive bare-metal x86 system shell"},
         {ICON_EDITOR,       "Text & HTML Editor","Edit RAMFS files live and preview in Mozilla Firefox"},
         {ICON_SYSMON,       "System Monitor",    "Real-time LVGL lv_chart telemetry, heap gauge & PCI bus"}
     };
     for (int i = 0; i < 6; i++) {
-        lv_obj_t* row = make_m3_card(content_root);
+        lv_obj_t* row = make_c_os_card(content_root);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
@@ -1070,14 +1070,14 @@ void build_appcenter(lv_obj_t* content_root) {
         lv_obj_t* nl = lv_label_create(tc);
         lv_label_set_text(nl, items[i].name);
         lv_obj_set_style_text_font(nl, f.med_15, 0);
-        lv_obj_set_style_text_color(nl, mcol(g_theme.md_on_surface()), 0);
+        lv_obj_set_style_text_color(nl, mcol(g_theme.text_color()), 0);
 
         lv_obj_t* dl = lv_label_create(tc);
         lv_label_set_text(dl, items[i].desc);
         lv_obj_set_style_text_font(dl, f.reg_12, 0);
-        lv_obj_set_style_text_color(dl, mcol(g_theme.md_on_surface_variant()), 0);
+        lv_obj_set_style_text_color(dl, mcol(g_theme.muted_text()), 0);
 
-        make_m3_btn(row, "Open", 0, on_store_launch_cb, (void*)(intptr_t)items[i].id);
+        make_c_os_button(row, "Open", 0, on_store_launch_cb, (void*)(intptr_t)items[i].id);
     }
 }
 
@@ -1090,16 +1090,16 @@ static void on_synth_note_cb(lv_event_t* e) {
 
 void build_music(lv_obj_t* content_root) {
     const cos_lvgl::Fonts& f = cos_lvgl::fonts();
-    lv_obj_set_style_bg_color(content_root, mcol(g_theme.md_surface()), 0);
+    lv_obj_set_style_bg_color(content_root, mcol(g_theme.surface_color()), 0);
     lv_obj_set_style_pad_all(content_root, 18, 0);
     lv_obj_set_flex_flow(content_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(content_root, 14, 0);
 
-    lv_obj_t* card = make_m3_card(content_root);
+    lv_obj_t* card = make_c_os_card(content_root);
     lv_obj_t* h = lv_label_create(card);
     lv_label_set_text(h, "C_OS Bare-Metal PIT Synthesizer");
     lv_obj_set_style_text_font(h, f.med_22, 0);
-    lv_obj_set_style_text_color(h, mcol(g_theme.md_on_surface()), 0);
+    lv_obj_set_style_text_color(h, mcol(g_theme.text_color()), 0);
 
     lv_obj_t* krow = lv_obj_create(card);
     lv_obj_set_size(krow, lv_pct(100), LV_SIZE_CONTENT);
@@ -1116,7 +1116,7 @@ void build_music(lv_obj_t* content_root) {
         {"G4", 392}, {"A4", 440}, {"B4", 494}, {"C5", 523}
     };
     for (int i = 0; i < 8; i++) {
-        make_m3_btn(krow, notes[i].name, (i % 2 == 0) ? 0 : 1, on_synth_note_cb, (void*)(uintptr_t)notes[i].hz);
+        make_c_os_button(krow, notes[i].name, (i % 2 == 0) ? 0 : 1, on_synth_note_cb, (void*)(uintptr_t)notes[i].hz);
     }
 }
 

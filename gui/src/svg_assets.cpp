@@ -9,12 +9,6 @@
 namespace cos_svg {
 
 extern "C" {
-extern const uint8_t cos_asset_wallpaper_start[];
-extern const uint8_t cos_asset_wallpaper_end[];
-extern const uint8_t cos_asset_start_icon_start[];
-extern const uint8_t cos_asset_start_icon_end[];
-extern const uint8_t cos_asset_material_you_icon_start[];
-extern const uint8_t cos_asset_material_you_icon_end[];
 extern const uint8_t cos_asset_files_icon_start[];
 extern const uint8_t cos_asset_files_icon_end[];
 extern const uint8_t cos_asset_browser_icon_start[];
@@ -80,9 +74,7 @@ static const char* k_w3c_yaru_gear =
     "4 4 4 4 0 0 1-4 4 4 4 0 0 1-4-4 4 4 0 0 1 4-4z";
 
 static lv_image_dsc_t g_wallpaper_dsc;
-static lv_image_dsc_t g_generated_wallpaper_dsc;
 static uint32_t*      g_wallpaper_buf = nullptr;
-static bool           g_generated_wallpaper_ready = false;
 static lv_image_dsc_t g_start_icon_dsc;
 
 static lv_image_dsc_t g_cursor_dsc;
@@ -264,6 +256,56 @@ static void render_android_pluto(lv_image_dsc_t* out_dsc, int sz, bool adaptive_
     plutovg_surface_destroy(surf);
 }
 
+static void render_c_os_mark(lv_image_dsc_t* out_dsc, int sz) {
+    plutovg_surface_t* surf = plutovg_surface_create(sz, sz);
+    plutovg_canvas_t* cv = plutovg_canvas_create(surf);
+    const float center = (float)sz * 0.5f;
+    plutovg_gradient_stop_t bg_stops[2] = {
+        {0.0f, {0.40f, 0.24f, 0.68f, 1.0f}},
+        {1.0f, {0.15f, 0.35f, 0.74f, 1.0f}}
+    };
+
+    plutovg_canvas_circle(cv, center, center, (float)sz * 0.47f);
+    plutovg_canvas_set_linear_gradient(cv, 0.0f, 0.0f, (float)sz, (float)sz,
+                                       PLUTOVG_SPREAD_METHOD_PAD, bg_stops, 2, nullptr);
+    plutovg_canvas_fill(cv);
+
+    /* Two offset elliptical orbits and satellites form a C_OS-specific mark. */
+    plutovg_canvas_save(cv);
+    plutovg_canvas_translate(cv, center, center);
+    plutovg_canvas_rotate(cv, -0.52f);
+    plutovg_canvas_ellipse(cv, 0.0f, 0.0f, (float)sz * 0.29f, (float)sz * 0.18f);
+    plutovg_canvas_set_rgb(cv, 0.82f, 0.60f, 1.0f);
+    plutovg_canvas_set_line_width(cv, (float)sz * 0.075f);
+    plutovg_canvas_stroke(cv);
+    plutovg_canvas_restore(cv);
+
+    plutovg_canvas_save(cv);
+    plutovg_canvas_translate(cv, center, center);
+    plutovg_canvas_rotate(cv, 0.52f);
+    plutovg_canvas_ellipse(cv, 0.0f, 0.0f, (float)sz * 0.26f, (float)sz * 0.13f);
+    plutovg_canvas_set_rgb(cv, 0.38f, 0.82f, 0.96f);
+    plutovg_canvas_set_line_width(cv, (float)sz * 0.055f);
+    plutovg_canvas_stroke(cv);
+    plutovg_canvas_restore(cv);
+
+    plutovg_canvas_circle(cv, center, center, (float)sz * 0.095f);
+    plutovg_canvas_set_rgb(cv, 1.0f, 0.96f, 1.0f);
+    plutovg_canvas_fill(cv);
+    plutovg_canvas_circle(cv, center + (float)sz * 0.30f, center - (float)sz * 0.19f,
+                          (float)sz * 0.075f);
+    plutovg_canvas_set_rgb(cv, 1.0f, 0.55f, 0.84f);
+    plutovg_canvas_fill(cv);
+    plutovg_canvas_circle(cv, center - (float)sz * 0.27f, center + (float)sz * 0.24f,
+                          (float)sz * 0.06f);
+    plutovg_canvas_set_rgb(cv, 0.45f, 0.84f, 1.0f);
+    plutovg_canvas_fill(cv);
+
+    finalize_pluto_to_lvimg(surf, out_dsc, false);
+    plutovg_canvas_destroy(cv);
+    plutovg_surface_destroy(surf);
+}
+
 static void draw_squircle_bg(plutovg_canvas_t* cv, float s,
                              float r0, float g0, float b0,
                              float r1, float g1, float b1) {
@@ -278,7 +320,7 @@ static void draw_squircle_bg(plutovg_canvas_t* cv, float s,
 }
 
 static void render_app_icon_pluto(lv_image_dsc_t* out_dsc, AppIconId id, int sz) {
-    if (id == ICON_MATERIAL_YOU) { render_android_pluto(out_dsc, sz, true); return; }
+    if (id == ICON_SHOWCASE) { render_c_os_mark(out_dsc, sz); return; }
     if (id == ICON_BROWSER)      { render_firefox_pluto(out_dsc, sz, true); return; }
 
     plutovg_surface_t* surf = plutovg_surface_create(sz, sz);
@@ -550,17 +592,6 @@ static void fill_wallpaper_glow(plutovg_canvas_t* cv, float w, float h,
 }
 
 void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
-    if (wp_idx == 1) {
-        if (!g_generated_wallpaper_ready) {
-            g_generated_wallpaper_ready = decode_png_to_dsc(
-                &g_generated_wallpaper_dsc, cos_asset_wallpaper_start, cos_asset_wallpaper_end,
-                1280, 720, true);
-        }
-        if (g_generated_wallpaper_ready) {
-            g_wallpaper_dsc = g_generated_wallpaper_dsc;
-            return;
-        }
-    }
     if (!g_wallpaper_buf) {
         g_wallpaper_buf = (uint32_t*)kmalloc((size_t)(scr_w * scr_h) * 4U);
     }
@@ -571,8 +602,7 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
     float w = (float)scr_w;
     float h = (float)scr_h;
 
-    /* The selected Windows 11 bloom is embedded as a PNG above; these procedural
-       palettes remain available as alternative wallpaper presets. */
+    /* Match the desktop's rose, violet and blue C_OS Prism palette family. */
     struct WpPalette {
         uint32_t base_start;
         uint32_t base_end;
@@ -581,13 +611,21 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
         uint32_t upper_right_glow;
         uint32_t highlight;
     };
-    static const WpPalette palettes[4] = {
-        {0x21143BU, 0x080510U, 0x6653C4U, 0xA548C6U, 0x6045A5U, 0xC7B6FFU}, /* Violet Silk */
-        {0x0D2C63U, 0x030916U, 0x176FC2U, 0x1253A5U, 0x1485E2U, 0xB2D9FFU}, /* Windows blue fallback */
-        {0x082F37U, 0x030B11U, 0x168A8BU, 0x327A91U, 0x27B59BU, 0x91ECDDU}, /* Emerald Teal */
-        {0x321226U, 0x0A060DU, 0xBF4D6BU, 0x8539A4U, 0xEE6B3AU, 0xFFC18FU}  /* Ubuntu Sunset */
+    static const WpPalette light_palettes[4] = {
+        {0xEF86DEU, 0x2D8DF3U, 0xAA83E9U, 0x3B78ECU, 0xF5B2E5U, 0xFFE5FAU}, /* C_OS Prism */
+        {0xF28CCFU, 0x466FEFU, 0xA46DDFU, 0x466FEFU, 0xFFAFE0U, 0xFCE6F4U}, /* Pink Orbit */
+        {0xD77CE3U, 0x3B78ECU, 0x8874EBU, 0x4E66D6U, 0xE5A6F1U, 0xEDE4FFU}, /* Violet Lift */
+        {0xF0A0D0U, 0x3269E4U, 0xA978E5U, 0x3269E4U, 0xF7AFD9U, 0xE3E7FFU}  /* Blue Hour */
     };
-    const WpPalette& p = palettes[(wp_idx >= 0 && wp_idx < 4) ? wp_idx : 0];
+    static const WpPalette dark_palettes[4] = {
+        {0x59265EU, 0x1D477FU, 0x403272U, 0x2D4D91U, 0x743F7FU, 0xC5A4FFU}, /* C_OS Prism */
+        {0x622950U, 0x284575U, 0x543774U, 0x354D88U, 0x7A3D69U, 0xE6A7D2U}, /* Pink Orbit */
+        {0x4D285DU, 0x214778U, 0x393676U, 0x2D4D91U, 0x6D3D80U, 0xC7B2FFU}, /* Violet Lift */
+        {0x5A314FU, 0x264273U, 0x493779U, 0x304A86U, 0x754366U, 0xE3B2D4U}  /* Blue Hour */
+    };
+    const int palette_index = (wp_idx >= 0 && wp_idx < 4) ? wp_idx : 0;
+    const WpPalette& p = dark_mode ? dark_palettes[palette_index]
+                                   : light_palettes[palette_index];
 
     /* CSS-like 160-degree base gradient, with the dark end reached at 85%. */
     const float dir_x = 0.34202014f; /* sin(20 degrees) */
@@ -609,8 +647,8 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
                                        PLUTOVG_SPREAD_METHOD_PAD, bg_stops, 2, nullptr);
     plutovg_canvas_fill(cv);
 
-    /* Three soft, translucent radial fields match the supplied CSS wallpaper. */
-    float glow_opacity = dark_mode ? 0.84f : 1.0f;
+    /* Soft radial fields add depth without changing the desktop's C_OS palette. */
+    float glow_opacity = dark_mode ? 0.56f : 0.60f;
     fill_wallpaper_glow(cv, w, h, w * 0.80f, h * 0.26f,
                         w * 0.42f * 0.60f, h * 0.42f * 0.60f,
                         p.upper_right_glow, glow_opacity);
@@ -621,11 +659,11 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
                         w * 0.55f * 0.62f, h * 0.45f * 0.62f,
                         p.center_glow, glow_opacity);
 
-    /* The reference's final, subtle blue-white bloom is a circular overlay. */
+    /* A restrained rose-lavender halo keeps the variants visually related. */
     float far_x = w * 0.50f;
     float far_y = h * 0.55f;
     float highlight_radius = sqrtf(far_x * far_x + far_y * far_y) * 0.55f;
-    float highlight_opacity = dark_mode ? 0.10f : 0.16f;
+    float highlight_opacity = dark_mode ? 0.10f : 0.14f;
     fill_wallpaper_glow(cv, w, h, w * 0.50f, h * 0.45f,
                         highlight_radius, highlight_radius,
                         p.highlight, highlight_opacity);
@@ -648,10 +686,7 @@ void init_assets(int scr_w, int scr_h) {
     render_cursor_pluto();
     render_android_pluto(&g_android_96_dsc, 96, false);
 
-    if (!decode_png_to_dsc(&g_start_icon_dsc, cos_asset_start_icon_start,
-                           cos_asset_start_icon_end, 24, 24, false)) {
-        memset(&g_start_icon_dsc, 0, sizeof(g_start_icon_dsc));
-    }
+    render_c_os_mark(&g_start_icon_dsc, 24);
     if (!decode_png_to_dsc(&g_ff_76_dsc, cos_asset_browser_icon_76_start,
                            cos_asset_browser_icon_76_end, 76, 76, false))
         render_firefox_pluto(&g_ff_76_dsc, 76, false);
@@ -662,11 +697,8 @@ void init_assets(int scr_w, int scr_h) {
                            cos_asset_browser_icon_18_end, 18, 18, false))
         render_firefox_pluto(&g_ff_18_dsc, 18, false);
 
-    /* Embedded raster icons drive the desktop, Start menu and taskbar.
-       Retain PlutoVG fallbacks in case an embedded PNG fails to decode. */
-    if (!decode_png_to_dsc(&g_app_icons[ICON_MATERIAL_YOU], cos_asset_material_you_icon_start,
-                           cos_asset_material_you_icon_end, 40, 40, false))
-        render_app_icon_pluto(&g_app_icons[ICON_MATERIAL_YOU], ICON_MATERIAL_YOU, 40);
+    /* Original C_OS orbit mark; other app icons retain raster assets with PlutoVG fallbacks. */
+    render_c_os_mark(&g_app_icons[ICON_SHOWCASE], 40);
     if (!decode_png_to_dsc(&g_app_icons[ICON_BROWSER], cos_asset_browser_icon_start,
                            cos_asset_browser_icon_end, 40, 40, false))
         render_app_icon_pluto(&g_app_icons[ICON_BROWSER], ICON_BROWSER, 40);

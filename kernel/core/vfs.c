@@ -587,7 +587,7 @@ void vfs_init(void) {
 
     vfs_create_file(etc_dir, "os-release",
         "NAME=\"C_OS Questing Quokka\"\n"
-        "VERSION=\"25.10 (Bare-Metal GNOME Edition)\"\n"
+        "VERSION=\"25.10 (C_OS Prism Edition)\"\n"
         "ID=cos\n"
         "KERNEL=\"C_OS Custom x86 Kernel (No Linux)\"\n"
         "ARCH=\"i686 32-bit Protected Mode\"\n"
@@ -597,19 +597,19 @@ void vfs_init(void) {
 
     vfs_create_file(boot_dir, "grub.cfg",
         "set timeout=0\n"
-        "menuentry \"C_OS GNOME Desktop\" {\n"
+        "menuentry \"C_OS Desktop\" {\n"
         "    multiboot2 /boot/kernel.elf\n"
         "}\n");
 
     vfs_create_file(user_dir, "welcome.txt",
-        "Welcome to C_OS 25.10 (Questing Quokka)!\n"
-        "========================================\n\n"
-        "This operating system runs 100% bare-metal without the Linux kernel.\n"
-        "Every component is written from scratch in:\n"
-        "  * x86 Assembly (Multiboot1/2, GDT, IDT, ISR/IRQ, CPUID, fast blits)\n"
-        "  * Freestanding C (8259 PIC, PIT 1000Hz, CMOS RTC, PCI, VBE/BGA, PS/2, Heap, VFS)\n"
-        "  * Freestanding C++ (GNOME 49 Compositor, Libadwaita Settings, Nautilus, Terminal)\n\n"
-        "Try switching wallpapers in Settings -> Appearance or running 'neofetch' in Terminal!\n");
+        "Welcome to C_OS 25.10 — Prism workspace\n"
+        "=======================================\n\n"
+        "C_OS is an independent bare-metal system; it does not use the Linux kernel.\n"
+        "Its native workspace is built from:\n"
+        "  * x86 Assembly (Multiboot, GDT, IDT, interrupts and framebuffer setup)\n"
+        "  * Freestanding C (devices, memory, storage, network and VFS)\n"
+        "  * Freestanding C++ (C_OS desktop, native apps and browser)\n\n"
+        "Open Settings -> Appearance to choose a C_OS accent and wallpaper, or type 'help' in Terminal.\n");
 
     vfs_create_file(docs, "architecture.md",
         "# C_OS Kernel Architecture\n\n"
@@ -617,18 +617,18 @@ void vfs_init(void) {
         "- Memory: 48 MiB coalescing kernel heap allocator\n"
         "- Graphics: 32-bpp VESA VBE / Bochs BGA double-buffered compositor\n"
         "- Input: IRQ1 PS/2 Keyboard + IRQ12 PS/2 IntelliMouse\n"
-        "- Desktop: Windows 11-inspired shell + blue bloom wallpaper and procedural alternatives\n");
+        "- Desktop: C_OS workspace with app list, taskbar, quick settings and rose-violet-blue wallpapers\n");
 
     vfs_create_file(pingvin, "about_pingvinus.txt",
-        "Pingvinus Showcase Folder\n"
-        "-------------------------\n"
-        "Ubuntu 25.10 'Questing Quokka' inspired GNOME Shell desktop\n"
-        "running on a custom bare-metal C/C++/Assembly microkernel!\n");
+        "C_OS Workspace Showcase\n"
+        "-----------------------\n"
+        "An original x86 desktop environment built around the C_OS orbit mark,\n"
+        "a signature rose-violet-blue palette, and a practical native app workspace.\n");
 
     vfs_create_file(pingvin, "todo.txt",
         "[x] Custom GDT / IDT / PIC / PIT / RTC\n"
         "[x] VBE 1280x720x32 Linear Framebuffer\n"
-        "[x] Ubuntu Dock + Top Bar + Quick Settings\n"
+        "[x] C_OS taskbar + application list + quick settings\n"
         "[x] Settings -> Appearance live wallpaper switcher\n"
         "[x] Automated bootable ISO build via GitHub Actions\n");
 

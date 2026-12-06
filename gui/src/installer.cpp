@@ -140,10 +140,10 @@ static bool pointer_visible_in_setup(int x, int y) {
 }
 
 static void draw_button(int x, int y, int w, int h, const char* label, bool primary) {
-    uint32_t bg = primary ? 0x176FE5U : 0xFFFFFFFFU;
-    uint32_t fg = primary ? 0xFFFFFFFFU : 0x26364AU;
-    cos_gfx::fill_round_rect({x, y, w, h}, 11, bg);
-    if (!primary) cos_gfx::stroke_round_rect({x, y, w, h}, 11, 0xCAD4E0U, 1);
+    uint32_t bg = primary ? 0x7138C8U : 0xFFFFFFU;
+    uint32_t fg = primary ? 0xFFFFFFU : 0x111015U;
+    cos_gfx::fill_round_rect({x, y, w, h}, 5, bg);
+    if (!primary) cos_gfx::stroke_round_rect({x, y, w, h}, 5, 0xB4A7C4U, 1);
     draw_center_text(x, y, w, h, label, 14, fg, cos_gfx::FONT_MEDIUM);
 }
 
@@ -249,14 +249,14 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     const vbe_mode_t* mode = vbe_get_mode();
     if (!mode || !mode->fb_ptr) return;
     if (draw_background) {
-        cos_gfx::clear(0xEAF0F7U);
+        cos_gfx::clear(0xF1EAF8U);
         for (int y = 0; y < g_screen_h; y += 5) {
             uint8_t blend = (uint8_t)(y * 42 / (g_screen_h ? g_screen_h : 1));
-            uint32_t color = ((0xE8U - blend / 2U) << 16) |
-                             ((0xF0U - blend / 3U) << 8) | (0xF8U - blend / 4U);
+            uint32_t color = ((0xF5U - blend / 3U) << 16) |
+                             ((0xEDU - blend / 4U) << 8) | (0xE2U - blend / 5U);
             cos_gfx::fill_rect({0, y, g_screen_w, min_i(5, g_screen_h - y)}, color);
         }
-        cos_gfx::draw_circle(g_screen_w - 50, 80, 240, 0xB9D9F2U, 40);
+        cos_gfx::draw_circle(g_screen_w - 50, 80, 240, 0xA86AE0U, 40);
     }
 
     const int card_w = min_i(940, g_screen_w - 36);
@@ -264,17 +264,16 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     const int card_x = (g_screen_w - card_w) / 2;
     const int card_y = (g_screen_h - card_h) / 2;
     if (draw_background)
-        cos_gfx::fill_round_rect({card_x + 4, card_y + 6, card_w, card_h}, 20, 0x26000000U, 60);
-    cos_gfx::fill_round_rect({card_x, card_y, card_w, card_h}, 20, 0xFFFFFFFFU);
-    cos_gfx::stroke_round_rect({card_x, card_y, card_w, card_h}, 20, 0xD7E0EAU, 1);
+        cos_gfx::fill_round_rect({card_x + 3, card_y + 5, card_w, card_h}, 8, 0x26000000U, 60);
+    cos_gfx::fill_round_rect({card_x, card_y, card_w, card_h}, 8, 0xFFFFFFU);
+    cos_gfx::stroke_round_rect({card_x, card_y, card_w, card_h}, 8, 0xD4C7E5U, 1);
 
-    cos_gfx::fill_round_rect({card_x + 28, card_y + 24, 50, 50}, 14, 0x58A6E7U);
-    cos_gfx::draw_text(card_x + 41, card_y + 27, "C", 35, 0xFFFFFFFFU, cos_gfx::FONT_MEDIUM);
-    cos_gfx::draw_text(card_x + 92, card_y + 27, "C_OS Setup", 23, 0x192A3FU, cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_icon(cos_gfx::ICON_START, card_x + 32, card_y + 28, 42);
+    cos_gfx::draw_text(card_x + 92, card_y + 27, "C_OS Setup", 23, 0x211B2FU, cos_gfx::FONT_MEDIUM);
     cos_gfx::draw_text(card_x + 92, card_y + 58,
                        g_flow == INSTALL_FLOW ? tr("Предварительная Live-сборка", "Preview live build")
                                               : tr("Первоначальная настройка", "First-run setup"),
-                       12, 0x637286U);
+                       12, 0x625B6EU);
 
     const char* steps[3];
     if (g_flow == INSTALL_FLOW) {
@@ -292,9 +291,9 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     for (int i = 0; i < 3; ++i) {
         bool active = i == g_page;
         bool complete = i < g_page;
-        uint32_t bg = active ? 0x176FE5U : (complete ? 0xE0F1E8U : 0xF1F4F8U);
-        uint32_t fg = active ? 0xFFFFFFFFU : (complete ? 0x297A4FU : 0x7A8795U);
-        cos_gfx::fill_round_rect({step_x + i * step_w, step_y, step_w - 10, 36}, 10, bg);
+        uint32_t bg = active ? 0x7138C8U : (complete ? 0xE7D7F7U : 0xF5F2FAU);
+        uint32_t fg = active ? 0xFFFFFFU : (complete ? 0x5C3A90U : 0x80778CU);
+        cos_gfx::fill_round_rect({step_x + i * step_w, step_y, step_w - 10, 36}, 4, bg);
         char step[64]; snprintf(step, sizeof(step), "%u. %s", (unsigned)(i + 1), steps[i]);
         cos_gfx::draw_text(step_x + i * step_w + 12, step_y + 11, step, 12, fg,
                            active ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
@@ -305,30 +304,30 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     const int content_w = card_w - 80;
     if (g_flow == INSTALL_FLOW && g_page == 0) {
         cos_gfx::draw_text(content_x, content_y, tr("Выберите язык интерфейса", "Choose your interface language"),
-                           22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
+                           22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         draw_paragraph(tr("Язык можно изменить позже в параметрах рабочего стола. Ввод с клавиатуры пока использует раскладку US.",
                           "You can change the interface language later in Settings. Keyboard input currently uses the US layout."),
-                       content_x, content_y + 42, content_w, 3, 14, 0x65758AU);
+                       content_x, content_y + 42, content_w, 3, 14, 0x645B70U);
         int choice_y = content_y + 112;
         int choice_w = (content_w - 16) / 2;
         for (int i = 0; i < 2; ++i) {
             bool selected = (i == 0) == g_language_russian;
             int xx = content_x + i * (choice_w + 16);
-            cos_gfx::fill_round_rect({xx, choice_y, choice_w, 94}, 14,
-                                     selected ? 0xE9F1FFU : 0xF8FAFCU);
-            cos_gfx::stroke_round_rect({xx, choice_y, choice_w, 94}, 14,
-                                       selected ? 0x176FE5U : 0xD7E0EAU, selected ? 2 : 1);
+            cos_gfx::fill_round_rect({xx, choice_y, choice_w, 94}, 6,
+                                     selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_gfx::stroke_round_rect({xx, choice_y, choice_w, 94}, 6,
+                                       selected ? 0x7138C8U : 0xD4C7E5U, selected ? 2 : 1);
             draw_center_text(xx, choice_y + 10, choice_w, 44,
-                             i == 0 ? "Русский" : "English", 18, 0x21344AU,
+                             i == 0 ? "Русский" : "English", 18, 0x211B2FU,
                              cos_gfx::FONT_MEDIUM);
             draw_center_text(xx, choice_y + 52, choice_w, 24,
-                             i == 0 ? "RU" : "US", 12, 0x68798DU);
+                             i == 0 ? "RU" : "US", 12, 0x655D70U);
         }
     } else if (g_flow == INSTALL_FLOW && g_page == 1) {
         cos_gfx::draw_text(content_x, content_y, tr("Условия предварительной сборки", "Preview build terms"),
-                           22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
-        cos_gfx::fill_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xF7F9FCU);
-        cos_gfx::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 12, 0xE0E6EDU, 1);
+                           22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
+        cos_gfx::fill_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xF1EAF8U);
+        cos_gfx::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xD4C7E5U, 1);
         const char* terms_lines[8];
         int terms_line_count = 0;
         if (storage_get_state() == STORAGE_STATE_IO_ERROR) {
@@ -371,97 +370,97 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         }
         for (int i = 0; i < terms_line_count; ++i) {
             cos_gfx::draw_text(content_x + 16, content_y + 64 + i * 20,
-                               terms_lines[i], 12, 0x4E5E72U);
+                               terms_lines[i], 12, 0x5A5662U);
         }
         cos_gfx::fill_round_rect({content_x, content_y + 256, 26, 26}, 6,
-                                  g_license_accepted ? 0x176FE5U : 0xFFFFFFFFU);
-        cos_gfx::stroke_round_rect({content_x, content_y + 256, 26, 26}, 6, 0x176FE5U, 1);
+                                  g_license_accepted ? 0x7138C8U : 0xFFFFFFU);
+        cos_gfx::stroke_round_rect({content_x, content_y + 256, 26, 26}, 6, 0x7138C8U, 1);
         if (g_license_accepted) {
-            cos_gfx::draw_line(content_x + 6, content_y + 269, content_x + 11, content_y + 274, 0xFFFFFFFFU, 2);
-            cos_gfx::draw_line(content_x + 11, content_y + 274, content_x + 21, content_y + 261, 0xFFFFFFFFU, 2);
+            cos_gfx::draw_line(content_x + 6, content_y + 269, content_x + 11, content_y + 274, 0xFFFFFFU, 2);
+            cos_gfx::draw_line(content_x + 11, content_y + 274, content_x + 21, content_y + 261, 0xFFFFFFU, 2);
         }
         cos_gfx::draw_text(content_x + 40, content_y + 262,
             tr("Я понимаю ограничения этой предварительной сборки", "I understand the preview limitations"),
-            13, 0x33465BU);
+            13, 0x2D2934U);
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
         cos_gfx::draw_text(content_x, content_y, tr("Хранилище и режим запуска", "Storage and session"),
-                           22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
+                           22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         const ata_drive_t* drive = storage_get_drive();
         char disk[192];
         if (drive) snprintf(disk, sizeof(disk), "%s  ·  %u MiB  ·  %s",
                             drive->model[0] ? drive->model : "ATA device",
                             drive->sector_count / 2048U, storage_state_string(storage_get_state()));
         else snprintf(disk, sizeof(disk), "ATA: %s", storage_state_string(storage_get_state()));
-        cos_gfx::fill_round_rect({content_x, content_y + 54, content_w, 52}, 12, 0xF2F6FCU);
-        cos_gfx::draw_text(content_x + 16, content_y + 73, disk, 13, 0x33465BU,
+        cos_gfx::fill_round_rect({content_x, content_y + 54, content_w, 52}, 6, 0xF0EDF7U);
+        cos_gfx::draw_text(content_x + 16, content_y + 73, disk, 13, 0x2D2934U,
                            cos_gfx::FONT_MEDIUM);
-        cos_gfx::fill_round_rect({content_x, content_y + 122, content_w, 112}, 14,
-                                  g_live_selected ? 0xE9F1FFU : 0xF8FAFCU);
-        cos_gfx::stroke_round_rect({content_x, content_y + 122, content_w, 112}, 14,
-                                   g_live_selected ? 0x176FE5U : 0xD7E0EAU, g_live_selected ? 2 : 1);
+        cos_gfx::fill_round_rect({content_x, content_y + 122, content_w, 112}, 6,
+                                  g_live_selected ? 0xE9D9FFU : 0xFBFAFFU);
+        cos_gfx::stroke_round_rect({content_x, content_y + 122, content_w, 112}, 6,
+                                   g_live_selected ? 0x7138C8U : 0xD4C7E5U, g_live_selected ? 2 : 1);
         cos_gfx::draw_text(content_x + 18, content_y + 140,
                            storage_can_persist()
                                ? tr("Продолжить Live-сеанс с сохранением VFS", "Continue live session with VFS persistence")
                                : tr("Продолжить Live-сеанс (RAM only)", "Continue live session (RAM only)"),
-                           16, 0x21344AU, cos_gfx::FONT_MEDIUM);
+                           16, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         draw_paragraph(storage_description(), content_x + 18, content_y + 174,
-                       content_w - 36, 3, 12, 0x65758AU);
+                       content_w - 36, 3, 12, 0x645B70U);
     } else if (g_flow == OOBE_FLOW && g_page == 0) {
         cos_gfx::draw_text(content_x, content_y, tr("Страна или регион", "Country or region"),
-                           22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
+                           22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         int cols = content_w > 600 ? 2 : 1;
         int cell_w = (content_w - 14) / cols;
         for (int i = 0; i < 5; ++i) {
             int xx = content_x + (i % cols) * (cell_w + 14);
             int yy = content_y + 52 + (i / cols) * 58;
             bool selected = i == g_region;
-            cos_gfx::fill_round_rect({xx, yy, cell_w, 46}, 11, selected ? 0xE9F1FFU : 0xF8FAFCU);
-            cos_gfx::stroke_round_rect({xx, yy, cell_w, 46}, 11,
-                                       selected ? 0x176FE5U : 0xD7E0EAU, selected ? 2 : 1);
-            cos_gfx::draw_text(xx + 14, yy + 15, region_name(i), 14, 0x273A50U,
+            cos_gfx::fill_round_rect({xx, yy, cell_w, 46}, 5, selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_gfx::stroke_round_rect({xx, yy, cell_w, 46}, 5,
+                                       selected ? 0x7138C8U : 0xD4C7E5U, selected ? 2 : 1);
+            cos_gfx::draw_text(xx + 14, yy + 15, region_name(i), 14, 0x211B2FU,
                                selected ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
         }
     } else if (g_flow == OOBE_FLOW && g_page == 1) {
         cos_gfx::draw_text(content_x, content_y, tr("Предпочитаемая раскладка", "Preferred keyboard layout"),
-                           22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
+                           22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         int card_w = (content_w - 18) / 2;
         for (int i = 0; i < 2; ++i) {
             int xx = content_x + i * (card_w + 18);
             bool selected = i == g_keyboard;
-            cos_gfx::fill_round_rect({xx, content_y + 58, card_w, 112}, 14,
-                                     selected ? 0xE9F1FFU : 0xF8FAFCU);
-            cos_gfx::stroke_round_rect({xx, content_y + 58, card_w, 112}, 14,
-                                       selected ? 0x176FE5U : 0xD7E0EAU, selected ? 2 : 1);
+            cos_gfx::fill_round_rect({xx, content_y + 58, card_w, 112}, 6,
+                                     selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_gfx::stroke_round_rect({xx, content_y + 58, card_w, 112}, 6,
+                                       selected ? 0x7138C8U : 0xD4C7E5U, selected ? 2 : 1);
             draw_center_text(xx, content_y + 69, card_w, 46, keyboard_name(i), 16,
-                             0x273A50U, cos_gfx::FONT_MEDIUM);
+                             0x211B2FU, cos_gfx::FONT_MEDIUM);
             draw_center_text(xx, content_y + 116, card_w, 34,
-                             i == 0 ? "ЙЦУКЕН · RU" : "QWERTY · US", 12, 0x65758AU);
+                             i == 0 ? "ЙЦУКЕН · RU" : "QWERTY · US", 12, 0x645B70U);
         }
         draw_paragraph(tr("Выбор сохраняется в профиле; смена раскладки ввода в этой сборке пока не реализована.",
                           "The preference is saved to your profile; live keyboard layout switching is not implemented yet."),
-                       content_x, content_y + 194, content_w, 3, 13, 0x65758AU);
+                       content_x, content_y + 194, content_w, 3, 13, 0x645B70U);
     } else {
         cos_gfx::draw_text(content_x, content_y, tr("Имя профиля", "Profile name"),
-                           22, 0x1D2D42U, cos_gfx::FONT_MEDIUM);
+                           22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         int field_y = content_y + 58;
-        cos_gfx::fill_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 11,
+        cos_gfx::fill_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 5,
                                   g_name_focus ? 0xF9FBFFU : 0xFFFFFFU);
-        cos_gfx::stroke_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 11,
-                                   g_name_focus ? 0x176FE5U : 0xCAD4E0U, g_name_focus ? 2 : 1);
+        cos_gfx::stroke_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 5,
+                                   g_name_focus ? 0x7138C8U : 0xB4A7C4U, g_name_focus ? 2 : 1);
         cos_gfx::draw_text(content_x + 16, field_y + 17,
                            g_profile[0] ? g_profile : tr("Введите имя", "Enter a name"),
-                           15, g_profile[0] ? 0x26364AU : 0x7A8795U);
+                           15, g_profile[0] ? 0x111015U : 0x80778CU);
         if (g_name_focus && (pit_get_ticks() / 500U) % 2U == 0) {
             int cx = content_x + 16 + cos_gfx::text_width(g_profile, 15);
-            cos_gfx::fill_rect({cx, field_y + 14, 1, 22}, 0x176FE5U);
+            cos_gfx::fill_rect({cx, field_y + 14, 1, 22}, 0x7138C8U);
         }
         draw_paragraph(tr("Введите имя физической клавиатурой. Оно будет сохранено вместе с настройками, если C_OSFS доступен.",
                           "Type a name with the physical keyboard. It is saved with your preferences when C_OSFS is available."),
-                       content_x, field_y + 78, content_w - 16, 3, 13, 0x65758AU);
+                       content_x, field_y + 78, content_w - 16, 3, 13, 0x645B70U);
         if (g_saved_profile) {
             cos_gfx::draw_text(content_x, field_y + 146, tr("Найден сохраненный профиль; можно оставить его без изменений.",
                                                            "A saved profile was found; you can keep it unchanged."),
-                               12, 0x65758AU);
+                               12, 0x645B70U);
         }
     }
 
@@ -469,9 +468,9 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     if (g_page > 0) draw_button(card_x + 30, footer_y, 110, 42,
                                 tr("Назад", "Back"), false);
     if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
-        cos_gfx::fill_round_rect({card_x + card_w - 198, footer_y, 168, 42}, 11, 0xD7E0EAU);
+        cos_gfx::fill_round_rect({card_x + card_w - 198, footer_y, 168, 42}, 5, 0xD4C7E5U);
         draw_center_text(card_x + card_w - 198, footer_y, 168, 42,
-                         tr("Примите условия", "Accept terms"), 12, 0x738196U);
+                         tr("Примите условия", "Accept terms"), 12, 0x655D70U);
     } else {
         const char* next = tr("Далее", "Next");
         if (g_page == 2) next = g_flow == INSTALL_FLOW
@@ -479,7 +478,7 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         draw_button(card_x + card_w - 174, footer_y, 144, 42, next, true);
     }
     const char* hint = tr("Enter — продолжить · Esc — назад", "Enter — continue · Esc — back");
-    cos_gfx::draw_text(card_x + 30, card_y + card_h - 27, hint, 10, 0x8895A5U);
+    cos_gfx::draw_text(card_x + 30, card_y + card_h - 27, hint, 10, 0x6C6476U);
     if (pointer_visible_in_setup(mouse_x, mouse_y))
         cos_gfx::draw_pointer(mouse_x, mouse_y);
     (void)mode;
