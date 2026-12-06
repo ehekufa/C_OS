@@ -65,6 +65,9 @@ static int g_menu_selection;
 static char g_menu_search[64];
 static uint32_t g_last_clock_second = 0xFFFFFFFFU;
 static uint32_t g_last_sysmon_second = 0xFFFFFFFFU;
+static uint32_t g_desktop_redraw_count;
+static uint32_t g_last_reported_redraw_count;
+static uint32_t g_last_redraw_report_second = 0xFFFFFFFFU;
 static char g_clock[32] = "00:00";
 static char g_date[48] = "";
 static bool g_initialized;
@@ -584,12 +587,21 @@ static void draw_scene(void*) {
     if (g_menu_open) draw_menu();
     if (g_quick_open) draw_quick_panel();
     cos_gfx::draw_pointer(g_mouse_x, g_mouse_y);
+    ++g_desktop_redraw_count;
+}
 
-    static uint32_t redraw_count = 0;
-    ++redraw_count;
+static void report_desktop_redraws() {
+    if (g_desktop_redraw_count == g_last_reported_redraw_count) return;
+
+    uint32_t second = pit_get_seconds();
+    if (g_last_redraw_report_second != 0xFFFFFFFFU &&
+        second == g_last_redraw_report_second) return;
+
     serial_write("[C_OS:GUI] desktop-redraw count=");
-    serial_write_hex32(redraw_count);
+    serial_write_hex32(g_desktop_redraw_count);
     serial_write("\r\n");
+    g_last_reported_redraw_count = g_desktop_redraw_count;
+    g_last_redraw_report_second = second;
 }
 
 static void invalidate() {
@@ -961,6 +973,7 @@ void run_loop() {
         while (keyboard_poll(&ev)) handle_key(ev);
         if (browser_changed || clock_changed || monitor_changed) invalidate();
         cos_gfx::paint_dirty(draw_scene, nullptr);
+        report_desktop_redraws();
         if (first_frame) {
             serial_log("GUI", "desktop-first-frame");
 #ifdef VECTRAS_BOOT_TEST
