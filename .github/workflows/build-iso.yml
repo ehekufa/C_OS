@@ -122,7 +122,22 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          make -j"$(nproc)" ARCH=x86_64 process-boot-test 2>&1 | tee build/x86_64/process-boot-test.log
+          test_log=build/x86_64/process-boot-test.log
+          if make -j"$(nproc)" ARCH=x86_64 process-boot-test 2>&1 | tee "$test_log"; then
+            echo "x86_64 compatibility-mode CPL3 smoke tests passed."
+          else
+            status=$?
+            diagnostics="$(grep -Ei 'CPL3|error|fail|qemu|make:' "$test_log" | tail -n 80 || true)"
+            if [[ -z "$diagnostics" ]]; then
+              diagnostics="$(tail -n 80 "$test_log")"
+            fi
+            while IFS= read -r line; do
+              [[ -z "$line" ]] && continue
+              line="${line//%/%25}"
+              echo "::error title=x86_64 CPL3 diagnostic::$line"
+            done <<< "$diagnostics"
+            exit "$status"
+          fi
 
       - name: Download pinned Vectras Community BIOS test fixture
         env:
