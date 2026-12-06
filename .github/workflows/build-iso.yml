@@ -1,4 +1,4 @@
-name: Build C_OS Arch Linux Live ISO
+name: Build C_OS source-built Linux live ISO
 
 on:
   push:
@@ -13,68 +13,104 @@ permissions:
   contents: read
 
 jobs:
-  validate-profile:
-    name: Validate Archiso profile
-    runs-on: ubuntu-latest
+  build:
+    name: Build and verify x86_64 live image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: write
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Validate profile and overlays
-        run: make validate
+      - name: Install Buildroot host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential bc bison flex file gawk rsync unzip cpio \
+            python3 python3-setuptools libncurses-dev libssl-dev libelf-dev \
+            libgmp-dev libmpfr-dev libmpc-dev perl wget curl xorriso mtools \
+            dosfstools pkg-config autoconf \
+            automake libtool gettext patch openssl qemu-system-x86
 
-  build-live-iso:
-    name: Build x86_64 live ISO on Arch Linux
-    needs: validate-profile
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - name: Validate pinned configuration and scripts
+        run: make test
 
-      - name: Build with the official Arch Linux userspace
-        shell: bash
+      - name: Prepare release signing key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          COS_GCC_RELEASE_SIGNING_KEY: ${{ secrets.COS_GCC_RELEASE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          build_log="$GITHUB_WORKSPACE/out/archiso-build.log"
-          if ! docker run --privileged --rm \
-            --volume "$GITHUB_WORKSPACE:/workspace" \
-            --workdir /workspace \
-            archlinux:base-devel \
-            bash -Eeuo pipefail -c '
-              pacman-key --init
-              pacman-key --populate archlinux
-              pacman -Syu --noconfirm --needed archiso python libarchive xorriso curl cmake libx11 libxrandr libxinerama libxcursor libxi mesa
-              make clean
-              make verify-iso
-            ' 2>&1 | tee "$build_log"; then
-            {
-              echo "### Archiso build failed"
-              echo '```text'
-              tail -n 25 "$build_log"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            excerpt="$(tail -n 25 "$build_log" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
-            echo "::error title=Archiso build output::${excerpt}"
+          if [[ -z "$COS_GCC_RELEASE_SIGNING_KEY" ]]; then
+            echo "Set the COS_GCC_RELEASE_SIGNING_KEY repository secret before creating a v* release tag." >&2
             exit 1
           fi
-          iso_file="$(find "$GITHUB_WORKSPACE/out" -maxdepth 1 -type f -name 'c-os-live-*-x86_64.iso' -print -quit)"
-          test -n "$iso_file"
-          size_bytes="$(stat -c '%s' "$iso_file")"
-          size_mib="$(awk -v bytes="$size_bytes" 'BEGIN { printf "%.2f MiB", bytes / 1048576 }')"
-          echo "::notice title=Verified C_OS live ISO::$(basename "$iso_file") — exactly ${size_bytes} bytes (${size_mib})"
-          {
-            echo "### Verified C_OS live ISO"
-            echo "- File: \`$(basename "$iso_file")\`"
-            echo "- Size: ${size_bytes} bytes (${size_mib})"
-            echo "- Verification: BIOS and UEFI boot payloads, x86_64 kernel, initramfs, and squashfs rootfs present."
-          } >> "$GITHUB_STEP_SUMMARY"
+          private_key="$RUNNER_TEMP/cos-gcc-release-private.pem"
+          public_key="$RUNNER_TEMP/cos-gcc-release-public.pem"
+          printf '%s\n' "$COS_GCC_RELEASE_SIGNING_KEY" > "$private_key"
+          chmod 600 "$private_key"
+          openssl pkey -in "$private_key" -check -noout
+          openssl pkey -in "$private_key" -pubout -out "$public_key"
+          printf 'COS_GCC_RELEASE_PRIVATE_KEY_FILE=%s\n' "$private_key" >> "$GITHUB_ENV"
+          printf 'C_OS_GCC_RELEASE_PUBLIC_KEY=%s\n' "$public_key" >> "$GITHUB_ENV"
 
-      - name: Upload live ISO
+      - name: Build and verify ISO plus optional GCC SDK package
+        run: make bundle
+
+      - name: Sign and verify GCC SDK release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          archive=out/cos-gcc-x86_64.tar.gz
+          signature="$archive.sig"
+          openssl dgst -sha256 -sign "$COS_GCC_RELEASE_PRIVATE_KEY_FILE" -out "$signature" "$archive"
+          openssl dgst -sha256 -verify "$C_OS_GCC_RELEASE_PUBLIC_KEY" \
+            -signature "$signature" "$archive"
+          target_key=build/buildroot-output/target/etc/c-os/gcc-release-signing.pub
+          cmp "$C_OS_GCC_RELEASE_PUBLIC_KEY" "$target_key"
+          rm -f "$COS_GCC_RELEASE_PRIVATE_KEY_FILE"
+
+      - name: Boot the live ISO in QEMU
+        run: python3 tools/smoke_qemu.py out/c-os-live-x86_64.iso
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: c-os-live-x86_64-iso
-          path: out/c-os-live-*-x86_64.iso
+          name: c-os-x86_64-live
+          path: |
+            out/c-os-live-x86_64.iso
+            out/cos-gcc-x86_64.tar.gz
+            out/cos-gcc-x86_64.tar.gz.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload signed GCC SDK signature
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: c-os-gcc-x86_64-signature
+          path: out/cos-gcc-x86_64.tar.gz.sig
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish tagged C_OS release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          assets=(
+            out/c-os-live-x86_64.iso
+            out/cos-gcc-x86_64.tar.gz
+            out/cos-gcc-x86_64.tar.gz.sha256
+            out/cos-gcc-x86_64.tar.gz.sig
+          )
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" \
+              --title "C_OS $tag" \
+              --notes "Source-built C_OS x86_64 live ISO and matching optional GCC SDK. The live ISO is limited to 150 MiB; the GCC archive has a detached RSA/SHA-256 signature and checksum, verified by cos install gcc."
+          fi

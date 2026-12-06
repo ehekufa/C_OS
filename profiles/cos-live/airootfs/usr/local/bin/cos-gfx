@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-app=/usr/lib/c-os-live/ran-prism
-if [[ -n ${DISPLAY:-} ]]; then
-    exec "$app"
-fi
-exec startx "$app" -- -keeptty

@@ -1,0 +1,1 @@
+coslive 1000 coslive 1000 = /home/coslive /bin/sh - C_OS live user

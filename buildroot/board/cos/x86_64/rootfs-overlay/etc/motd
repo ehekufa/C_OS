@@ -1,0 +1,4 @@
+C_OS — a small Linux live system built from source.
+
+You are in a temporary coslive session. Type `cos help` for available commands.
+This live session runs from RAM; files and downloaded tools disappear at shutdown.

@@ -1,2 +1,0 @@
-# The live environment is ephemeral; do not copy this policy into an installed system.
-%wheel ALL=(ALL:ALL) NOPASSWD: ALL

@@ -1,0 +1,7 @@
+menu "C_OS"
+
+comment "C_OS board support and live-image options are maintained in this external tree."
+
+source "$BR2_EXTERNAL_COS_PATH/package/cos-gui/Config.in"
+
+endmenu

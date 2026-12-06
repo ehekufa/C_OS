@@ -1,46 +1,87 @@
-# C_OS — минимальная Arch Linux Live-система с Ran
+# C_OS — минимальная Linux live-система, собранная из исходников
 
-C_OS использует штатное ядро Arch Linux `x86_64`: собственное ядро здесь не требуется. Вместо тяжёлого рабочего стола система запускается прямо в текстовой консоли и содержит только базовый userspace, сеть, инструменты C/Ran и небольшой необязательный графический путь.
+C_OS — собственная минимальная система x86_64, собранная из ядра Linux и отдельных компонентов. **Buildroot используется только как система сборки**: в образ не копируется готовый Arch или другой дистрибутивный rootfs.
+
+Базовый ISO ограничен **150 МиБ** проверкой в CI. GCC намеренно не включён в базовую систему: по команде `cos install gcc` загружается отдельный SDK из релизов C_OS. На локальном `tty1` автоматически запускается лёгкое framebuffer-рабочее пространство C_OS; оно рисуется напрямую в `/dev/fb0` и не требует X11, Wayland или тяжёлой desktop-среды. Последовательная консоль остаётся обычной оболочкой для headless-систем и тестов.
 
 ## Состав
 
-- **Linux + Archiso**: BIOS через Syslinux и UEFI через systemd-boot; стандартные прошивки Linux и микрокод Intel/AMD.
-- **Текстовая live-сессия**: systemd, Bash, временный пользователь `coslive`, shell-утилиты и парольный `sudo` только для live-сессии.
-- **Ran/Singularity**: SDK версии `1.0.1-alpha.1`, зафиксированный на commit `712310006485b6a26e8d1139a9c709ea82e79707`. Компилятор генерирует C11; для `build` и `run` используется GCC.
-- **C и графика**: Raylib `5.5.0`, собранная как небольшая shared-библиотека с X11/OpenGL 2.1 и без audio-модуля. `cos-gfx` запускает лёгкий C_OS Prism demo через Xorg без LXQt, GTK, оконного менеджера или композитора.
-- **Сеть**: NetworkManager + iwd; настройка Wi-Fi — команда `nmtui`.
+- Linux 6.18 LTS, собранный из исходников; загрузка BIOS и UEFI.
+- Rootfs C_OS на glibc, BusyBox init, Bash, GNU Make, curl с TLS, CA-сертификатами, DHCP и небольшими CLI-инструментами Wi-Fi.
+- Временная учётная запись `coslive`. Rootfs работает из RAM; установщика и сохранения данных пока нет.
+- Клавиатурный framebuffer UI с разделами Home, Ran, Wi-Fi, System и Console; без X11/Wayland и сторонних GUI-библиотек.
+- Ran/Singularity `1.0.1-alpha.1`, закреплённый на commit `712310006485b6a26e8d1139a9c709ea82e79707`. SDK собирается из исходников; проверка Ran-кода работает без GCC.
+- Пример FFI между Ran и C11 в `/usr/share/c-os/examples/`.
+- `cos install gcc` загружает x86_64 GCC SDK из релиза C_OS, проверяет откреплённую RSA/SHA-256 подпись, SHA-256 и точный ABI-идентификатор x86_64/glibc до распаковки, затем выполняет релокацию и устанавливает `gcc`/`cc` в `~/.local/bin`. Публичный ключ включается в подписанный ISO. C++ в первом SDK нет.
 
-Raylib — именно графическая библиотека, а не рабочий стол. Основная сессия остаётся в терминале; окно нужно запускать отдельно командой `cos-gfx`. Raylib собрана для OpenGL 2.1, без аудио, а demo ограничен 30 кадрами/с и простыми 2D-фигурами. Mesa предоставляет OpenGL-драйверы, включая программный fallback; скорость всё равно зависит от драйвера и оборудования.
-
-Ran поставляется вместе со стандартными библиотеками SDK и примером смешивания Ran/C: исходник `cos_prism.rn` задаёт цикл программы, а `cos_prism.c` вызывает Raylib через C ABI. У Ran также есть собственная программная `std:canvas`-библиотека для рисования в буфер; она не создаёт окон сама.
+Пакеты Arch не используются; GCC из репозиториев Arch не считается совместимым с ABI C_OS. `cos` пока умеет устанавливать только GCC SDK — это небольшой собственный механизм установки, а не универсальный менеджер пакетов с индексом зависимостей.
 
 ## Использование live-системы
 
+После загрузки на локальном экране открывается framebuffer UI внутри временной сессии `coslive`; serial-консоль сразу даёт обычную оболочку. Стрелки и Enter открывают разделы, `1`–`5` выбирают их напрямую, `Esc` возвращает в меню, а `Q` или Console — в shell. В Wi-Fi можно нажать `S` для сканирования или `I` для статуса. Проводные интерфейсы получают адрес по DHCP. Подключиться к Wi-Fi можно из shell:
+
 ```text
-singularity --version
-singularity --help
-nmtui
-cos-gfx
+cos wifi scan
+cos wifi connect "имя сети"   # пароль будет запрошен без отображения на экране
 ```
 
-Исходники графического примера находятся в `/usr/share/c-os-live/ran/`, SDK — в `/opt/ran-sdk`, а `singularity` доступна в `PATH`. Для проверки своего проекта используйте `singularity check`, для нативной сборки — `singularity build` или `singularity run`; смешивание с C поддерживается через `--c-source`, `--c-include` и `--link-lib`.
+Если HTTPS-загрузка не работает из-за неверного времени, подключитесь к сети и выполните `cos time sync`. Затем установите C toolchain:
 
-Это **live-only** образ: изменения хранятся в RAM, установщика и записи на диск при загрузке нет. Временный `coslive` автоматически входит только в live-среду; не переносите правило passwordless sudo в установленную систему.
+```text
+cos install gcc
+gcc --version
+```
+
+`singularity check project.rn` работает без GCC. `singularity build` и `singularity run` компилируют сгенерированный C-код, поэтому им нужен дополнительный SDK. Пример сборки C-программы:
+
+```text
+gcc -std=c11 hello.c -o hello
+./hello
+```
+
+GCC SDK и создаваемые файлы занимают RAM и пропадут после выключения. Удалить SDK до завершения сессии можно командой `cos remove gcc`.
 
 ## Сборка
 
-Сборка предназначена для Arch Linux. На машине-сборщике нужны Archiso, C11 toolchain и X11-заголовки для компиляции закреплённой Raylib:
+Нужен Linux x86_64 и стандартные зависимости Buildroot. Для Ubuntu/Debian:
 
 ```bash
-sudo pacman -Syu --needed archiso base-devel cmake curl libx11 libxrandr libxinerama libxcursor libxi mesa
+sudo apt-get install build-essential bc bison flex file gawk rsync unzip cpio \
+  python3 python3-setuptools libncurses-dev libssl-dev libelf-dev libgmp-dev \
+  libmpfr-dev libmpc-dev perl wget curl xorriso mtools dosfstools pkg-config \
+  autoconf automake libtool gettext patch openssl
 make test
-sudo make verify-iso
+make verify-iso
 ```
 
-Скрипт `tools/build_ran_live_overlay.sh` загружает Ran по зафиксированному commit, проверяет его версию, собирает relocatable SDK и Raylib, компилирует/проверяет C_OS demo в headless-режиме и добавляет результат в Archiso overlay. Готовый ISO появится в `out/`; `make verify-iso` дополнительно проверит BIOS/UEFI payloads, ядро, initramfs, squashfs и El Torito boot catalog. `make clean` удаляет ISO, временную сборку и сгенерированный Ran/Raylib overlay.
+Скрипт загружает Buildroot `2026.11` из закреплённого GitHub source archive и сверяет SHA-256 из `buildroot/buildroot.lock`. Затем из исходников собираются ядро, rootfs, загрузчики GRUB для BIOS/UEFI и ISO. Ran загружается из закреплённого архива, проверяется, собирается и проходит тест FFI с C.
 
-GitHub Actions выполняет ту же сборку в официальном Arch Linux userspace и публикует ISO artifact. Изменение размеров не предполагается «на глаз»: точный размер выводится после успешной сборки. Установочный образ и installer — отдельный будущий этап.
+```bash
+make verify-iso  # сборка ISO и проверка размера/загрузочных файлов
+make gcc-package # сборка ISO и отдельного SDK с checksum
+make bundle      # ISO и SDK за один проход Buildroot плюс проверка ISO
+make ran-test    # тест Ran SDK без сборки Linux
+make clean       # удалить результаты сборки и артефакты
+make distclean   # дополнительно удалить кеши исходников Buildroot
+```
 
-## Исторические исходники
+Результаты находятся в игнорируемых Git-каталогах `build/` и `out/`. GitHub Actions проверяет итоговую конфигурацию Buildroot, BIOS/UEFI-файлы и лимит размера, а затем загружает ISO в QEMU. Артефакты веток и pull request предназначены для проверки и не подписаны, поэтому `cos install gcc` им не доверяет. Тег `v*` публикует ISO и подписанные GCC-артефакты в релиз C_OS.
 
-Предыдущие каталоги `arch/`, `boot/`, `kernel/`, `gui/`, `third_party/`, `tests/` и связанные инструменты относятся к старому bare-metal прототипу. Они не используются новым профилем и не копируются в ISO.
+### Однократная настройка подписи релизов
+
+Подпись выполняется отдельным RSA-ключом. Незашифрованный закрытый ключ хранится только в GitHub Actions repository secret `COS_GCC_RELEASE_SIGNING_KEY`. Публичный ключ выводится в release workflow и встраивается в ISO; в Git его добавлять не нужно. Создайте отдельный ключ и задайте secret репозитория:
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out cos-gcc-release-private.pem
+gh secret set COS_GCC_RELEASE_SIGNING_KEY < cos-gcc-release-private.pem
+rm -f cos-gcc-release-private.pem
+```
+
+Считайте ключ долгосрочным секретом релизов и храните его резервную копию в зашифрованном виде вне репозитория. Не создавайте тег `v*`, пока secret не настроен. Локальный или development-образ без встроенного публичного ключа намеренно откажется устанавливать GCC.
+
+## Границы текущего этапа
+
+- Только x86_64; нет установщика на диск и постоянного хранилища.
+- Лёгкий framebuffer UI не является полноценным desktop: пока нет оконного менеджера, мыши, X11 или Wayland. При отсутствии совместимого `/dev/fb0` сессия остаётся доступной в текстовой консоли.
+- `arch/`, `boot/`, `kernel/`, `gui/`, `third_party/` и связанные файлы остаются историческими bare-metal прототипами; они не входят в эту Linux-сборку.
+- Подробности о дереве Buildroot, ABI и релизном пакете — в [документации live-системы](docs/buildroot-live.md).

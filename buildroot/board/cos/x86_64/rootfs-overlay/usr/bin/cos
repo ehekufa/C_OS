@@ -1,0 +1,271 @@
+#!/bin/bash
+set -eu
+
+RELEASE_BASE=https://github.com/ehekufa/C_OS/releases/latest/download
+GCC_ARCHIVE=cos-gcc-x86_64.tar.gz
+GCC_CHECKSUM=cos-gcc-x86_64.tar.gz.sha256
+GCC_SIGNATURE=cos-gcc-x86_64.tar.gz.sig
+GCC_PUBLIC_KEY=/etc/c-os/gcc-release-signing.pub
+GCC_ABI_FILE=/etc/c-os/abi
+GCC_PREFIX=cos-gcc-x86_64
+GCC_TRIPLET=x86_64-buildroot-linux-gnu
+
+usage() {
+    cat <<'USAGE'
+C_OS live helper
+
+  cos help
+  cos list
+  cos install gcc [--force]   Download the optional x86_64 C toolchain
+  cos update gcc              Replace the toolchain with the latest release
+  cos remove gcc              Remove the user-installed toolchain
+  cos wifi scan               List visible networks
+  cos wifi connect SSID       Connect to a WPA/WPA2/WPA3 network (prompts for password)
+  cos wifi status             Show network interfaces and addresses
+  cos time sync               Set the clock from an NTP server
+
+The live root is in RAM. The GCC SDK is installed under ~/.local and is lost
+when the live session ends. Packages are built for C_OS; Arch packages are not
+used or assumed to be ABI-compatible.
+USAGE
+}
+
+fail() {
+    printf 'cos: %s\n' "$1" >&2
+    exit 1
+}
+
+need_home() {
+    [ -n "${HOME:-}" ] || fail 'HOME is not set'
+    [ -d "$HOME" ] || fail "home directory does not exist: $HOME"
+}
+
+install_gcc() {
+    force=${1:-no}
+    need_home
+    [ -r "$GCC_PUBLIC_KEY" ] || fail 'this image has no C_OS release verification key; install GCC from a signed C_OS release image'
+    [ -r "$GCC_ABI_FILE" ] || fail 'this image has no C_OS userspace ABI identifier'
+    expected_abi=$(<"$GCC_ABI_FILE")
+    command -v openssl >/dev/null 2>&1 || fail 'openssl is required to verify the signed GCC SDK'
+    install_root=$HOME/.local/opt/cos-gcc-x86_64
+    bin_dir=$HOME/.local/bin
+    opt_dir=$HOME/.local/opt
+    case "$install_root" in
+        *'|'*|*'&'*|*'
+'*) fail 'HOME contains characters unsupported by the SDK relocator' ;;
+    esac
+    mkdir -p "$opt_dir" "$bin_dir"
+
+    if [ -x "$install_root/bin/$GCC_TRIPLET-gcc" ] && [ "$force" != yes ]; then
+        link_toolchain "$install_root" "$bin_dir"
+        printf 'GCC is already installed at %s\n' "$install_root"
+        return 0
+    fi
+
+    tmpdir=$(mktemp -d "$opt_dir/.cos-gcc.XXXXXX") || fail 'cannot create a temporary directory'
+    trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+    archive=$tmpdir/$GCC_ARCHIVE
+    checksum_file=$tmpdir/$GCC_CHECKSUM
+    signature_file=$tmpdir/$GCC_SIGNATURE
+    package_root=$tmpdir/unpacked
+    mkdir -p "$package_root"
+
+    printf 'Downloading the C_OS GCC SDK from the latest release...\n'
+    if ! curl -fLsS --retry 3 --connect-timeout 20 "$RELEASE_BASE/$GCC_ARCHIVE" -o "$archive"; then
+        fail 'the latest C_OS release has no downloadable GCC SDK yet'
+    fi
+    if ! curl -fLsS --retry 3 --connect-timeout 20 "$RELEASE_BASE/$GCC_CHECKSUM" -o "$checksum_file"; then
+        fail 'the GCC SDK checksum is missing from the latest C_OS release'
+    fi
+    if ! curl -fLsS --retry 3 --connect-timeout 20 "$RELEASE_BASE/$GCC_SIGNATURE" -o "$signature_file"; then
+        fail 'the GCC SDK signature is missing from the latest C_OS release'
+    fi
+    if ! openssl dgst -sha256 -verify "$GCC_PUBLIC_KEY" -signature "$signature_file" "$archive" >/dev/null 2>&1; then
+        fail 'GCC SDK signature is invalid; refusing to install an untrusted artifact'
+    fi
+
+    set -- $(cat "$checksum_file")
+    expected=${1:-}
+    case "$expected" in
+        ''|*[!0123456789abcdefABCDEF]*) fail 'invalid SHA-256 checksum file' ;;
+    esac
+    [ "${#expected}" -eq 64 ] || fail 'invalid SHA-256 checksum length'
+    actual=$(sha256sum "$archive")
+    actual=${actual%% *}
+    [ "$actual" = "$expected" ] || fail 'GCC SDK checksum mismatch; refusing to extract it'
+
+    tar -tzf "$archive" > "$tmpdir/archive.list" || fail 'GCC SDK is not a valid gzip tar archive'
+    while IFS= read -r entry; do
+        case "$entry" in
+            "$GCC_PREFIX"|"$GCC_PREFIX"/*) ;;
+            *) fail 'GCC SDK contains a path outside its package directory' ;;
+        esac
+        case "/$entry/" in
+            */../*|*/./*) fail 'GCC SDK contains an unsafe archive path' ;;
+        esac
+    done < "$tmpdir/archive.list"
+
+    package_abi=$(tar -xOzf "$archive" "$GCC_PREFIX/share/c-os/abi") || fail 'GCC SDK has no C_OS ABI metadata'
+    [ "$package_abi" = "$expected_abi" ] || fail "GCC SDK ABI mismatch: image $expected_abi, package $package_abi"
+
+    tar -xzf "$archive" -C "$package_root" || fail 'could not unpack the GCC SDK'
+    sdk=$package_root/$GCC_PREFIX
+    [ -x "$sdk/relocate-sdk.sh" ] || fail 'GCC SDK is missing its relocation helper'
+    [ -x "$sdk/bin/$GCC_TRIPLET-gcc" ] || fail 'GCC SDK is missing its x86_64 compiler'
+    [ -d "$sdk/$GCC_TRIPLET/sysroot/usr/include" ] || fail 'GCC SDK is missing the C_OS sysroot headers'
+
+    # The SDK contains build-host tools with recorded absolute paths. Relocate
+    # them to the final per-user install path before atomically replacing any
+    # existing version.
+    "$sdk/relocate-sdk.sh" "$install_root" || fail 'could not relocate the GCC SDK'
+    backup=$tmpdir/previous-sdk
+    if [ -e "$install_root" ]; then
+        mv "$install_root" "$backup" || fail 'could not move the previous GCC SDK aside'
+    fi
+    if ! mv "$sdk" "$install_root"; then
+        [ ! -e "$backup" ] || mv "$backup" "$install_root"
+        fail 'could not install the GCC SDK'
+    fi
+    link_toolchain "$install_root" "$bin_dir" || fail 'could not add GCC commands to PATH'
+    rm -rf "$backup"
+    printf 'Installed the C_OS GCC SDK. Try: gcc --version\n'
+    printf 'Compile C with: gcc -std=c11 hello.c -o hello\n'
+}
+
+link_toolchain() {
+    sdk_root=$1
+    user_bin=$2
+    for name in gcc cc; do
+        if [ -e "$user_bin/$name" ] && [ ! -L "$user_bin/$name" ]; then
+            fail "$user_bin/$name already exists and is not a symlink"
+        fi
+    done
+    ln -snf "$sdk_root/bin/$GCC_TRIPLET-gcc" "$user_bin/gcc"
+    ln -snf "$sdk_root/bin/$GCC_TRIPLET-gcc" "$user_bin/cc"
+    for pair in \
+        'ld ld' 'as as' 'ar ar' 'nm nm' 'objcopy objcopy' \
+        'objdump objdump' 'ranlib ranlib' 'strip strip'; do
+        set -- $pair
+        name=$1
+        tool=$2
+        target=$sdk_root/bin/$GCC_TRIPLET-$tool
+        if [ -x "$target" ]; then
+            if [ -e "$user_bin/$name" ] && [ ! -L "$user_bin/$name" ]; then
+                continue
+            fi
+            ln -snf "$target" "$user_bin/$name"
+        fi
+    done
+}
+
+remove_gcc() {
+    need_home
+    install_root=$HOME/.local/opt/cos-gcc-x86_64
+    bin_dir=$HOME/.local/bin
+    for name in gcc cc ld as ar nm objcopy objdump ranlib strip; do
+        link=$bin_dir/$name
+        if [ -L "$link" ]; then
+            target=$(readlink "$link")
+            case "$target" in
+                "$install_root"/*) rm -f "$link" ;;
+            esac
+        fi
+    done
+    rm -rf "$install_root"
+    printf 'Removed the user-installed C_OS GCC SDK.\n'
+}
+
+wifi_interface() {
+    for device in /sys/class/net/*; do
+        [ -e "$device" ] || continue
+        if [ -d "$device/wireless" ] || [ -e "$device/phy80211" ]; then
+            printf '%s\n' "${device##*/}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+wifi_scan() {
+    iface=$(wifi_interface) || fail 'no Wi-Fi interface was detected; check that its driver and firmware are available'
+    sudo ip link set dev "$iface" up
+    sudo iw dev "$iface" scan | awk -F 'SSID: ' '/SSID: / { if ($2 != "") print $2 }' | sort -u
+}
+
+wifi_connect() {
+    [ "$#" -eq 1 ] || fail 'usage: cos wifi connect SSID'
+    ssid=$1
+    printf 'Wi-Fi passphrase: ' >&2
+    IFS= read -r -s passphrase || fail 'could not read a Wi-Fi passphrase'
+    printf '\n' >&2
+    [ "${#passphrase}" -ge 8 ] || fail 'WPA passphrases must contain at least 8 characters'
+    [ "${#passphrase}" -le 63 ] || [ "${#passphrase}" -eq 64 ] || fail 'WPA passphrases may contain 8–63 characters (or a 64-digit PSK)'
+    iface=$(wifi_interface) || fail 'no Wi-Fi interface was detected; check that its driver and firmware are available'
+    need_home
+    config_dir=$HOME/.config/c-os
+    state_dir=$HOME/.local/state/c-os
+    mkdir -p "$config_dir" "$state_dir"
+    config=$config_dir/wpa.conf
+    pidfile=$state_dir/wpa-$iface.pid
+    umask 077
+    {
+        printf 'ctrl_interface=/run/wpa_supplicant\n'
+        printf 'update_config=1\n'
+        wpa_passphrase "$ssid" <<EOF | sed '/^[[:space:]]*#psk=/d'
+$passphrase
+EOF
+    } > "$config" || fail 'could not create a Wi-Fi configuration'
+    unset passphrase
+    chmod 600 "$config"
+    sudo mkdir -p /run/wpa_supplicant
+    sudo ip link set dev "$iface" up
+    sudo wpa_supplicant -B -i "$iface" -c "$config" -P "$pidfile" || fail 'wpa_supplicant failed; check the SSID, password, driver, and firmware'
+    sudo udhcpc -b -q -i "$iface" || fail 'could not obtain a DHCP lease over Wi-Fi'
+    printf 'Connected Wi-Fi interface %s. Credentials are kept only in RAM.\n' "$iface"
+}
+
+case "${1:-help}" in
+    help|-h|--help)
+        usage
+        ;;
+    list)
+        if [ -x "${HOME:-/}/.local/bin/gcc" ]; then
+            printf 'Installed: gcc (C_OS x86_64 SDK)\n'
+        else
+            printf 'Available from C_OS releases: gcc (C11 x86_64 SDK)\n'
+        fi
+        ;;
+    install)
+        [ "${2:-}" = gcc ] || fail 'only `cos install gcc` is supported in this release'
+        case "${3:-}" in
+            '') install_gcc no ;;
+            --force) install_gcc yes ;;
+            *) fail 'usage: cos install gcc [--force]' ;;
+        esac
+        ;;
+    update)
+        [ "${2:-}" = gcc ] || fail 'usage: cos update gcc'
+        install_gcc yes
+        ;;
+    remove|uninstall)
+        [ "${2:-}" = gcc ] || fail 'usage: cos remove gcc'
+        remove_gcc
+        ;;
+    wifi)
+        case "${2:-help}" in
+            help|-h|--help) usage ;;
+            scan) wifi_scan ;;
+            connect) shift 2; wifi_connect "$@" ;;
+            status) ip address ;;
+            *) fail 'usage: cos wifi {scan|connect SSID|status}' ;;
+        esac
+        ;;
+    time)
+        [ "${2:-}" = sync ] || fail 'usage: cos time sync'
+        sudo ntpd -nq -p pool.ntp.org
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac
