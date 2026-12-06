@@ -66,6 +66,7 @@ static int g_screen_w = 1280;
 static int g_screen_h = 720;
 static int g_mouse_x = -1;
 static int g_mouse_y = -1;
+static uint32_t g_last_pointer_animation_tick;
 static uint8_t g_previous_buttons;
 static int g_drag_app = -1;
 static int g_drag_dx;
@@ -78,6 +79,7 @@ static int g_menu_selection;
 static char g_menu_search[64];
 static uint32_t g_last_clock_second = 0xFFFFFFFFU;
 static uint32_t g_last_sysmon_second = 0xFFFFFFFFU;
+static uint32_t g_last_settings_second = 0xFFFFFFFFU;
 static uint32_t g_desktop_redraw_count;
 static uint32_t g_last_reported_redraw_count;
 static uint32_t g_last_redraw_report_second = 0xFFFFFFFFU;
@@ -91,6 +93,7 @@ static void invalidate_window_at(int x, int y, int w, int h);
 static void invalidate_taskbar(void);
 static void invalidate_start_button(void);
 static void invalidate_quick_indicator(void);
+static void invalidate_pointer_at(int x, int y);
 static void invalidate_speaker_indicator(void);
 static void invalidate_menu_area(void);
 static void invalidate_quick_panel_area(void);
@@ -1070,6 +1073,57 @@ static void draw_panel() {
     cos_gfx::draw_circle(quick_x + 13, btn_y + 24, 2, quick_color);
 }
 
+static cos_gfx::PointerShape pointer_shape_at(int x, int y) {
+    if (cos_browser::is_loading()) return cos_gfx::POINTER_WAIT;
+
+    if (g_menu_open) {
+        int menu_x, menu_y, menu_w, menu_h;
+        menu_bounds(&menu_x, &menu_y, &menu_w, &menu_h);
+        if (point_in(x, y, menu_x, menu_y, menu_w, menu_h))
+            return cos_gfx::POINTER_HAND;
+    }
+    if (g_quick_open) {
+        int panel_x, panel_y, panel_w, panel_h;
+        quick_panel_bounds(&panel_x, &panel_y, &panel_w, &panel_h);
+        if (point_in(x, y, panel_x, panel_y, panel_w, panel_h))
+            return cos_gfx::POINTER_HAND;
+    }
+
+    const int panel_y = g_screen_h - PANEL_H;
+    const int button_y = panel_y + 11;
+    if (y >= panel_y) {
+        if (point_in(x, y, taskbar_start_x(), button_y, TASKBAR_START_W, 46) ||
+            point_in(x, y, taskbar_search_x(), button_y + 3, taskbar_search_width(), 40) ||
+            x >= taskbar_tray_x()) return cos_gfx::POINTER_HAND;
+        const int pin_x = taskbar_pin_x();
+        for (int i = 0; i < taskbar_pin_count(); ++i) {
+            if (point_in(x, y, pin_x + i * TASKBAR_SLOT_W, button_y,
+                         TASKBAR_SLOT_W - 2, 46)) return cos_gfx::POINTER_HAND;
+        }
+    }
+
+    for (int z = g_zcount - 1; z >= 0; --z) {
+        int idx = g_zorder[z];
+        const WindowState& window = g_windows[idx];
+        if (window.open && !window.minimized &&
+            point_in(x, y, window.x, window.y, window.w, window.h))
+            return cos_gfx::POINTER_HAND;
+    }
+
+    if (g_theme.show_desktop_icons && x >= 12 && x <= 112 &&
+        y >= 24 && y < 26 + 4 * 92) return cos_gfx::POINTER_HAND;
+    return cos_gfx::POINTER_ARROW;
+}
+
+static bool animate_wait_pointer(void) {
+    if (!cos_browser::is_loading() || g_mouse_x < 0 || g_mouse_y < 0) return false;
+    uint32_t now = pit_get_ticks();
+    if ((uint32_t)(now - g_last_pointer_animation_tick) < 80U) return false;
+    g_last_pointer_animation_tick = now;
+    invalidate_pointer_at(g_mouse_x, g_mouse_y);
+    return true;
+}
+
 static void draw_scene(void*) {
     cos_gfx::clear(0x10203BU);
     draw_wallpaper();
@@ -1077,7 +1131,7 @@ static void draw_scene(void*) {
     draw_panel();
     if (g_menu_open) draw_menu();
     if (g_quick_open) draw_quick_panel();
-    cos_gfx::draw_pointer(g_mouse_x, g_mouse_y);
+    cos_gfx::draw_pointer(g_mouse_x, g_mouse_y, pointer_shape_at(g_mouse_x, g_mouse_y));
     ++g_desktop_redraw_count;
 }
 
@@ -1106,7 +1160,7 @@ static void invalidate_clock() {
 }
 
 static void invalidate_pointer_at(int x, int y) {
-    cos_gfx::invalidate({x - 2, y - 2, 20, 26});
+    cos_gfx::invalidate({x - 3, y - 3, 32, 34});
 }
 
 static void invalidate_hover_at(int x, int y) {
@@ -1599,6 +1653,7 @@ void init(int scr_w, int scr_h) {
     g_menu_search[0] = '\0';
     g_last_clock_second = 0xFFFFFFFFU;
     g_last_sysmon_second = 0xFFFFFFFFU;
+    g_last_settings_second = 0xFFFFFFFFU;
     update_clock();
     g_initialized = true;
     cos_apps::init();
@@ -1629,7 +1684,17 @@ void run_loop() {
             g_last_sysmon_second = second;
             invalidate_window(ICON_SYSMON);
         }
-        if (browser_changed) invalidate_window(ICON_BROWSER);
+        bool settings_changed = g_active_app == ICON_SETTINGS &&
+                                second != g_last_settings_second;
+        if (settings_changed) {
+            g_last_settings_second = second;
+            invalidate_window(ICON_SETTINGS);
+        }
+        if (browser_changed) {
+            invalidate_window(ICON_BROWSER);
+            invalidate_pointer_at(g_mouse_x, g_mouse_y);
+        }
+        (void)animate_wait_pointer();
         handle_mouse();
         key_event_t ev;
         while (keyboard_poll(&ev)) handle_key(ev);

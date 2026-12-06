@@ -18,6 +18,12 @@ enum FontFace : uint8_t {
     FONT_MONO = 2
 };
 
+enum PointerShape : uint8_t {
+    POINTER_ARROW = 0,
+    POINTER_HAND,
+    POINTER_WAIT
+};
+
 enum IconId : uint8_t {
     ICON_START = 0,
     ICON_SHOWCASE,
@@ -59,7 +65,8 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
 int text_width(const char* utf8, int pixel_size, FontFace face = FONT_REGULAR);
 int font_line_height(int pixel_size, FontFace face = FONT_REGULAR);
 void draw_icon(IconId icon, int x, int y, int size);
-void draw_pointer(int x, int y, uint32_t rgb = 0xFFFFFFU);
+void draw_pointer(int x, int y, PointerShape shape = POINTER_ARROW,
+                  uint32_t rgb = 0xFFFFFFU);
 
 } // namespace cos_gfx
 

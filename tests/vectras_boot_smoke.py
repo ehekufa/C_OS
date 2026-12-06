@@ -86,20 +86,24 @@ def read_text(path: Path) -> str:
         return ""
 
 
-def wait_for_marker(marker: str, serial_log: Path, process: subprocess.Popen[bytes],
-                    timeout: float) -> None:
-    expected = f"[VECTRAS-BOOT] {marker}"
+def wait_for_text(expected: str, description: str, serial_log: Path,
+                  process: subprocess.Popen[bytes], timeout: float) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if expected in read_text(serial_log):
-            print(f"  reached {marker}", flush=True)
+            print(f"  reached {description}", flush=True)
             return
         if process.poll() is not None:
             raise RuntimeError(
-                f"QEMU exited before {marker} (status {process.returncode})"
+                f"QEMU exited before {description} (status {process.returncode})"
             )
         time.sleep(0.1)
-    raise TimeoutError(f"timed out waiting for serial marker {marker!r}")
+    raise TimeoutError(f"timed out waiting for serial marker {description!r}")
+
+
+def wait_for_marker(marker: str, serial_log: Path, process: subprocess.Popen[bytes],
+                    timeout: float) -> None:
+    wait_for_text(f"[VECTRAS-BOOT] {marker}", marker, serial_log, process, timeout)
 
 
 def stop_process(process: subprocess.Popen[bytes] | None) -> None:
@@ -144,6 +148,8 @@ def run_boot_phase(iso: Path, qemu: str, bios: Path | None, disk_path: Path, roo
         "-boot", "order=d",
         "-cdrom", os.fspath(iso),
         "-drive", f"file={disk_path},format=raw,if=ide,index=0",
+        "-netdev", "user,id=net0",
+        "-device", "e1000,netdev=net0",
     ])
 
     process: subprocess.Popen[bytes] | None = None
@@ -177,6 +183,10 @@ def run_boot_phase(iso: Path, qemu: str, bios: Path | None, disk_path: Path, roo
                     wait_for_marker("oobe-skipped", serial_log, process, timeout)
 
                 wait_for_marker("desktop-first-frame", serial_log, process, timeout)
+                wait_for_text("[C_OS:NET] e1000-ready", "Intel E1000 initialization",
+                              serial_log, process, timeout)
+                wait_for_text("[C_OS:NET] dhcp-ready", "DHCP lease through the E1000 device",
+                              serial_log, process, timeout)
                 serial = read_text(serial_log)
                 if "[C_OS:GUI] desktop-first-frame" not in serial:
                     raise RuntimeError("serial diagnostics did not report the first desktop frame")

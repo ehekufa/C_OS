@@ -91,7 +91,7 @@ sudo apt-get install -y build-essential gcc-multilib g++-multilib binutils \
 ```
 
 ### Сборка ISO и запуск в QEMU (режим по умолчанию 1280×720×32)
-`make iso` проверяет готовый образ и завершается ошибкой, если его размер превышает 50 000 000 байт.
+`make iso` проверяет готовый образ и завершается ошибкой, если его размер превышает 150 000 000 байт (150 MB).
 
 ```bash
 make iso
@@ -118,5 +118,7 @@ qemu-system-i386 -cdrom c_os.iso -m 256M -vga std \
   -drive file=c_os-data.raw,format=raw,if=ide,index=0 \
   -netdev user,id=net0 -device ne2k_pci,netdev=net0
 ```
+
+Для сети в **VirtualBox** включите Adapter 1, выберите **NAT** и тип **Intel PRO/1000 MT Desktop (82540EM)**, а также проверьте, что отмечен пункт «Кабель подключён». Ядро использует уже включённый в репозиторий lwIP и драйвер Intel E1000 для этого адаптера; NE2000 сохранён для QEMU/Vectras. После старта C_OS получает адрес по DHCP. Эмулируемый VirtualBox PCnet пока не поддерживается.
 
 `make test` запускает hosted ATA/VFS/C_OSFS mocks. Аппаратный двухзагрузочный тест доступен командой `make storage-boot-test` (нужны `grub-mkrescue`, `xorriso`, `qemu-system-i386`). Образ `c_os.iso` также можно подключить как CD/DVD в **VirtualBox** или **VMware**, но для сохранения данных отдельно подключите чистый raw IDE-диск; C_OSFS пока не предназначен для существующих разделов или установки ОС.

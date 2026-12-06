@@ -359,6 +359,13 @@ bool tick() {
     return changed;
 }
 
+bool is_loading() {
+    if (!g_browser.initialized || g_browser.home_page) return false;
+    http_client_state_t state = http_client_state();
+    return state == HTTP_CLIENT_WAIT_NETWORK || state == HTTP_CLIENT_RESOLVING ||
+           state == HTTP_CLIENT_CONNECTING || state == HTTP_CLIENT_RECEIVING;
+}
+
 void draw(int x, int y, int width, int height) {
     if (!g_browser.initialized) init();
     if (width < 100 || height < 100) return;

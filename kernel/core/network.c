@@ -1,8 +1,10 @@
 #include "network.h"
 #include "http_client.h"
 #include "ne2k.h"
+#include "e1000.h"
 #include "pit.h"
 #include "io.h"
+#include "serial.h"
 #include "stdio.h"
 #include "string.h"
 
@@ -18,8 +20,40 @@ static struct netif g_netif;
 static bool g_started;
 static bool g_lwip_ready;
 static bool g_dhcp_started;
+static bool g_online_reported;
 
+typedef enum {
+    NETWORK_DRIVER_NONE = 0,
+    NETWORK_DRIVER_E1000,
+    NETWORK_DRIVER_NE2K
+} network_driver_t;
+
+static network_driver_t g_driver;
 static uint32_t g_rand_state = 0xC05A11CEU;
+
+static const uint8_t* ethernet_mac(void) {
+    if (g_driver == NETWORK_DRIVER_E1000) return e1000_get_mac();
+    if (g_driver == NETWORK_DRIVER_NE2K) return ne2k_get_mac();
+    return NULL;
+}
+
+static bool ethernet_send(const uint8_t* frame, uint16_t length) {
+    if (g_driver == NETWORK_DRIVER_E1000) return e1000_send(frame, length);
+    if (g_driver == NETWORK_DRIVER_NE2K) return ne2k_send(frame, length);
+    return false;
+}
+
+static void ethernet_set_rx_callback(ne2k_rx_callback_t callback) {
+    if (g_driver == NETWORK_DRIVER_E1000)
+        e1000_set_rx_callback((e1000_rx_callback_t)callback);
+    else if (g_driver == NETWORK_DRIVER_NE2K)
+        ne2k_set_rx_callback(callback);
+}
+
+static void ethernet_poll(void) {
+    if (g_driver == NETWORK_DRIVER_E1000) e1000_poll();
+    else if (g_driver == NETWORK_DRIVER_NE2K) ne2k_poll();
+}
 
 uint32_t cos_lwip_random_u32(void) {
     /* lwIP uses this for transaction identifiers, not cryptographic material. */
@@ -56,7 +90,9 @@ static err_t ethernetif_init(struct netif* netif) {
     netif->linkoutput = NULL; /* Assigned after MAC initialization below. */
     netif->mtu = 1500;
     netif->hwaddr_len = ETH_HWADDR_LEN;
-    memcpy(netif->hwaddr, ne2k_get_mac(), ETH_HWADDR_LEN);
+    const uint8_t* mac = ethernet_mac();
+    if (!mac) return ERR_IF;
+    memcpy(netif->hwaddr, mac, ETH_HWADDR_LEN);
     netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
     return ERR_OK;
 }
@@ -68,7 +104,7 @@ static err_t ethernetif_linkoutput(struct netif* netif, struct pbuf* p) {
     uint8_t frame[1536];
     u16_t copied = pbuf_copy_partial(p, frame, p->tot_len, 0);
     if (copied != p->tot_len) return ERR_BUF;
-    return ne2k_send(frame, copied) ? ERR_OK : ERR_IF;
+    return ethernet_send(frame, copied) ? ERR_OK : ERR_IF;
 }
 
 static void ethernetif_input(const uint8_t* frame, uint16_t length) {
@@ -89,9 +125,19 @@ bool network_init(void) {
     if (g_started) return g_lwip_ready;
     g_started = true;
 
-    if (!ne2k_init()) return false;
+    if (e1000_init()) {
+        g_driver = NETWORK_DRIVER_E1000;
+        serial_log("NET", "e1000-ready");
+    } else if (ne2k_init()) {
+        g_driver = NETWORK_DRIVER_NE2K;
+        serial_log("NET", "ne2000-ready");
+    } else {
+        serial_log("NET", "no-supported-ethernet-adapter");
+        return false;
+    }
 
-    const uint8_t* mac = ne2k_get_mac();
+    const uint8_t* mac = ethernet_mac();
+    if (!mac) return false;
     for (uint8_t i = 0; i < ETH_HWADDR_LEN; i++) {
         g_rand_state = (g_rand_state << 5) ^ (g_rand_state >> 2) ^ mac[i];
     }
@@ -99,7 +145,7 @@ bool network_init(void) {
 
     lwip_init();
     g_lwip_ready = true;
-    ne2k_set_rx_callback(ethernetif_input);
+    ethernet_set_rx_callback(ethernetif_input);
 
     ip4_addr_t ipaddr = {0};
     ip4_addr_t netmask = {0};
@@ -117,14 +163,19 @@ bool network_init(void) {
     netif_set_link_up(&g_netif);
 
     g_dhcp_started = dhcp_start(&g_netif) == ERR_OK;
+    if (g_dhcp_started) serial_log("NET", "dhcp-started");
     return g_dhcp_started;
 }
 
 void network_poll(void) {
     if (!g_lwip_ready) return;
-    ne2k_poll();
+    ethernet_poll();
     sys_check_timeouts();
     http_client_poll();
+    if (!g_online_reported && network_is_ready()) {
+        g_online_reported = true;
+        serial_log("NET", "dhcp-ready");
+    }
 }
 
 bool network_can_attempt(void) {
@@ -137,10 +188,10 @@ bool network_is_ready(void) {
 
 const char* network_status_text(void) {
     if (!g_started) return "Network not started";
-    if (!ne2k_is_ready()) return "No emulated NE2000 adapter";
+    if (g_driver == NETWORK_DRIVER_NONE) return "No supported Intel E1000 / NE2000 adapter";
     if (!g_lwip_ready) return "Network stack initialization failed";
     if (!g_dhcp_started) return "DHCP client failed to start";
-    if (!dhcp_supplied_address(&g_netif)) return "Waiting for DHCP / v86 network relay";
+    if (!dhcp_supplied_address(&g_netif)) return "Waiting for DHCP";
     return "Online";
 }
 

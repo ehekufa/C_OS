@@ -8,6 +8,7 @@
 #include "rtc.h"
 #include "speaker.h"
 #include "pit.h"
+#include "vbe.h"
 #include "string.h"
 #include "stdio.h"
 
@@ -67,6 +68,7 @@ static TerminalState g_term = {{0}, 0, "C_OS shell. Type help to list commands.\
 static EditorState g_editor = {"", "", 0, 0, 0, false, ""};
 static DemoState g_demo = {{true, false, true}, true, false, 72, 0, "", 0};
 static MusicState g_music = {0, 0, false};
+static bool g_settings_about;
 static uint32_t g_last_monitor_tick;
 static char g_wrapped[TEXT_LINES][TEXT_LINE_BYTES];
 static int g_wrapped_count;
@@ -109,11 +111,15 @@ static void draw_text_center(int x, int y, int w, int h, const char* label,
 
 static void draw_button(int x, int y, int w, int h, const char* label,
                         bool primary = false, bool selected = false) {
-    uint32_t bg = primary ? accent() : (selected ? rgb(g_theme.selection()) : card_high());
     uint32_t fg = primary ? on_accent() : (selected ? rgb(g_theme.on_selection()) : text_primary());
     const int radius = min_i(5, h / 4);
-    cos_gfx::fill_round_rect({x, y, w, h}, radius, bg);
-    if (!primary) cos_gfx::stroke_round_rect({x, y, w, h}, radius, outline(), 1);
+    if (primary) {
+        cos_gfx::fill_round_rect({x, y, w, h}, radius, accent(), 210);
+    } else {
+        if (selected)
+            cos_gfx::fill_round_rect({x, y, w, h}, radius, rgb(g_theme.selection()), 120);
+        cos_gfx::stroke_round_rect({x, y, w, h}, radius, outline(), 1, 170);
+    }
     draw_text_center(x, y, w, h, label, 13, fg, cos_gfx::FONT_MEDIUM);
 }
 
@@ -495,11 +501,94 @@ static void draw_editor(int x, int y, int w, int h) {
     (void)w;
 }
 
+static void draw_about_system(int x, int y, int w) {
+    const cpu_info_t* cpu = cpu_get_info();
+    const vbe_mode_t* mode = vbe_get_mode();
+    const int full_w = w - 28;
+    const int half_w = (full_w - 10) / 2;
+    const int left_x = x + 14;
+    const int right_x = left_x + half_w + 10;
+    char value[192];
+
+    cos_gfx::draw_text(x + 18, y + 82, tr("Сведения о компьютере", "System information"),
+                       15, text_primary(), cos_gfx::FONT_MEDIUM);
+
+    int row_y = y + 106;
+    cos_gfx::fill_round_rect({left_x, row_y, full_w, 76}, 7, card());
+    cos_gfx::draw_text(left_x + 14, row_y + 10, "CPU", 11,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
+    const char* cpu_name = cpu && cpu->brand[0]
+        ? cpu->brand : tr("Неизвестный процессор x86", "Unknown x86 processor");
+    draw_paragraph(cpu_name, left_x + 14, row_y + 29, full_w - 28, 18, 12,
+                   text_primary(), 0, cos_gfx::FONT_MEDIUM);
+    snprintf(value, sizeof(value), "%s  ·  family %u / model %u",
+             cpu && cpu->vendor[0] ? cpu->vendor : "x86",
+             cpu ? cpu->family : 0U, cpu ? cpu->model : 0U);
+    cos_gfx::draw_text(left_x + 14, row_y + 52, value, 10, text_secondary());
+
+    row_y += 86;
+    cos_gfx::fill_round_rect({left_x, row_y, half_w, 74}, 7, card());
+    cos_gfx::draw_text(left_x + 14, row_y + 11, tr("Память", "Memory"), 11,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
+    if (g_theme.russian_ui)
+        snprintf(value, sizeof(value), "%u МиБ ОЗУ · %u МиБ в куче",
+                 memory_get_total_kb() / 1024U,
+                 memory_get_used_bytes() / (1024U * 1024U));
+    else
+        snprintf(value, sizeof(value), "%u MiB RAM · %u MiB heap used",
+                 memory_get_total_kb() / 1024U,
+                 memory_get_used_bytes() / (1024U * 1024U));
+    draw_paragraph(value, left_x + 14, row_y + 34, half_w - 28, 32, 10,
+                   text_primary());
+
+    cos_gfx::fill_round_rect({right_x, row_y, half_w, 74}, 7, card());
+    cos_gfx::draw_text(right_x + 14, row_y + 11, tr("Экран", "Display"), 11,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
+    if (mode) snprintf(value, sizeof(value), "%u × %u · %u bpp",
+                       mode->width, mode->height, mode->bpp);
+    else copy_text(value, sizeof(value), tr("Недоступен", "Unavailable"));
+    cos_gfx::draw_text(right_x + 14, row_y + 35, value, 12, text_primary());
+
+    row_y += 84;
+    cos_gfx::fill_round_rect({left_x, row_y, full_w, 76}, 7, card());
+    cos_gfx::draw_text(left_x + 14, row_y + 10, tr("Сеть", "Network"), 11,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
+    char ip[40];
+    if (network_get_ipv4(ip, sizeof(ip)))
+        snprintf(value, sizeof(value), "%s · %s", network_status_text(), ip);
+    else
+        copy_text(value, sizeof(value), network_status_text());
+    draw_paragraph(value, left_x + 14, row_y + 31, full_w - 28, 36, 11,
+                   text_primary());
+
+    row_y += 86;
+    cos_gfx::fill_round_rect({left_x, row_y, full_w, 56}, 7, card());
+    cos_gfx::draw_text(left_x + 14, row_y + 9, tr("Система и хранилище", "System and storage"),
+                       11, text_secondary(), cos_gfx::FONT_MEDIUM);
+#if defined(__x86_64__)
+    const char* architecture = "x86_64";
+#else
+    const char* architecture = "i386";
+#endif
+    snprintf(value, sizeof(value), "C_OS 25.10 · %s · %s / generation %u",
+             architecture, storage_state_string(storage_get_state()), storage_get_generation());
+    cos_gfx::draw_text(left_x + 14, row_y + 32, value, 11, text_primary());
+}
+
 static void draw_settings(int x, int y, int w, int h) {
-    int cy = y + 8;
-    cos_gfx::draw_text(x + 16, cy, tr("Оформление C_OS", "C_OS Appearance"), 20,
+    cos_gfx::draw_text(x + 16, y + 8, tr("Настройки C_OS", "C_OS Settings"), 20,
                        text_primary(), cos_gfx::FONT_MEDIUM);
-    cy += 44;
+    draw_button(x + 14, y + 38, 130, 30, tr("Внешний вид", "Appearance"),
+                false, !g_settings_about);
+    draw_button(x + 152, y + 38, 140, 30, tr("О системе", "About system"),
+                false, g_settings_about);
+
+    if (g_settings_about) {
+        draw_about_system(x, y, w);
+        return;
+    }
+
+    int cy = y + 82;
     const int row_h = 58;
     const char* mode = g_theme.dark_mode ? tr("Включена", "On") : tr("Выключена", "Off");
     const char* language = g_theme.russian_ui ? "Русский" : "English";
@@ -752,7 +841,17 @@ bool mouse_down(AppIconId app, int x, int y, int width, int height) {
             }
         }
     } else if (app == ICON_SETTINGS) {
-        int base_y = 52;
+        if (hit(x, y, 14, 38, 130, 30)) {
+            g_settings_about = false;
+            return true;
+        }
+        if (hit(x, y, 152, 38, 140, 30)) {
+            g_settings_about = true;
+            return true;
+        }
+        if (g_settings_about) return false;
+
+        int base_y = 82;
         int row = (y - base_y) / 58;
         if (x < 14 || x > width - 14 || row < 0 || row > 3 || y < base_y) {
             int sound_y = base_y + 4 * 58 + 40;

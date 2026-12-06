@@ -3,6 +3,7 @@
 #include "pmm.h"
 #include "string.h"
 #include "math.h"
+#include "pit.h"
 
 extern "C" {
 extern const uint8_t cos_start_logo_32_start[];
@@ -862,7 +863,12 @@ void draw_icon(IconId icon, int x, int y, int size) {
     }
 }
 
-void draw_pointer(int x, int y, uint32_t rgb) {
+static bool hand_pixel(const uint16_t* rows, int row_count, int x, int y) {
+    return rows && x >= 0 && x < 16 && y >= 0 && y < row_count &&
+           (rows[y] & (1U << x)) != 0;
+}
+
+static void draw_arrow_pointer(int x, int y, uint32_t color) {
     const int points[13][2] = {
         {0,0},{0,17},{4,13},{8,21},{11,20},{7,12},{14,12},{0,0},
         {1,2},{1,14},{4,10},{7,18},{9,17}
@@ -872,9 +878,52 @@ void draw_pointer(int x, int y, uint32_t rgb) {
                                           0x0B1522U, 3, 255);
     for (int i = 8; i < 12; ++i) draw_line(x + points[i][0], y + points[i][1],
                                            x + points[i + 1][0], y + points[i + 1][1],
-                                           rgb, 2, 255);
-    draw_line(x + 0, y + 0, x + 0, y + 17, rgb, 1, 255);
-    draw_line(x + 0, y + 17, x + 4, y + 13, rgb, 1, 255);
+                                           color, 2, 255);
+    draw_line(x + 0, y + 0, x + 0, y + 17, color, 1, 255);
+    draw_line(x + 0, y + 17, x + 4, y + 13, color, 1, 255);
+}
+
+static void draw_hand_pointer(int x, int y, uint32_t color) {
+    static const uint16_t hand_rows[22] = {
+        0x01C0, 0x01C0, 0x01C0, 0x01C0, 0x01C0, 0x01C0,
+        0x01C0, 0x01C0, 0x01C0, 0x01C0, 0x03E0, 0x07F0,
+        0x0FFE, 0x0FFF, 0x1FFF, 0x1FFF, 0x1FFE, 0x0FFC,
+        0x07F8, 0x03F0, 0x01E0, 0x00C0
+    };
+    for (int row = 0; row < 22; ++row) {
+        for (int col = 0; col < 16; ++col) {
+            if (!hand_pixel(hand_rows, 22, col, row)) continue;
+            bool edge = !hand_pixel(hand_rows, 22, col - 1, row) ||
+                        !hand_pixel(hand_rows, 22, col + 1, row) ||
+                        !hand_pixel(hand_rows, 22, col, row - 1) ||
+                        !hand_pixel(hand_rows, 22, col, row + 1);
+            fill_rect({x + col, y + row, 1, 1}, edge ? 0x11101AU : color);
+        }
+    }
+}
+
+static void draw_wait_pointer(int x, int y, uint32_t color) {
+    static const int dx[8] = {0, 6, 9, 6, 0, -6, -9, -6};
+    static const int dy[8] = {-9, -6, 0, 6, 9, 6, 0, -6};
+    const int phase = (int)((pit_get_ticks() / 80U) & 7U);
+    for (int i = 0; i < 8; ++i) {
+        int age = (i - phase + 8) & 7;
+        uint8_t opacity = (uint8_t)(64 + age * 27);
+        int cx = x + 10 + dx[i];
+        int cy = y + 10 + dy[i];
+        draw_circle(cx, cy, 3, 0x14111CU, opacity);
+        draw_circle(cx, cy, 2, color, opacity);
+    }
+}
+
+void draw_pointer(int x, int y, PointerShape shape, uint32_t color) {
+    if (x < 0 || y < 0) return;
+    switch (shape) {
+        case POINTER_HAND: draw_hand_pointer(x, y, color); break;
+        case POINTER_WAIT: draw_wait_pointer(x, y, color); break;
+        case POINTER_ARROW:
+        default: draw_arrow_pointer(x, y, color); break;
+    }
 }
 
 } // namespace cos_gfx
