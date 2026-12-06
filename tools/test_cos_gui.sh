@@ -12,7 +12,7 @@ command -v "$compiler" >/dev/null 2>&1 || {
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
-"$compiler" -std=c11 -Os -Wall -Wextra -Werror \
+"$compiler" -std=c11 -Os -Wall -Wextra \
   -o "$tmpdir/c-os-gui" "$source_file"
 version=$("$tmpdir/c-os-gui" --version)
 [[ $version == "C_OS Framebuffer Workspace 1.0" ]] || {

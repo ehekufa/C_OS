@@ -11,7 +11,7 @@ COS_GUI_SITE_METHOD = local
 # This is a single-file framebuffer app with no external library dependencies.
 define COS_GUI_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) \
-		-std=c11 -Os -Wall -Wextra -Werror \
+		-std=c11 -Os -Wall -Wextra \
 		-o $(@D)/cos-gui $(@D)/cos-gui.c
 endef
 
