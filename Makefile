@@ -298,6 +298,7 @@ $(VECTRAS_CVBI): $(ISO) tools/package_vectras_cvbi.py
 
 PROCESS_BOOT_DIR := $(BUILD_DIR)/process-boot
 PROCESS_BOOT_ISO := $(PROCESS_BOOT_DIR)/process-boot.iso
+PROCESS_BOOT_QEMU_LOG := $(PROCESS_BOOT_DIR)/qemu-debug.log
 
 process-boot-iso:
 	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
@@ -308,9 +309,17 @@ process-boot-test: process-boot-iso
 	@command -v $(ARCH_QEMU) >/dev/null 2>&1 || { echo "Missing dependency: $(ARCH_QEMU)"; exit 1; }
 	@set +e; timeout 30s $(ARCH_QEMU) -cdrom $(PROCESS_BOOT_ISO) -m 256M \
 		-vga std -display none -serial stdio -no-reboot \
+		-d int,guest_errors,cpu_reset -D $(PROCESS_BOOT_QEMU_LOG) \
 		-device isa-debug-exit,iobase=0xf4,iosize=0x04; status=$$?; \
 	if [ $$status -eq 33 ]; then echo "$(ARCH) CPL3 boot smoke test passed"; \
-	else echo "$(ARCH) CPL3 boot smoke test failed (emulator exit $$status)"; exit 1; fi
+	else \
+		echo "$(ARCH) CPL3 boot smoke test failed (emulator exit $$status)"; \
+		if [ -s $(PROCESS_BOOT_QEMU_LOG) ]; then \
+			echo "CPL3 QEMU exception/interrupt trace:"; \
+			grep -Ei 'check_exception|Triple fault|CPU Reset|Servicing hardware INT| v=[0-9a-f]+' $(PROCESS_BOOT_QEMU_LOG) | tail -n 80 || true; \
+		fi; \
+		exit 1; \
+	fi
 
 disk-image: $(QEMU_DISK)
 

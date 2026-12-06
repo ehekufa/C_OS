@@ -60,8 +60,7 @@ void serial_write_hex32(uint32_t value) {
     static const char digits[] = "0123456789ABCDEF";
     serial_write("0x");
     for (int shift = 28; shift >= 0; shift -= 4) {
-        char digit[2] = {digits[(value >> shift) & 0x0FU], '\0'};
-        serial_write(digit);
+        if (!serial_putc(digits[(value >> shift) & 0x0FU])) return;
     }
 }
 

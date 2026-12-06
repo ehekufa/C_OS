@@ -95,6 +95,9 @@ static void process_boot_case(const char* name, const uint8_t* image, const uint
                               uint32_t fault_address, uint32_t elapsed_ticks) {
     process_result_t result;
     uint32_t image_size = (uint32_t)((uintptr_t)image_end - (uintptr_t)image);
+    process_boot_serial_puts("[CPL3] starting case: ");
+    process_boot_serial_puts(name);
+    process_boot_serial_puts("\r\n");
     bool started = process_run_native(image, image_size, 0, &result);
     /* A 1 kHz PIT interrupt can race quick payloads; zero skips exact tick matching. */
     bool ticks_match = elapsed_ticks == 0 || result.elapsed_ticks == elapsed_ticks;
