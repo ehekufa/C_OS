@@ -7,6 +7,12 @@ BR2_GCC_VERSION_15_X=y
 BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_18=y
 BR2_REPRODUCIBLE=y
 
+# Reuse object files across GitHub Actions builds while compiling from source.
+BR2_CCACHE=y
+BR2_CCACHE_DIR="$(BR2_EXTERNAL_COS_PATH)/../build/ccache"
+BR2_CCACHE_INITIAL_SETUP="--max-size=1G"
+BR2_CCACHE_USE_BASEDIR=y
+
 # Keep only runtime devices; no host development tools enter the rootfs.
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_MDEV=y
 BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_COS_PATH)/board/cos/x86_64/users.txt"
