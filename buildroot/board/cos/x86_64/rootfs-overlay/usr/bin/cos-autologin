@@ -1,4 +1,0 @@
-#!/bin/sh
-# The image is a disposable live session. Start the unprivileged live user;
-# sudo is restricted to this ephemeral image and is not copied to an installer.
-exec /bin/login -f coslive

@@ -1,12 +1,7 @@
 build/
-out/
 __pycache__/
 *.py[cod]
 *.o
 *.elf
 *.iso
 *.img
-*.raw
-
-# Buildroot output, downloaded toolchains, and packaging artifacts are kept out
-# of Git under build/ and out/.

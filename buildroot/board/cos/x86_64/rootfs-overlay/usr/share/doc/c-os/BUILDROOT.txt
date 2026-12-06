@@ -1,6 +1,0 @@
-Build provenance
-
-The image is built from the pinned Buildroot source revision recorded in
-buildroot.lock, using Buildroot as a cross-build system. The target rootfs is
-C_OS-specific: BusyBox/init, glibc, Linux kernel, TLS/network tools, and C_OS
-commands. No Arch rootfs or Arch package repository is used.

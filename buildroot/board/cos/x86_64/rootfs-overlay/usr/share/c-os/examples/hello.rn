@@ -1,7 +1,0 @@
-unsafe extern "C" {
-    fn cos_message(message: *const u8) -> i64;
-}
-
-fn main() {
-    print(unsafe { cos_message("C_OS: Ran generated C11 and called a native C function.") });
-}

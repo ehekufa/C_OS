@@ -1,48 +1,457 @@
-SHELL := /bin/bash
+# C_OS 25.10 "Questing Quokka" — Bare-Metal x86 Build System
+# Assembly (.S) + Bare-Metal Kernel (.c/.cpp) + native framebuffer GUI
 
-BUILDROOT_SCRIPT := tools/build_buildroot.sh
-BUILDROOT_PROFILE ?= source
-BUILDROOT_OUTPUT_DIR ?= $(abspath build/buildroot-output-$(BUILDROOT_PROFILE))
-BUILDROOT_OUTPUT := $(BUILDROOT_OUTPUT_DIR)
-ISO := out/c-os-live-x86_64.iso
-XORRISO := $(BUILDROOT_OUTPUT)/host/bin/xorriso
-export BUILDROOT_PROFILE BUILDROOT_OUTPUT_DIR
+CC      := gcc
+CXX     := g++
+LD      := ld
+OBJCOPY := objcopy
 
-.PHONY: all iso build gcc-package verify-iso bundle validate test ran-test clean distclean
+ARCH ?= i386
+BUILD_DIR ?= $(if $(filter i386,$(ARCH)),build,build/$(ARCH))
+ISO_STAGE := $(BUILD_DIR)/isodir
+KERNEL    := $(BUILD_DIR)/kernel.elf
+ISO       ?= $(if $(filter i386,$(ARCH)),c_os.iso,c_os-$(ARCH).iso)
+ISO_MAX_BYTES ?= 50000000
+PROCESS_BOOT_TEST ?= 0
+STORAGE_BOOT_TEST ?= 0
+VECTRAS_BOOT_TEST ?= 0
+QEMU_DISK ?= $(BUILD_DIR)/c_os-data.raw
+QEMU_DISK_SIZE ?= 64M
+STORAGE_BOOT_DIR := $(BUILD_DIR)/storage-boot
+STORAGE_BOOT_ISO := $(STORAGE_BOOT_DIR)/storage-boot.iso
+STORAGE_BOOT_DISK := $(STORAGE_BOOT_DIR)/storage-test.raw
+VECTRAS_BOOT_DIR := $(BUILD_DIR)/vectras-boot
+VECTRAS_BOOT_ISO := $(VECTRAS_BOOT_DIR)/vectras-boot.iso
+VECTRAS_CVBI := $(BUILD_DIR)/c_os-vectras.cvbi
 
-all: verify-iso
+ifeq ($(ARCH),i386)
+ARCH_FLAGS := -m32
+ARCH_LINKER := linker.ld
+ARCH_GRUB_CFG := iso/boot/grub/grub.cfg
+ARCH_QEMU := qemu-system-i386
+GUI_FP_FLAGS := -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387
+ARCH_ASM_SRCS := $(wildcard boot/*.S) $(wildcard kernel/core/*.S) \
+                 gui/src/start_logo.S gui/src/cos_wallpaper.S gui/src/cos_icons.S
+ARCH_KRN_C_SRCS := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)
+else ifeq ($(ARCH),x86_64)
+# Keep generated instructions at the architectural x86-64 baseline; QEMU's default CPU
+# and real target systems do not necessarily provide newer BMI/AVX extensions.
+ARCH_FLAGS := -m64 -march=x86-64 -mno-red-zone
+ARCH_LINKER := arch/x86_64/linker.ld
+ARCH_GRUB_CFG := iso/boot/grub/grub-x86_64.cfg
+ARCH_QEMU := qemu-system-x86_64
+GUI_FP_FLAGS := -msse2 -mno-mmx -m80387 -mfpmath=387
+ARCH_ASM_SRCS := arch/x86_64/boot.S boot/fonts.S arch/x86_64/gdt_flush.S \
+                 arch/x86_64/interrupt.S $(wildcard kernel/core/*.S) \
+                 gui/src/start_logo.S gui/src/cos_wallpaper.S gui/src/cos_icons.S
+ARCH_KRN_C_SRCS := $(filter-out kernel/core/gdt.c kernel/core/idt.c kernel/core/paging.c,\
+                       $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)) \
+                   arch/x86_64/gdt.c arch/x86_64/idt.c arch/x86_64/paging.c
+else
+$(error Unsupported ARCH '$(ARCH)'; use ARCH=i386 or ARCH=x86_64)
+endif
 
-iso: build
+GCC_INC  := $(shell $(CC) $(ARCH_FLAGS) -print-file-name=include)
+LIBGCC   := $(shell $(CC) $(ARCH_FLAGS) -print-libgcc-file-name)
+ifeq ($(ARCH),x86_64)
+KERNEL_SUPPORT_LIBS := $(LIBGCC)
+endif
 
-build: validate
-	bash "$(BUILDROOT_SCRIPT)" iso
+BASE_INC := -nostdinc -isystem $(GCC_INC) \
+            -Ikernel/include -Ikernel/include/libc -Igui/include \
+            -Ithird_party/stb -Ithird_party/lodepng -Ithird_party/lwip/src/include \
+            -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library \
+            -Ithird_party/mjs/src -Ithird_party/mjs/src/common -Ithird_party/mjs/src/frozen
 
-gcc-package: validate
-	bash "$(BUILDROOT_SCRIPT)" sdk
+MBEDTLS_CONFIG := -DMBEDTLS_CONFIG_FILE='"mbedtls_config.h"'
+BASE_FLAGS := $(ARCH_FLAGS) -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -O2 $(MBEDTLS_CONFIG)
 
-verify-iso: build
-	python3 tools/verify_c_os_iso.py "$(ISO)" --xorriso "$(XORRISO)"
+ifeq ($(PROCESS_BOOT_TEST),1)
+BASE_FLAGS += -DPROCESS_BOOT_TEST
+endif
 
-# Build the ISO and optional SDK in one Buildroot pass, then run the ISO checks.
-bundle: validate
-	bash "$(BUILDROOT_SCRIPT)" sdk
-	python3 tools/verify_c_os_iso.py "$(ISO)" --xorriso "$(XORRISO)"
+ifeq ($(STORAGE_BOOT_TEST),1)
+BASE_FLAGS += -DSTORAGE_BOOT_TEST
+endif
 
-validate:
-	python3 tools/validate_c_os.py
+ifeq ($(VECTRAS_BOOT_TEST),1)
+BASE_FLAGS += -DVECTRAS_BOOT_TEST
+endif
 
-# Build and exercise the pinned Ran SDK and its C FFI example without building Linux.
-ran-test:
-	bash tools/build_ran_sdk.sh
+# Kernel core & IRQ handlers: strictly no FPU/SSE so interrupts never clobber x87 registers
+KRN_FLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -mno-80387 -Wall -Wextra $(BASE_INC)
 
-test: validate
-	bash tools/test_cos_gui.sh
-	bash tools/test_release_signatures.sh
+# Native framebuffer GUI uses the initialized x87 FPU for stb_truetype glyph rasterization.
+GUI_FLAGS   := $(BASE_FLAGS) $(GUI_FP_FLAGS) $(BASE_INC)
+
+ASFLAGS      := $(ARCH_FLAGS) -ffreestanding -nostdlib
+KRN_CFLAGS   := $(KRN_FLAGS) -std=c11
+KRN_CXXFLAGS := $(KRN_FLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics
+LWIP_CFLAGS  := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -mno-80387 -Wall -Wextra -Wno-unused-parameter $(BASE_INC) -std=c11
+MBEDTLS_CFLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -mno-80387 -Wall -Wextra -Wno-unused-parameter $(BASE_INC) -std=c11
+MJS_CFLAGS   := $(GUI_FLAGS) -std=c11 -w -Ithird_party/mjs/src -Ithird_party/mjs/src/common -DCS_PLATFORM=CS_P_CUSTOM -DCOS_MJS_SANDBOX=1 -DCS_ENABLE_STDIO=0 -DMJS_ENABLE_DEBUG=0 -DMJS_EXPOSE_PRIVATE -U__unix__ -U__unix -U__linux__ -U__linux -Ulinux
+WEBJS_CFLAGS := $(GUI_FLAGS) -std=c11 -w -Ithird_party/mjs/src -Ithird_party/mjs/src/common -DCS_PLATFORM=CS_P_CUSTOM -DCOS_MJS_SANDBOX=1 -DCS_ENABLE_STDIO=0 -DMJS_ENABLE_DEBUG=0 -DMJS_EXPOSE_PRIVATE -U__unix__ -U__unix -U__linux__ -U__linux -Ulinux
+GUI_CFLAGS   := $(GUI_FLAGS) -std=c11 -w
+GUI_CXXFLAGS := $(GUI_FLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics -Wall -Wextra -Wno-deprecated-declarations
+LODEPNG_DEFS := -DLODEPNG_NO_COMPILE_PNG -DLODEPNG_NO_COMPILE_ENCODER \
+                -DLODEPNG_NO_COMPILE_DISK -DLODEPNG_NO_COMPILE_ANCILLARY_CHUNKS \
+                -DLODEPNG_NO_COMPILE_ERROR_TEXT
+
+LDFLAGS := -m $(if $(filter i386,$(ARCH)),elf_i386,elf_x86_64) -nostdlib -z max-page-size=0x1000 -T $(ARCH_LINKER)
+DEPFLAGS := -MMD -MP
+
+ASM_SRCS     := $(ARCH_ASM_SRCS)
+ifeq ($(PROCESS_BOOT_TEST),1)
+ASM_SRCS += tests/process_smoke.S
+endif
+KRN_C_SRCS   := $(ARCH_KRN_C_SRCS) third_party/lodepng/lodepng.c
+KRN_CPP_SRCS := $(wildcard kernel/core/*.cpp)
+GUI_C_SRCS   := $(wildcard gui/src/*.c)
+GUI_CPP_SRCS := gui/src/light_renderer.cpp gui/src/web_page.cpp gui/src/native_browser.cpp \
+                gui/src/native_apps.cpp gui/src/installer.cpp gui/src/bootsplash.cpp \
+                gui/src/desktop.cpp
+LWIP_SRCS    := \
+    third_party/lwip/src/core/def.c \
+    third_party/lwip/src/core/dns.c \
+    third_party/lwip/src/core/inet_chksum.c \
+    third_party/lwip/src/core/init.c \
+    third_party/lwip/src/core/ip.c \
+    third_party/lwip/src/core/mem.c \
+    third_party/lwip/src/core/memp.c \
+    third_party/lwip/src/core/netif.c \
+    third_party/lwip/src/core/pbuf.c \
+    third_party/lwip/src/core/stats.c \
+    third_party/lwip/src/core/sys.c \
+    third_party/lwip/src/core/tcp.c \
+    third_party/lwip/src/core/tcp_in.c \
+    third_party/lwip/src/core/tcp_out.c \
+    third_party/lwip/src/core/timeouts.c \
+    third_party/lwip/src/core/udp.c \
+    third_party/lwip/src/core/altcp.c \
+    third_party/lwip/src/core/altcp_alloc.c \
+    third_party/lwip/src/core/altcp_tcp.c \
+    third_party/lwip/src/apps/altcp_tls/altcp_tls_mbedtls.c \
+    third_party/lwip/src/apps/altcp_tls/altcp_tls_mbedtls_mem.c \
+    third_party/lwip/src/core/ipv4/dhcp.c \
+    third_party/lwip/src/core/ipv4/etharp.c \
+    third_party/lwip/src/core/ipv4/icmp.c \
+    third_party/lwip/src/core/ipv4/ip4.c \
+    third_party/lwip/src/core/ipv4/ip4_addr.c \
+    third_party/lwip/src/core/ipv4/ip4_frag.c \
+    third_party/lwip/src/netif/ethernet.c
+
+MBEDTLS_SRCS := \
+    third_party/mbedtls/library/aes.c \
+    third_party/mbedtls/library/asn1parse.c \
+    third_party/mbedtls/library/asn1write.c \
+    third_party/mbedtls/library/base64.c \
+    third_party/mbedtls/library/bignum.c \
+    third_party/mbedtls/library/constant_time.c \
+    third_party/mbedtls/library/cipher.c \
+    third_party/mbedtls/library/cipher_wrap.c \
+    third_party/mbedtls/library/chacha20.c \
+    third_party/mbedtls/library/chachapoly.c \
+    third_party/mbedtls/library/ctr_drbg.c \
+    third_party/mbedtls/library/ecdh.c \
+    third_party/mbedtls/library/ecdsa.c \
+    third_party/mbedtls/library/ecp.c \
+    third_party/mbedtls/library/ecp_curves.c \
+    third_party/mbedtls/library/entropy.c \
+    third_party/mbedtls/library/entropy_poll.c \
+    third_party/mbedtls/library/gcm.c \
+    third_party/mbedtls/library/md.c \
+    third_party/mbedtls/library/oid.c \
+    third_party/mbedtls/library/pem.c \
+    third_party/mbedtls/library/pk.c \
+    third_party/mbedtls/library/pk_wrap.c \
+    third_party/mbedtls/library/pkparse.c \
+    third_party/mbedtls/library/platform.c \
+    third_party/mbedtls/library/platform_util.c \
+    third_party/mbedtls/library/poly1305.c \
+    third_party/mbedtls/library/rsa.c \
+    third_party/mbedtls/library/rsa_internal.c \
+    third_party/mbedtls/library/sha1.c \
+    third_party/mbedtls/library/sha256.c \
+    third_party/mbedtls/library/sha512.c \
+    third_party/mbedtls/library/ssl_ciphersuites.c \
+    third_party/mbedtls/library/ssl_cli.c \
+    third_party/mbedtls/library/ssl_msg.c \
+    third_party/mbedtls/library/ssl_tls.c \
+    third_party/mbedtls/library/x509.c \
+    third_party/mbedtls/library/x509_crt.c
+
+MJS_SRCS := \
+    third_party/mjs/src/common/cs_dbg.c \
+    third_party/mjs/src/common/cs_file.c \
+    third_party/mjs/src/common/cs_varint.c \
+    third_party/mjs/src/common/mbuf.c \
+    third_party/mjs/src/common/mg_str.c \
+    third_party/mjs/src/common/str_util.c \
+    third_party/mjs/src/frozen/frozen.c \
+    third_party/mjs/src/ffi/ffi.c \
+    third_party/mjs/src/mjs_array.c \
+    third_party/mjs/src/mjs_bcode.c \
+    third_party/mjs/src/mjs_builtin.c \
+    third_party/mjs/src/mjs_conversion.c \
+    third_party/mjs/src/mjs_core.c \
+    third_party/mjs/src/mjs_dataview.c \
+    third_party/mjs/src/mjs_exec.c \
+    third_party/mjs/src/mjs_ffi.c \
+    third_party/mjs/src/mjs_gc.c \
+    third_party/mjs/src/mjs_json.c \
+    third_party/mjs/src/mjs_object.c \
+    third_party/mjs/src/mjs_parser.c \
+    third_party/mjs/src/mjs_primitive.c \
+    third_party/mjs/src/mjs_string.c \
+    third_party/mjs/src/mjs_tok.c \
+    third_party/mjs/src/mjs_util.c
+
+ASM_OBJS     := $(patsubst %.S,$(BUILD_DIR)/%.o,$(ASM_SRCS))
+KRN_C_OBJS   := $(patsubst %.c,$(BUILD_DIR)/%.o,$(KRN_C_SRCS))
+KRN_CPP_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(KRN_CPP_SRCS))
+GUI_C_OBJS   := $(patsubst %.c,$(BUILD_DIR)/%.o,$(GUI_C_SRCS))
+GUI_CPP_OBJS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(GUI_CPP_SRCS))
+LWIP_OBJS    := $(patsubst %.c,$(BUILD_DIR)/%.o,$(LWIP_SRCS))
+MBEDTLS_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(MBEDTLS_SRCS))
+MJS_OBJS     := $(patsubst %.c,$(BUILD_DIR)/%.o,$(MJS_SRCS))
+
+OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) $(LWIP_OBJS) $(MBEDTLS_OBJS) $(MJS_OBJS)
+
+-include $(OBJS:.o=.d)
+
+.PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
+        test-ata test-storage test-stdio-format test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
+        process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test \
+        check-vectras-profile vectras-cvbi
+
+all: kernel
+
+kernel: $(KERNEL)
+
+check-vectras-profile: $(KERNEL)
+	python3 tools/check_multiboot_profile.py $(KERNEL)
+
+$(BUILD_DIR)/%.o: %.S
+	@mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/gui/src/cos_wallpaper.o: gui/assets/runtime/cos_gradient_wallpaper.rgb565
+$(BUILD_DIR)/gui/src/cos_icons.o: gui/assets/runtime/cos_app_icons.rgba
+
+$(BUILD_DIR)/kernel/%.o: kernel/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(KRN_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/kernel/%.o: kernel/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(KRN_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/arch/%.o: arch/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(KRN_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/gui/src/web_js.o: gui/src/web_js.c
+	@mkdir -p $(dir $@)
+	$(CC) $(WEBJS_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/gui/%.o: gui/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(GUI_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/gui/%.o: gui/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(GUI_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/third_party/lodepng/lodepng.o: third_party/lodepng/lodepng.c
+	@mkdir -p $(dir $@)
+	$(CC) $(KRN_CFLAGS) $(LODEPNG_DEFS) -Wno-unused-function $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/third_party/lwip/%.o: third_party/lwip/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(LWIP_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/third_party/mbedtls/%.o: third_party/mbedtls/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(MBEDTLS_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/third_party/mjs/%.o: third_party/mjs/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(MJS_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/third_party/%.o: third_party/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(GUI_CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(KERNEL): $(OBJS) $(ARCH_LINKER)
+	@mkdir -p $(BUILD_DIR)
+	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(KERNEL_SUPPORT_LIBS)
+
+iso: $(ISO)
+
+$(ISO): $(KERNEL) $(ARCH_GRUB_CFG) tools/check_multiboot_profile.py
+	python3 tools/check_multiboot_profile.py $(KERNEL)
+	@rm -rf $(ISO_STAGE)
+	@mkdir -p $(ISO_STAGE)/boot/grub
+	@cp $(KERNEL) $(ISO_STAGE)/boot/kernel.elf
+	@cp $(ARCH_GRUB_CFG) $(ISO_STAGE)/boot/grub/grub.cfg
+	grub-mkrescue -o $(ISO) $(ISO_STAGE)
+	@size=$$(stat -c '%s' "$(ISO)"); \
+	if [ "$$size" -gt "$(ISO_MAX_BYTES)" ]; then \
+		echo "ISO size $${size} bytes exceeds the $(ISO_MAX_BYTES)-byte limit"; \
+		rm -f "$(ISO)"; exit 1; \
+	fi; \
+	echo "ISO size: $${size} bytes (limit $(ISO_MAX_BYTES) bytes)"
+
+vectras-cvbi: $(VECTRAS_CVBI)
+
+$(VECTRAS_CVBI): $(ISO) tools/package_vectras_cvbi.py
+	@test "$(ARCH)" = i386 || { echo "Vectras CVBI currently supports ARCH=i386 only"; exit 1; }
+	@mkdir -p $(dir $@)
+	python3 tools/package_vectras_cvbi.py --iso $(ISO) --output $@
+
+PROCESS_BOOT_DIR := $(BUILD_DIR)/process-boot
+PROCESS_BOOT_ISO := $(PROCESS_BOOT_DIR)/process-boot.iso
+PROCESS_BOOT_QEMU_LOG := $(PROCESS_BOOT_DIR)/qemu-debug.log
+
+process-boot-iso:
+	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
+	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
+	$(MAKE) PROCESS_BOOT_TEST=1 BUILD_DIR=$(PROCESS_BOOT_DIR) ISO=$(PROCESS_BOOT_ISO) iso
+
+process-boot-test: process-boot-iso
+	@command -v $(ARCH_QEMU) >/dev/null 2>&1 || { echo "Missing dependency: $(ARCH_QEMU)"; exit 1; }
+	@set +e; timeout 30s $(ARCH_QEMU) -cdrom $(PROCESS_BOOT_ISO) -m 256M \
+		-vga std -display none -serial stdio -no-reboot \
+		-d int,guest_errors,cpu_reset -D $(PROCESS_BOOT_QEMU_LOG) \
+		-device isa-debug-exit,iobase=0xf4,iosize=0x04; status=$$?; \
+	if [ $$status -eq 33 ]; then echo "$(ARCH) CPL3 boot smoke test passed"; \
+	else \
+		echo "$(ARCH) CPL3 boot smoke test failed (emulator exit $$status)"; \
+		if [ -s $(PROCESS_BOOT_QEMU_LOG) ]; then \
+			first_events=$$(grep -E ' v=[0-9a-f]+' $(PROCESS_BOOT_QEMU_LOG) | head -n 6 | tr '\n' ';'); \
+			last_events=$$(grep -E ' v=[0-9a-f]+' $(PROCESS_BOOT_QEMU_LOG) | tail -n 6 | tr '\n' ';'); \
+			echo "CPL3 QEMU first exception frames: $$first_events"; \
+			echo "CPL3 QEMU last exception frames: $$last_events"; \
+			fault_pc=$$(grep -m 1 -E ' v=06 .*cpl=0 IP=' $(PROCESS_BOOT_QEMU_LOG) | sed -nE 's/.*IP=[^:]+:([0-9a-fA-F]+).*/\1/p'); \
+			if [ -n "$$fault_pc" ]; then \
+				fault_address=$$((0x$$fault_pc)); \
+				fault_start=$$((fault_address - 8)); fault_end=$$((fault_address + 16)); \
+				symbol=$$(addr2line -e $(PROCESS_BOOT_DIR)/kernel.elf -f -C 0x$$fault_pc | tr '\n' ' '); \
+				echo "CPL3 fault symbol at 0x$$fault_pc: $$symbol"; \
+				instruction=$$(objdump -d -Mintel --start-address=$$fault_start --stop-address=$$fault_end $(PROCESS_BOOT_DIR)/kernel.elf | awk '/^[[:space:]]*[0-9a-f]+:/{printf "%s | ", $$0}'); \
+				echo "CPL3 fault disassembly: $$instruction"; \
+			fi; \
+		fi; \
+		exit 1; \
+	fi
+
+disk-image: $(QEMU_DISK)
+
+$(QEMU_DISK):
+	@mkdir -p $(dir $@)
+	truncate -s $(QEMU_DISK_SIZE) $@
+
+run: $(ISO) $(QEMU_DISK)
+	$(ARCH_QEMU) -cdrom $(ISO) -m 256M -vga std -serial stdio \
+		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
+		-netdev user,id=net0 -device ne2k_pci,netdev=net0
+
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format test-vectras-cvbi
+
+test-cxe:
+	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 $(MBEDTLS_CONFIG) -Ikernel/include -Ikernel/include/libc -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library tests/cxe_reader_test.c kernel/core/cxe.c third_party/mbedtls/library/sha256.c third_party/mbedtls/library/platform_util.c -o $(BUILD_DIR)/tests/cxe_reader_test
+	$(BUILD_DIR)/tests/cxe_reader_test
+
+test-vfs:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include tests/vfs_test.c kernel/core/vfs.c -o $(BUILD_DIR)/tests/vfs_test
+	$(BUILD_DIR)/tests/vfs_test
+
+test-paging:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -DPAGING_TEST -Ikernel/include tests/paging_test.c kernel/core/paging.c -o $(BUILD_DIR)/tests/paging_test
+	$(BUILD_DIR)/tests/paging_test
+
+test-paging-x86_64:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -no-pie -DPAGING_TEST -Ikernel/include \
+		tests/paging_x86_64_test.c arch/x86_64/paging.c \
+		-o $(BUILD_DIR)/tests/paging_x86_64_test
+	$(BUILD_DIR)/tests/paging_x86_64_test
+
+test-process:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -DPROCESS_TEST -Ikernel/include tests/process_test.c kernel/core/process.c -o $(BUILD_DIR)/tests/process_test
+	$(BUILD_DIR)/tests/process_test
+
+test-pe:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include tests/pe_test.c kernel/core/pe.c -o $(BUILD_DIR)/tests/pe_test
+	$(BUILD_DIR)/tests/pe_test
+
+test-apk:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wno-unused-function $(LODEPNG_DEFS) \
+		-Ikernel/include -Igui/include -Ithird_party/lodepng \
+		tests/apk_test.c kernel/core/apk.c third_party/lodepng/lodepng.c \
+		-o $(BUILD_DIR)/tests/apk_test
+	$(BUILD_DIR)/tests/apk_test
+
+test-dex:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra $(MBEDTLS_CONFIG) \
+		-Ikernel/include -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library \
+		tests/dex_test.c kernel/core/dex.c third_party/mbedtls/library/sha1.c \
+		third_party/mbedtls/library/platform_util.c -o $(BUILD_DIR)/tests/dex_test
+	$(BUILD_DIR)/tests/dex_test
+
+test-ata:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -DATA_PIO_TEST -Ikernel/include \
+		tests/ata_pio_test.c kernel/drivers/ata.c -o $(BUILD_DIR)/tests/ata_pio_test
+	$(BUILD_DIR)/tests/ata_pio_test
+
+test-storage:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include \
+		tests/storage_test.c kernel/core/storage.c kernel/core/vfs.c \
+		-o $(BUILD_DIR)/tests/storage_test
+	$(BUILD_DIR)/tests/storage_test
+
+test-stdio-format:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -fno-builtin \
+		-Dsnprintf=cos_snprintf -Dvsnprintf=cos_vsnprintf -Dsprintf=cos_sprintf \
+		-c gui/src/stdio_format.c -o $(BUILD_DIR)/tests/stdio_format.o
+	$(CC) -std=c11 -O2 -Wall -Wextra -fno-builtin tests/stdio_format_test.c \
+		$(BUILD_DIR)/tests/stdio_format.o -o $(BUILD_DIR)/tests/stdio_format_test
+	$(BUILD_DIR)/tests/stdio_format_test
+
+test-vectras-cvbi:
+	python3 -m unittest discover -s tests -p 'test_vectras_cvbi.py' -v
+
+storage-boot-test:
+	@test "$(ARCH)" = i386 || { echo "storage-boot-test currently supports ARCH=i386 only"; exit 1; }
+	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
+	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
+	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
+	$(MAKE) STORAGE_BOOT_TEST=1 BUILD_DIR=$(STORAGE_BOOT_DIR) ISO=$(STORAGE_BOOT_ISO) iso
+	@mkdir -p $(STORAGE_BOOT_DIR)
+	rm -f $(STORAGE_BOOT_DISK)
+	truncate -s 64M $(STORAGE_BOOT_DISK)
+	bash tools/storage_boot_test.sh "$(STORAGE_BOOT_ISO)" "$(STORAGE_BOOT_DISK)"
+
+vectras-boot-iso:
+	@test "$(ARCH)" = i386 || { echo "Vectras boot profile currently supports ARCH=i386 only"; exit 1; }
+	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
+	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
+	$(MAKE) VECTRAS_BOOT_TEST=1 BUILD_DIR=$(VECTRAS_BOOT_DIR) ISO=$(VECTRAS_BOOT_ISO) iso
+
+vectras-boot-test: vectras-boot-iso
+	@command -v qemu-system-i386 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-i386"; exit 1; }
+	python3 tests/vectras_boot_smoke.py --iso "$(VECTRAS_BOOT_ISO)" $(if $(strip $(VECTRAS_BIOS)),--bios "$(VECTRAS_BIOS)")
 
 clean:
-	rm -rf "$(BUILDROOT_OUTPUT)" build/buildroot-output-source build/buildroot-output-fast build/ran-sdk-build out
-
-distclean: clean
-	rm -rf build/buildroot-source-2026.11 build/buildroot-2026.11.tar.gz \
-		build/buildroot-dl-source build/buildroot-dl-fast \
-		build/ccache-source build/ccache-fast
+	rm -rf $(BUILD_DIR) $(ISO)

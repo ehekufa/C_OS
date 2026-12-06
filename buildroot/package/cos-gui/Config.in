@@ -1,6 +1,0 @@
-config BR2_PACKAGE_COS_GUI
-	bool "C_OS framebuffer workspace"
-	help
-	  Small keyboard-driven graphical workspace rendered directly through
-	  Linux fbdev. It provides Home, Ran, Wi-Fi, System, and Console pages
-	  without an X11, Wayland, or desktop-environment dependency.

@@ -7,6 +7,8 @@
 extern "C" {
 extern const uint8_t cos_start_logo_32_start[];
 extern const uint8_t cos_start_logo_32_end[];
+extern const uint8_t cos_app_icons_rgba_start[];
+extern const uint8_t cos_app_icons_rgba_end[];
 extern const uint8_t font_ubuntu_regular_start[];
 extern const uint8_t font_ubuntu_regular_end[];
 extern const uint8_t font_ubuntu_medium_start[];
@@ -245,7 +247,22 @@ static bool load_start_logo(IconSurface* surface) {
     return true;
 }
 
+static bool load_rgba_icon(IconSurface* surface, const uint8_t* bytes, size_t byte_count) {
+    if (!surface || !bytes || byte_count != ICON_SIDE * ICON_SIDE * 4U) return false;
+    for (int i = 0; i < ICON_SIDE * ICON_SIDE; ++i) {
+        const uint8_t* px = bytes + i * 4;
+        surface->pixel[i] = ((uint32_t)px[3] << 24) | ((uint32_t)px[0] << 16) |
+                            ((uint32_t)px[1] << 8) | px[2];
+    }
+    return true;
+}
+
 static void build_icon_cache() {
+    const size_t icon_bytes = ICON_SIDE * ICON_SIDE * 4U;
+    const size_t generated_bytes = (size_t)(cos_app_icons_rgba_end -
+                                             cos_app_icons_rgba_start);
+    const bool have_generated_icons = generated_bytes ==
+                                      (size_t)(ICON_COUNT - 1) * icon_bytes;
     static const uint32_t tile[ICON_COUNT] = {
         0x38204DU, 0x643A8AU, 0x2F6FADU, 0x386AC2U, 0x63357DU,
         0x8C376FU, 0x42579FU, 0x655481U, 0x29253EU, 0x3D66A5U
@@ -253,8 +270,13 @@ static void build_icon_cache() {
     for (int i = 0; i < ICON_COUNT; ++i) {
         IconSurface* s = &g_icons[i];
         for (int p = 0; p < ICON_SIDE * ICON_SIDE; ++p) s->pixel[p] = 0;
-        /* Keep a procedural fallback, but prefer the supplied C_OS logo artwork. */
         if (i == ICON_START && load_start_logo(s)) continue;
+        if (i > ICON_START && have_generated_icons) {
+            const uint8_t* bytes = cos_app_icons_rgba_start +
+                                   (size_t)(i - 1) * icon_bytes;
+            if (load_rgba_icon(s, bytes, icon_bytes)) continue;
+        }
+        /* Keep procedural vectors as a fallback if an embedded asset is unavailable. */
         icon_circle(s, 16, 16, 15, icon_rgba(tile[i]));
         uint32_t white = icon_rgba(0xFFF7FFU);
         uint32_t dark = icon_rgba(0x1B1830U);
@@ -688,6 +710,33 @@ void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity) {
         for (int x = area.x; x < area.x + area.w; ++x) {
             int dx = x - cx;
             if (dx * dx + dy * dy <= rr) put_pixel(x, y, rgb, opacity);
+        }
+    }
+}
+
+void draw_rgb565(const uint16_t* pixels, int source_width, int source_height,
+                 int x, int y, int width, int height) {
+    if (!g_fb || !pixels || source_width <= 0 || source_height <= 0 ||
+        width <= 0 || height <= 0) return;
+    Rect area = intersect({x, y, width, height}, {0, 0, g_width, g_height});
+    if (g_clip_enabled) area = intersect(area, g_clip);
+    if (area.w <= 0 || area.h <= 0) return;
+
+    for (int py = area.y; py < area.y + area.h; ++py) {
+        uint32_t sy = (uint32_t)(((uint64_t)(py - y) * (uint32_t)source_height) /
+                                 (uint32_t)height);
+        const uint16_t* source_row = pixels + (size_t)sy * (size_t)source_width;
+        for (int px = area.x; px < area.x + area.w; ++px) {
+            uint32_t sx = (uint32_t)(((uint64_t)(px - x) * (uint32_t)source_width) /
+                                     (uint32_t)width);
+            uint16_t pixel = source_row[sx];
+            uint32_t red = (pixel >> 11) & 0x1FU;
+            uint32_t green = (pixel >> 5) & 0x3FU;
+            uint32_t blue = pixel & 0x1FU;
+            uint32_t color = (((red * 255U + 15U) / 31U) << 16) |
+                             (((green * 255U + 31U) / 63U) << 8) |
+                             ((blue * 255U + 15U) / 31U);
+            put_pixel(px, py, color, 255);
         }
     }
 }
