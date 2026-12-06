@@ -43,7 +43,7 @@ actual_version=$(<"$source_tree/RAN_VERSION")
   exit 1
 }
 
-target_triplet=x86_64-buildroot-linux-gnu
+target_triplet=${BUILDROOT_CROSS_PREFIX:-x86_64-buildroot-linux-gnu}
 if [[ -n ${HOST_DIR:-} && -x $HOST_DIR/bin/$target_triplet-gcc ]]; then
   host_cc=$HOST_DIR/bin/$target_triplet-gcc
 else

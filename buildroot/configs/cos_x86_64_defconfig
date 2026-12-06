@@ -1,4 +1,5 @@
-# C_OS x86_64 source-built live system. Buildroot is only the build system.
+# Full source-built C_OS profile. Buildroot and the internal toolchain are built
+# from source for release tags and manual verification runs.
 BR2_x86_64=y
 BR2_TOOLCHAIN_BUILDROOT=y
 BR2_TOOLCHAIN_BUILDROOT_VENDOR="buildroot"
@@ -9,7 +10,7 @@ BR2_REPRODUCIBLE=y
 
 # Reuse object files across GitHub Actions builds while compiling from source.
 BR2_CCACHE=y
-BR2_CCACHE_DIR="$(BR2_EXTERNAL_COS_PATH)/../build/ccache"
+BR2_CCACHE_DIR="$(BR2_EXTERNAL_COS_PATH)/../build/ccache-source"
 BR2_CCACHE_INITIAL_SETUP="--max-size=1G"
 BR2_CCACHE_USE_BASEDIR=y
 

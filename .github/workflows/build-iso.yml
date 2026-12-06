@@ -22,32 +22,39 @@ jobs:
     name: Build and verify x86_64 live image
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    env:
+      # Pushes and pull requests use the external-toolchain profile. Releases
+      # and manual runs verify the full source-built internal GCC toolchain.
+      BUILDROOT_PROFILE: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && 'source' || 'fast' }}
     permissions:
       contents: write
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Show selected toolchain profile
+        run: echo "Buildroot profile: $BUILDROOT_PROFILE"
+
       - name: Restore Buildroot download cache
         id: buildroot-download-cache
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
-          path: build/buildroot-dl
-          key: c-os-buildroot-dl-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}
+          path: build/buildroot-dl-${{ env.BUILDROOT_PROFILE }}
+          key: c-os-buildroot-dl-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-${{ hashFiles('buildroot/buildroot.lock', 'buildroot/configs/cos_x86_64*defconfig') }}
           restore-keys: |
-            c-os-buildroot-dl-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-
+            c-os-buildroot-dl-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-
 
       - name: Restore Buildroot compiler cache
         id: buildroot-ccache
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
-          path: build/ccache
-          key: c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}-${{ github.sha }}
+          path: build/ccache-${{ env.BUILDROOT_PROFILE }}
+          key: c-os-ccache-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-${{ hashFiles('buildroot/buildroot.lock', 'buildroot/configs/cos_x86_64*defconfig') }}-${{ github.sha }}
           restore-keys: |
-            c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}-
-            c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-
+            c-os-ccache-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-${{ hashFiles('buildroot/buildroot.lock', 'buildroot/configs/cos_x86_64*defconfig') }}-
+            c-os-ccache-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-
 
       - name: Restore Buildroot incremental outputs
         id: buildroot-output-cache
@@ -55,9 +62,9 @@ jobs:
         continue-on-error: true
         with:
           path: |
-            build/buildroot-output/build
-            build/buildroot-output/host
-          key: c-os-buildroot-output-${{ runner.os }}-${{ hashFiles('buildroot/**', '!buildroot/package/cos-gui/cos-gui.c', 'tools/build_buildroot.sh', 'Makefile') }}
+            build/buildroot-output-${{ env.BUILDROOT_PROFILE }}/build
+            build/buildroot-output-${{ env.BUILDROOT_PROFILE }}/host
+          key: c-os-buildroot-output-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-${{ hashFiles('buildroot/**', '!buildroot/package/cos-gui/cos-gui.c', 'tools/build_buildroot.sh', 'Makefile') }}
 
       - name: Install Buildroot host dependencies
         run: |
@@ -114,16 +121,16 @@ jobs:
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
-          path: build/buildroot-dl
-          key: c-os-buildroot-dl-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}
+          path: build/buildroot-dl-${{ env.BUILDROOT_PROFILE }}
+          key: c-os-buildroot-dl-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-${{ hashFiles('buildroot/buildroot.lock', 'buildroot/configs/cos_x86_64*defconfig') }}
 
       - name: Save Buildroot compiler cache
         if: success() && steps.buildroot-ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
-          path: build/ccache
-          key: c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}-${{ github.sha }}
+          path: build/ccache-${{ env.BUILDROOT_PROFILE }}
+          key: c-os-ccache-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-${{ hashFiles('buildroot/buildroot.lock', 'buildroot/configs/cos_x86_64*defconfig') }}-${{ github.sha }}
 
       - name: Save Buildroot incremental outputs
         if: success() && steps.buildroot-output-cache.outputs.cache-hit != 'true'
@@ -131,14 +138,14 @@ jobs:
         continue-on-error: true
         with:
           path: |
-            build/buildroot-output/build
-            build/buildroot-output/host
-          key: c-os-buildroot-output-${{ runner.os }}-${{ hashFiles('buildroot/**', '!buildroot/package/cos-gui/cos-gui.c', 'tools/build_buildroot.sh', 'Makefile') }}
+            build/buildroot-output-${{ env.BUILDROOT_PROFILE }}/build
+            build/buildroot-output-${{ env.BUILDROOT_PROFILE }}/host
+          key: c-os-buildroot-output-${{ runner.os }}-${{ env.BUILDROOT_PROFILE }}-${{ hashFiles('buildroot/**', '!buildroot/package/cos-gui/cos-gui.c', 'tools/build_buildroot.sh', 'Makefile') }}
 
       - name: Verify generated ISO size and BIOS/UEFI boot catalog
         run: >-
           python3 tools/verify_c_os_iso.py out/c-os-live-x86_64.iso
-          --xorriso build/buildroot-output/host/bin/xorriso
+          --xorriso "build/buildroot-output-${BUILDROOT_PROFILE}/host/bin/xorriso"
 
       - name: Sign and verify GCC SDK release asset
         if: startsWith(github.ref, 'refs/tags/v')
@@ -149,7 +156,7 @@ jobs:
           openssl dgst -sha256 -sign "$COS_GCC_RELEASE_PRIVATE_KEY_FILE" -out "$signature" "$archive"
           openssl dgst -sha256 -verify "$C_OS_GCC_RELEASE_PUBLIC_KEY" \
             -signature "$signature" "$archive"
-          target_key=build/buildroot-output/target/etc/c-os/gcc-release-signing.pub
+          target_key=build/buildroot-output-${BUILDROOT_PROFILE}/target/etc/c-os/gcc-release-signing.pub
           cmp "$C_OS_GCC_RELEASE_PUBLIC_KEY" "$target_key"
           rm -f "$COS_GCC_RELEASE_PRIVATE_KEY_FILE"
 

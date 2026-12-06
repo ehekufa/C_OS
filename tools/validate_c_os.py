@@ -21,6 +21,7 @@ REQUIRED_FILES = (
     EXTERNAL / "buildroot.lock",
     EXTERNAL / "ran.lock",
     EXTERNAL / "configs/cos_x86_64_defconfig",
+    EXTERNAL / "configs/cos_x86_64_fast_defconfig",
     EXTERNAL / "package/cos-gui/Config.in",
     EXTERNAL / "package/cos-gui/cos-gui.mk",
     EXTERNAL / "package/cos-gui/cos-gui.c",
@@ -47,8 +48,9 @@ REQUIRED_CONFIG = {
     "BR2_TOOLCHAIN_BUILDROOT": "y",
     "BR2_TOOLCHAIN_BUILDROOT_VENDOR": '"buildroot"',
     "BR2_TOOLCHAIN_BUILDROOT_GLIBC": "y",
+    "BR2_GCC_VERSION_15_X": "y",
     "BR2_CCACHE": "y",
-    "BR2_CCACHE_DIR": '"$(BR2_EXTERNAL_COS_PATH)/../build/ccache"',
+    "BR2_CCACHE_DIR": '"$(BR2_EXTERNAL_COS_PATH)/../build/ccache-source"',
     "BR2_CCACHE_INITIAL_SETUP": '"--max-size=1G"',
     "BR2_CCACHE_USE_BASEDIR": "y",
     "BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_18": "y",
@@ -89,6 +91,33 @@ REQUIRED_CONFIG = {
     "BR2_REPRODUCIBLE": "y",
 }
 
+SOURCE_ONLY_CONFIG_KEYS = {
+    "BR2_TOOLCHAIN_BUILDROOT",
+    "BR2_TOOLCHAIN_BUILDROOT_VENDOR",
+    "BR2_TOOLCHAIN_BUILDROOT_GLIBC",
+    "BR2_GCC_VERSION_15_X",
+    "BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_18",
+    "BR2_CCACHE_DIR",
+}
+COMMON_REQUIRED_CONFIG = {
+    key: value for key, value in REQUIRED_CONFIG.items() if key not in SOURCE_ONLY_CONFIG_KEYS
+}
+PROFILE_CONFIG_PATHS = {
+    "source": EXTERNAL / "configs/cos_x86_64_defconfig",
+    "fast": EXTERNAL / "configs/cos_x86_64_fast_defconfig",
+}
+PROFILE_REQUIRED_CONFIG = {
+    "source": REQUIRED_CONFIG,
+    "fast": {
+        **COMMON_REQUIRED_CONFIG,
+        "BR2_TOOLCHAIN_EXTERNAL": "y",
+        "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN": "y",
+        "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE": "y",
+        "BR2_DOWNLOAD_FORCE_CHECK_HASHES": "y",
+        "BR2_CCACHE_DIR": '"$(BR2_EXTERNAL_COS_PATH)/../build/ccache-fast"',
+    },
+}
+
 SHELL_FILES = (
     ROOT / "tools/build_buildroot.sh",
     ROOT / "tools/build_ran_sdk.sh",
@@ -103,8 +132,9 @@ REQUIRED_EFFECTIVE_CONFIG = {
     "BR2_TOOLCHAIN_BUILDROOT": "y",
     "BR2_TOOLCHAIN_BUILDROOT_VENDOR": '"buildroot"',
     "BR2_TOOLCHAIN_BUILDROOT_GLIBC": "y",
+    "BR2_GCC_VERSION_15_X": "y",
     "BR2_CCACHE": "y",
-    "BR2_CCACHE_DIR": '"$(BR2_EXTERNAL_COS_PATH)/../build/ccache"',
+    "BR2_CCACHE_DIR": '"$(BR2_EXTERNAL_COS_PATH)/../build/ccache-source"',
     "BR2_CCACHE_INITIAL_SETUP": '"--max-size=1G"',
     "BR2_CCACHE_USE_BASEDIR": "y",
     "BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_MDEV": "y",
@@ -130,6 +160,24 @@ REQUIRED_EFFECTIVE_CONFIG = {
     "BR2_TARGET_ROOTFS_ISO9660": "y",
     "BR2_TARGET_ROOTFS_ISO9660_BIOS_BOOTLOADER": "y",
     "BR2_TARGET_ROOTFS_ISO9660_EFI_BOOTLOADER": "y",
+}
+SOURCE_ONLY_EFFECTIVE_CONFIG_KEYS = SOURCE_ONLY_CONFIG_KEYS
+COMMON_REQUIRED_EFFECTIVE_CONFIG = {
+    key: value
+    for key, value in REQUIRED_EFFECTIVE_CONFIG.items()
+    if key not in SOURCE_ONLY_EFFECTIVE_CONFIG_KEYS
+}
+PROFILE_REQUIRED_EFFECTIVE_CONFIG = {
+    "source": REQUIRED_EFFECTIVE_CONFIG,
+    "fast": {
+        **COMMON_REQUIRED_EFFECTIVE_CONFIG,
+        "BR2_TOOLCHAIN_EXTERNAL": "y",
+        "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN": "y",
+        "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE": "y",
+        "BR2_TOOLCHAIN_GCC_AT_LEAST_15": "y",
+        "BR2_DOWNLOAD_FORCE_CHECK_HASHES": "y",
+        "BR2_CCACHE_DIR": '"$(BR2_EXTERNAL_COS_PATH)/../build/ccache-fast"',
+    },
 }
 
 POSIX_FILES = (
@@ -170,6 +218,12 @@ def check_syntax(command: str, path: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--profile",
+        choices=tuple(PROFILE_CONFIG_PATHS),
+        default="source",
+        help="profile for the optional effective-config check (default: source)",
+    )
+    parser.add_argument(
         "--effective-config",
         type=Path,
         help="also validate the resolved Buildroot .config after Kconfig processing",
@@ -183,18 +237,37 @@ def main() -> int:
     if not (fb_init.stat().st_mode & 0o111):
         fail("the framebuffer permissions init hook must be executable")
 
-    config_path = EXTERNAL / "configs/cos_x86_64_defconfig"
-    values = config_values(config_path)
-    for key, expected in REQUIRED_CONFIG.items():
-        if values.get(key) != expected:
-            fail(f"{config_path.relative_to(ROOT)}: expected {key}={expected}")
-    if any(key.startswith("BR2_PACKAGE_GCC") for key in values):
-        fail("the base rootfs must not select a target GCC package")
-    for forbidden in ("LXQT", "XORG", "WAYLAND", "GTK", "QT5", "QT6"):
-        if forbidden in read_text(config_path):
-            fail(f"the lightweight framebuffer target must not select a desktop stack ({forbidden})")
-    if "BR2_ROOTFS_OVERLAY=\"$(BR2_EXTERNAL_COS_PATH)/board/cos/x86_64/rootfs-overlay\"" not in read_text(config_path):
-        fail("the Buildroot defconfig must use the C_OS rootfs overlay")
+    forbidden_by_profile = {
+        "source": (
+            "BR2_TOOLCHAIN_EXTERNAL",
+            "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN",
+            "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE",
+        ),
+        "fast": (
+            "BR2_TOOLCHAIN_BUILDROOT",
+            "BR2_TOOLCHAIN_BUILDROOT_VENDOR",
+            "BR2_TOOLCHAIN_BUILDROOT_GLIBC",
+            "BR2_GCC_VERSION_15_X",
+            "BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_18",
+        ),
+    }
+    for profile, config_path in PROFILE_CONFIG_PATHS.items():
+        values = config_values(config_path)
+        for key, expected in PROFILE_REQUIRED_CONFIG[profile].items():
+            if values.get(key) != expected:
+                fail(f"{config_path.relative_to(ROOT)}: expected {key}={expected}")
+        if any(key.startswith("BR2_PACKAGE_GCC") for key in values):
+            fail(f"{config_path.relative_to(ROOT)} must not select a target GCC package")
+        for key in forbidden_by_profile[profile]:
+            if values.get(key) == "y":
+                fail(f"{config_path.relative_to(ROOT)} must not enable {key}")
+        config_text = read_text(config_path)
+        for forbidden in ("LXQT", "XORG", "WAYLAND", "GTK", "QT5", "QT6"):
+            if forbidden in config_text:
+                fail(f"the lightweight framebuffer target must not select a desktop stack ({forbidden})")
+        if 'BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_COS_PATH)/board/cos/x86_64/rootfs-overlay"' not in config_text:
+            fail(f"{config_path.relative_to(ROOT)} must use the C_OS rootfs overlay")
+
     if "name: COS" not in read_text(EXTERNAL / "external.desc"):
         fail("Buildroot external name must match the BR2_EXTERNAL_COS_PATH used by defconfig")
     if 'source "$BR2_EXTERNAL_COS_PATH/package/cos-gui/Config.in"' not in read_text(EXTERNAL / "Config.in"):
@@ -210,9 +283,12 @@ def main() -> int:
         if not args.effective_config.is_file():
             fail(f"effective Buildroot config does not exist: {args.effective_config}")
         effective = config_values(args.effective_config)
-        for key, expected in REQUIRED_EFFECTIVE_CONFIG.items():
+        for key, expected in PROFILE_REQUIRED_EFFECTIVE_CONFIG[args.profile].items():
             if effective.get(key) != expected:
-                fail(f"resolved Buildroot .config: expected {key}={expected}")
+                fail(f"resolved Buildroot .config ({args.profile}): expected {key}={expected}")
+        for key in forbidden_by_profile[args.profile]:
+            if effective.get(key) == "y":
+                fail(f"resolved Buildroot .config ({args.profile}) must not enable {key}")
         external_path = effective.get("BR2_EXTERNAL_COS_PATH", "").strip('"')
         if not external_path or Path(external_path).resolve() != EXTERNAL.resolve():
             fail("resolved Buildroot config does not point to this C_OS external tree")
@@ -302,10 +378,11 @@ def main() -> int:
     for token in (
         "actions/cache/restore@v4",
         "actions/cache/save@v4",
-        "build/buildroot-dl",
-        "build/ccache",
-        "build/buildroot-output/build",
-        "build/buildroot-output/host",
+        "build/buildroot-dl-${{ env.BUILDROOT_PROFILE }}",
+        "build/ccache-${{ env.BUILDROOT_PROFILE }}",
+        "build/buildroot-output-${{ env.BUILDROOT_PROFILE }}/build",
+        "build/buildroot-output-${{ env.BUILDROOT_PROFILE }}/host",
+        "BUILDROOT_PROFILE: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && 'source' || 'fast' }}",
         "BUILDROOT_OUTPUT_CACHE_HIT",
         "make build",
         "make gcc-package",
@@ -315,12 +392,26 @@ def main() -> int:
         "cos-gcc-x86_64.tar.gz.sig",
     ):
         if token not in workflow:
-            fail(f"release workflow is missing signed GCC artifact handling: {token}")
+            fail(f"Buildroot CI profile or release workflow is missing: {token}")
 
     build_script = read_text(ROOT / "tools/build_buildroot.sh")
-    for token in ("BUILDROOT_OUTPUT_CACHE_HIT", "cos-gui-dirclean", ".stamp_target_installed"):
+    for token in (
+        "cos_x86_64_fast_defconfig",
+        "cos_x86_64_defconfig",
+        "BUILDROOT_OUTPUT_CACHE_HIT",
+        "cos-gui-dirclean",
+        ".stamp_target_installed",
+        '"${common_args[@]}" toolchain',
+        "BUILDROOT_CROSS_PREFIX",
+        "C_OS_ABI_ID",
+        "features.h",
+    ):
         if token not in build_script:
             fail(f"Buildroot incremental-cache refresh is missing: {token}")
+
+    ran_build_script = read_text(ROOT / "tools/build_ran_sdk.sh")
+    if "BUILDROOT_CROSS_PREFIX:-x86_64-buildroot-linux-gnu" not in ran_build_script:
+        fail("Ran SDK builds must use the selected Buildroot toolchain when available")
 
     sample_rn = read_text(OVERLAY / "usr/share/c-os/examples/hello.rn")
     sample_c = read_text(OVERLAY / "usr/share/c-os/examples/hello.c")
@@ -332,7 +423,7 @@ def main() -> int:
     for path in POSIX_FILES:
         check_syntax("sh", path)
 
-    print("C_OS Buildroot configuration and scripts are valid (source-built rootfs; no base GCC; minimal framebuffer UI).")
+    print("C_OS source and fast Buildroot profiles are valid (source-built rootfs; no base GCC; minimal framebuffer UI).")
     return 0
 
 

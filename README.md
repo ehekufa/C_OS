@@ -54,11 +54,12 @@ make test
 make verify-iso
 ```
 
-Скрипт загружает Buildroot `2026.11` из закреплённого GitHub source archive и сверяет SHA-256 из `buildroot/buildroot.lock`. Затем из исходников собираются ядро, rootfs, загрузчики GRUB для BIOS/UEFI и ISO. Ran загружается из закреплённого архива, проверяется, собирается и проходит тест FFI с C.
+Скрипт загружает Buildroot `2026.11` из закреплённого GitHub source archive и сверяет SHA-256 из `buildroot/buildroot.lock`. Затем из исходников собираются ядро, rootfs, загрузчики GRUB для BIOS/UEFI и ISO. Ran загружается из закреплённого архива, проверяется, собирается и проходит тест FFI с C. Обычные push и pull request в GitHub Actions используют закреплённый внешний Bootlin cross-toolchain, чтобы не компилировать GCC на каждом CI-запуске; остальные пакеты, ядро, rootfs и ISO всё равно собираются из исходников. Релизные теги `v*` и ручной запуск workflow используют полный source-built внутренний GCC Buildroot.
 
 ```bash
-make verify-iso  # сборка ISO и проверка размера/загрузочных файлов
-make gcc-package # сборка ISO и отдельного SDK с checksum
+make verify-iso  # полный source-built профиль и проверка размера/загрузочных файлов
+BUILDROOT_PROFILE=fast make verify-iso # ускоренный ISO-профиль с внешним GCC toolchain
+make gcc-package # source-built ISO и отдельный GCC SDK с checksum
 make bundle      # ISO и SDK за один проход Buildroot плюс проверка ISO
 make ran-test    # тест Ran SDK без сборки Linux
 make clean       # удалить результаты сборки и артефакты

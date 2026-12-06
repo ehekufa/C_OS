@@ -16,6 +16,24 @@ case "$mode" in
   *) echo "Usage: $0 [iso|sdk]" >&2; exit 2 ;;
 esac
 
+profile=${BUILDROOT_PROFILE:-source}
+case "$profile" in
+  source)
+    defconfig=cos_x86_64_defconfig
+    cross_prefix=x86_64-buildroot-linux-gnu
+    ;;
+  fast)
+    defconfig=cos_x86_64_fast_defconfig
+    cross_prefix=x86_64-linux
+    ;;
+  *) echo "BUILDROOT_PROFILE must be source or fast (got: $profile)" >&2; exit 2 ;;
+esac
+export BUILDROOT_CROSS_PREFIX="$cross_prefix"
+if [[ $mode == sdk && $profile != source ]]; then
+  echo "The GCC SDK requires the source-built internal toolchain profile" >&2
+  exit 2
+fi
+
 for command in curl sha256sum tar make python3 awk; do
   command -v "$command" >/dev/null 2>&1 || { echo "$command is required to build C_OS" >&2; exit 127; }
 done
@@ -23,8 +41,10 @@ done
 build_dir=$root/build
 archive=$build_dir/buildroot-$BUILDROOT_VERSION.tar.gz
 br_src=${BUILDROOT_SOURCE_DIR:-$build_dir/buildroot-source-$BUILDROOT_VERSION}
-br_out=${BUILDROOT_OUTPUT_DIR:-$build_dir/buildroot-output}
-br_dl=${BUILDROOT_DL_DIR:-$build_dir/buildroot-dl}
+br_out=${BUILDROOT_OUTPUT_DIR:-$build_dir/buildroot-output-$profile}
+br_dl=${BUILDROOT_DL_DIR:-$build_dir/buildroot-dl-$profile}
+[[ $br_out == /* ]] || br_out=$root/$br_out
+[[ $br_dl == /* ]] || br_dl=$root/$br_dl
 mkdir -p "$build_dir" "$br_dl"
 
 if [[ ! -f $archive ]] || [[ $(sha256sum "$archive" | awk '{print $1}') != "$BUILDROOT_ARCHIVE_SHA256" ]]; then
@@ -47,21 +67,15 @@ if [[ ! -f $br_src/.c-os-buildroot-commit ]] || [[ $(<"$br_src/.c-os-buildroot-c
   mv "$extract_dir" "$br_src"
 fi
 
-glibc_version=$(awk '$1 == "GLIBC_VERSION" && $2 == "=" { split($3, parts, "-"); print parts[1]; exit }' "$br_src/package/glibc/glibc.mk")
-[[ $glibc_version =~ ^[0-9]+[.][0-9]+$ ]] || {
-  echo "Could not determine the pinned Buildroot glibc version" >&2
-  exit 1
-}
-C_OS_ABI_ID="x86_64-glibc-$glibc_version"
-export C_OS_ABI_ID
-
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct)}
 mkdir -p "$br_out"
 make -C "$br_src" O="$br_out" \
   BR2_EXTERNAL="$root/buildroot" \
   BR2_DL_DIR="$br_dl" \
-  cos_x86_64_defconfig
-python3 "$root/tools/validate_c_os.py" --effective-config "$br_out/.config"
+  "$defconfig"
+python3 "$root/tools/validate_c_os.py" \
+  --profile "$profile" \
+  --effective-config "$br_out/.config"
 
 jobs=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}
 common_args=(
@@ -83,6 +97,26 @@ if [[ ${BUILDROOT_OUTPUT_CACHE_HIT:-false} == true ]]; then
     find "$br_out/build" -type f -name '.stamp_target_installed' -delete
   fi
 fi
+
+# Materialize the selected toolchain before building the rootfs. Apart from
+# warming the source-built GCC on release/manual builds, this lets the image's
+# ABI marker reflect the actual compiler sysroot (including fast external CI).
+make "${common_args[@]}" toolchain
+toolchain_cc=$br_out/host/bin/$cross_prefix-gcc
+[[ -x $toolchain_cc ]] || {
+  echo "Buildroot did not install the expected compiler: $toolchain_cc" >&2
+  exit 1
+}
+glibc_macros=$("$toolchain_cc" -dM -E -x c -include features.h /dev/null)
+glibc_major=$(awk '$2 == "__GLIBC__" { print $3; exit }' <<< "$glibc_macros")
+glibc_minor=$(awk '$2 == "__GLIBC_MINOR__" { print $3; exit }' <<< "$glibc_macros")
+[[ $glibc_major =~ ^[0-9]+$ && $glibc_minor =~ ^[0-9]+$ ]] || {
+  echo "Could not determine the selected toolchain's glibc ABI from $toolchain_cc" >&2
+  exit 1
+}
+C_OS_ABI_ID="x86_64-glibc-$glibc_major.$glibc_minor"
+export C_OS_ABI_ID
+printf 'Using C_OS userspace ABI %s from %s\n' "$C_OS_ABI_ID" "$toolchain_cc"
 
 # Buildroot does not notice edits to a local-site package after extraction.
 # Always re-copy and compile the small C_OS UI from the current checkout.
