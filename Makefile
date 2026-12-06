@@ -31,7 +31,7 @@ ARCH_GRUB_CFG := iso/boot/grub/grub.cfg
 ARCH_QEMU := qemu-system-i386
 GUI_FP_FLAGS := -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387
 ARCH_ASM_SRCS := $(wildcard boot/*.S) $(wildcard kernel/core/*.S) \
-                 gui/src/start_logo.S gui/src/cos_wallpaper.S gui/src/cos_icons.S
+                 gui/src/start_logo.S gui/src/cos_wallpaper.S
 ARCH_KRN_C_SRCS := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)
 else ifeq ($(ARCH),x86_64)
 # Keep generated instructions at the architectural x86-64 baseline; QEMU's default CPU
@@ -43,7 +43,7 @@ ARCH_QEMU := qemu-system-x86_64
 GUI_FP_FLAGS := -msse2 -mno-mmx -m80387 -mfpmath=387
 ARCH_ASM_SRCS := arch/x86_64/boot.S boot/fonts.S arch/x86_64/gdt_flush.S \
                  arch/x86_64/interrupt.S $(wildcard kernel/core/*.S) \
-                 gui/src/start_logo.S gui/src/cos_wallpaper.S gui/src/cos_icons.S
+                 gui/src/start_logo.S gui/src/cos_wallpaper.S
 ARCH_KRN_C_SRCS := $(filter-out kernel/core/gdt.c kernel/core/idt.c kernel/core/paging.c,\
                        $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)) \
                    arch/x86_64/gdt.c arch/x86_64/idt.c arch/x86_64/paging.c
@@ -222,7 +222,7 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
         test-ata test-storage test-stdio-format test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
         process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test \
-        check-vectras-profile vectras-cvbi
+        check-vectras-profile vectras-cvbi test-ran-minesweeper
 
 all: kernel
 
@@ -236,7 +236,6 @@ $(BUILD_DIR)/%.o: %.S
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gui/src/cos_wallpaper.o: gui/assets/runtime/cos_gradient_wallpaper.rgb565
-$(BUILD_DIR)/gui/src/cos_icons.o: gui/assets/runtime/cos_app_icons.rgba
 
 $(BUILD_DIR)/kernel/%.o: kernel/%.c
 	@mkdir -p $(dir $@)
@@ -356,7 +355,7 @@ run: $(ISO) $(QEMU_DISK)
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format test-vectras-cvbi
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format test-vectras-cvbi test-ran-minesweeper
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -428,6 +427,13 @@ test-stdio-format:
 	$(CC) -std=c11 -O2 -Wall -Wextra -fno-builtin tests/stdio_format_test.c \
 		$(BUILD_DIR)/tests/stdio_format.o -o $(BUILD_DIR)/tests/stdio_format_test
 	$(BUILD_DIR)/tests/stdio_format_test
+
+test-ran-minesweeper:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wno-unused-function -Igui/include -Ikernel/include \
+		tests/ran_minesweeper_test.c gui/src/ran_minesweeper.c \
+		kernel/core/ran_runtime.c -o $(BUILD_DIR)/tests/ran_minesweeper_test
+	$(BUILD_DIR)/tests/ran_minesweeper_test
 
 test-vectras-cvbi:
 	python3 -m unittest discover -s tests -p 'test_vectras_cvbi.py' -v

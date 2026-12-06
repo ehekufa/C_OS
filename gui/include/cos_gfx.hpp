@@ -57,7 +57,9 @@ void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb,
                int thickness = 1, uint8_t opacity = 255);
 void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity = 255);
 void draw_rgb565(const uint16_t* pixels, int source_width, int source_height,
-                 int x, int y, int width, int height);
+                 int x, int y, int width, int height, bool dither = false);
+void fill_vertical_gradient(Rect rect, uint32_t top_rgb, uint32_t middle_rgb,
+                            uint32_t bottom_rgb, int middle_y, bool dither = true);
 void draw_text(int x, int y, const char* utf8, int pixel_size,
                uint32_t rgb, FontFace face = FONT_REGULAR);
 void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,

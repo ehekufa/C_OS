@@ -43,11 +43,18 @@ static constexpr int MENU_W = 620;
 static constexpr int MENU_H = 560;
 static constexpr int MENU_RADIUS = 14;
 static constexpr int TASKBAR_START_W = 42;
+static constexpr int TASKBAR_WIDGETS_W = 90;
+static constexpr int TASKBAR_WIDGETS_GAP = 8;
 static constexpr int TASKBAR_SLOT_W = 44;
 static constexpr int TASKBAR_PINNED_COUNT = 5;
 static constexpr int TASKBAR_MAX_SLOTS = 7;
 static constexpr int QUICK_PANEL_W = 360;
 static constexpr int QUICK_PANEL_H = 380;
+static constexpr int WIDGETS_PANEL_W = 360;
+static constexpr int WIDGETS_PANEL_H = 410;
+static constexpr int DESKTOP_ICON_COLUMN_X = 36;
+static constexpr int DESKTOP_ICON_HIT_X = DESKTOP_ICON_COLUMN_X - 8;
+static constexpr int DESKTOP_ICON_HIT_W = 96;
 static constexpr int MAX_ZORDER = APP_COUNT;
 
 struct WindowState {
@@ -73,6 +80,9 @@ static int g_drag_dx;
 static int g_drag_dy;
 static bool g_menu_open;
 static bool g_quick_open;
+static bool g_widgets_open;
+static bool g_clock_widget_enabled = true;
+static bool g_tree_widget_enabled = true;
 static bool g_menu_search_focused;
 static bool g_menu_all_apps;
 static int g_menu_selection;
@@ -97,8 +107,13 @@ static void invalidate_pointer_at(int x, int y);
 static void invalidate_speaker_indicator(void);
 static void invalidate_menu_area(void);
 static void invalidate_quick_panel_area(void);
-static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open);
+static void invalidate_widgets_panel_area(void);
+static void invalidate_desktop_widgets(void);
+static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open,
+                                          bool widgets_was_open);
 static void quick_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out);
+static void widgets_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out);
+static void widgets_button_bounds(int* x_out, int* y_out, int* w_out, int* h_out);
 
 static int min_i(int a, int b) { return a < b ? a : b; }
 static int max_i(int a, int b) { return a > b ? a : b; }
@@ -130,6 +145,13 @@ static int taskbar_tray_width() {
 
 static int taskbar_tray_x() { return g_screen_w - taskbar_tray_width() - 12; }
 
+static int taskbar_widgets_width() {
+    if (g_screen_w >= 1100) return TASKBAR_WIDGETS_W;
+    if (g_screen_w >= 700) return 60;
+    if (g_screen_w >= 560) return 30;
+    return 0;
+}
+
 static bool taskbar_is_pinned(AppIconId app) {
     for (int i = 0; i < TASKBAR_PINNED_COUNT; ++i)
         if (g_taskbar_apps[i] == app) return true;
@@ -137,7 +159,9 @@ static bool taskbar_is_pinned(AppIconId app) {
 }
 
 static int taskbar_slot_capacity() {
-    int base_width = TASKBAR_START_W + 8 + taskbar_search_width() + 12;
+    const int widgets_w = taskbar_widgets_width();
+    int base_width = widgets_w + (widgets_w ? TASKBAR_WIDGETS_GAP : 0) +
+                     TASKBAR_START_W + 8 + taskbar_search_width() + 12;
     int free_width = g_screen_w - 2 * taskbar_tray_width() - 40 - base_width;
     return free_width > 0 ? min_i(TASKBAR_MAX_SLOTS,
                                   free_width / TASKBAR_SLOT_W) : 0;
@@ -168,8 +192,11 @@ static AppIconId taskbar_app_at(int slot) {
 }
 
 static int taskbar_cluster_width() {
-    return TASKBAR_START_W + 8 + taskbar_search_width() + 12 +
-           taskbar_pin_count() * TASKBAR_SLOT_W;
+    /* Reserve the full screen-dependent slot row so launching apps never shifts the cluster. */
+    const int widgets_w = taskbar_widgets_width();
+    return widgets_w + (widgets_w ? TASKBAR_WIDGETS_GAP : 0) +
+           TASKBAR_START_W + 8 + taskbar_search_width() + 12 +
+           taskbar_slot_capacity() * TASKBAR_SLOT_W;
 }
 
 static int taskbar_cluster_x() {
@@ -177,7 +204,10 @@ static int taskbar_cluster_x() {
     return x > 8 ? x : 8;
 }
 
-static int taskbar_start_x() { return taskbar_cluster_x(); }
+static int taskbar_start_x() {
+    const int widgets_w = taskbar_widgets_width();
+    return taskbar_cluster_x() + widgets_w + (widgets_w ? TASKBAR_WIDGETS_GAP : 0);
+}
 static int taskbar_search_x() { return taskbar_start_x() + TASKBAR_START_W + 8; }
 static int taskbar_pin_x() { return taskbar_search_x() + taskbar_search_width() + 12; }
 
@@ -186,7 +216,7 @@ static const char* tr(const char* ru, const char* en) {
 }
 
 static uint32_t rgb(uint32_t c) { return c & 0x00FFFFFFU; }
-static uint32_t panel_bg() { return g_theme.dark_mode ? 0x1B202CU : 0xF7F8FCU; }
+static uint32_t panel_bg() { return g_theme.dark_mode ? 0x171C26U : 0xE7EAF1U; }
 static uint32_t text_primary() { return rgb(g_theme.text_color()); }
 static uint32_t text_secondary() { return rgb(g_theme.muted_text()); }
 static uint32_t accent() { return rgb(g_theme.accent_color()); }
@@ -417,6 +447,7 @@ static void open_window(AppIconId app) {
     if (idx < 0) return;
     bool menu_was_open = g_menu_open;
     bool quick_was_open = g_quick_open;
+    bool widgets_was_open = g_widgets_open;
     WindowState& w = g_windows[idx];
     if (!w.open) {
         int work_w = max_i(1, g_screen_w - 16);
@@ -447,10 +478,11 @@ static void open_window(AppIconId app) {
     bring_to_front(idx);
     g_menu_open = false;
     g_quick_open = false;
+    g_widgets_open = false;
     g_menu_search_focused = false;
     invalidate_window(idx);
     invalidate_taskbar();
-    invalidate_overlay_transition(menu_was_open, quick_was_open);
+    invalidate_overlay_transition(menu_was_open, quick_was_open, widgets_was_open);
 }
 
 static void toggle_window(AppIconId app) {
@@ -500,21 +532,13 @@ static void toggle_maximize(int idx) {
     invalidate_window(idx);
 }
 
-static uint32_t blend_rgb(uint32_t a, uint32_t b, uint32_t t) {
-    uint32_t inv = 255U - t;
-    uint32_t r = (((a >> 16) & 255U) * inv + ((b >> 16) & 255U) * t) / 255U;
-    uint32_t g = (((a >> 8) & 255U) * inv + ((b >> 8) & 255U) * t) / 255U;
-    uint32_t bl = ((a & 255U) * inv + (b & 255U) * t) / 255U;
-    return (r << 16) | (g << 8) | bl;
-}
-
 static void draw_wallpaper() {
     const int desktop_h = max_i(1, g_screen_h - PANEL_H);
     const size_t wallpaper_pixels = (size_t)(cos_gradient_wallpaper_rgb565_end -
                                               cos_gradient_wallpaper_rgb565_start);
     if (g_theme.wallpaper_idx == 0 && wallpaper_pixels == 1280U * 720U) {
         cos_gfx::draw_rgb565(cos_gradient_wallpaper_rgb565_start, 1280, 720,
-                             0, 0, g_screen_w, desktop_h);
+                             0, 0, g_screen_w, desktop_h, true);
     } else {
         struct GradientPalette { uint32_t top, middle, bottom; };
         static const GradientPalette light_palettes[3] = {
@@ -532,18 +556,9 @@ static void draw_wallpaper() {
         const GradientPalette& palette = g_theme.dark_mode
             ? dark_palettes[palette_index] : light_palettes[palette_index];
         const int half = desktop_h / 2;
-        for (int y = 0; y < desktop_h; y += 3) {
-            uint32_t color;
-            if (y < half) {
-                uint32_t t = (uint32_t)y * 255U / (uint32_t)(half ? half : 1);
-                color = blend_rgb(palette.top, palette.middle, t);
-            } else {
-                uint32_t t = (uint32_t)(y - half) * 255U /
-                             (uint32_t)(desktop_h > half ? desktop_h - half : 1);
-                color = blend_rgb(palette.middle, palette.bottom, t);
-            }
-            cos_gfx::fill_rect({0, y, g_screen_w, min_i(3, desktop_h - y)}, color);
-        }
+        cos_gfx::fill_vertical_gradient({0, 0, g_screen_w, desktop_h},
+                                        palette.top, palette.middle,
+                                        palette.bottom, half, true);
         const int bloom_x = g_screen_w * 3 / 4;
         const int bloom_y = desktop_h * 2 / 5;
         cos_gfx::draw_circle(bloom_x, bloom_y, desktop_h / 2, 0x6678E9U, 22);
@@ -561,18 +576,15 @@ static void draw_wallpaper() {
         {tr("Заметки", "Welcome"), cos_gfx::ICON_EDITOR},
         {tr("Приложения", "Apps"), cos_gfx::ICON_STORE}
     };
-    const bool dark_wallpaper = g_theme.wallpaper_idx == 0 || g_theme.dark_mode;
-    const uint32_t label_bg = dark_wallpaper ? 0x202A3AU : 0xF7F8FCU;
-    const uint32_t label_fg = dark_wallpaper ? 0xF5F7FFU : 0x181723U;
     for (int i = 0; i < 4; ++i) {
-        const int ix = 20;
-        int iy = 26 + i * 92;
+        const int ix = DESKTOP_ICON_COLUMN_X;
+        const int iy = 26 + i * 92;
         cos_gfx::draw_icon(icons[i].icon, ix + 18, iy, 42);
-        int tw = cos_gfx::text_width(icons[i].label, 10, cos_gfx::FONT_MEDIUM);
-        int label_x = ix + 39 - tw / 2;
-        cos_gfx::fill_round_rect({label_x - 6, iy + 46, tw + 12, 18}, 5,
-                                 label_bg, 208);
-        cos_gfx::draw_text(label_x, iy + 49, icons[i].label, 10, label_fg,
+        const int tw = cos_gfx::text_width(icons[i].label, 10, cos_gfx::FONT_MEDIUM);
+        const int label_x = ix + 39 - tw / 2;
+        cos_gfx::draw_text(label_x + 1, iy + 50, icons[i].label, 10, 0x30364AU,
+                           cos_gfx::FONT_MEDIUM);
+        cos_gfx::draw_text(label_x, iy + 49, icons[i].label, 10, 0xFFFFFFU,
                            cos_gfx::FONT_MEDIUM);
     }
 }
@@ -900,6 +912,53 @@ static void quick_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
     if (h_out) *h_out = h;
 }
 
+static void widgets_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
+    int w = min_i(WIDGETS_PANEL_W, g_screen_w - 20);
+    int h = min_i(WIDGETS_PANEL_H, g_screen_h - PANEL_H - 16);
+    if (w < 1) w = g_screen_w;
+    if (h < 1) h = g_screen_h - PANEL_H;
+    int x = g_screen_w - w - 12;
+    int y = g_screen_h - PANEL_H - h - 12;
+    if (x < 4) x = 4;
+    if (y < 8) y = 8;
+    if (x_out) *x_out = x;
+    if (y_out) *y_out = y;
+    if (w_out) *w_out = w;
+    if (h_out) *h_out = h;
+}
+
+static void widgets_button_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
+    const int start_x = taskbar_start_x();
+    const int w = taskbar_widgets_width();
+    const int x = w ? start_x - w - TASKBAR_WIDGETS_GAP : start_x;
+    if (x_out) *x_out = x;
+    if (y_out) *y_out = g_screen_h - PANEL_H + 14;
+    if (w_out) *w_out = w;
+    if (h_out) *h_out = 40;
+}
+
+static void desktop_clock_widget_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
+    const int w = g_screen_w >= 250 ? 192 : 0;
+    const int x = g_screen_w - w - 18;
+    const int y = 18;
+    if (x_out) *x_out = x;
+    if (y_out) *y_out = y;
+    if (w_out) *w_out = w;
+    if (h_out) *h_out = 118;
+}
+
+static void desktop_tree_widget_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
+    int clock_x, clock_y, w, clock_h;
+    desktop_clock_widget_bounds(&clock_x, &clock_y, &w, &clock_h);
+    int y = clock_y + clock_h + 12;
+    int h = min_i(194, g_screen_h - PANEL_H - 18 - y);
+    if (h < 150) w = 0;
+    if (x_out) *x_out = clock_x;
+    if (y_out) *y_out = y;
+    if (w_out) *w_out = w;
+    if (h_out) *h_out = h;
+}
+
 static void draw_quick_panel() {
     int x, y, w, h;
     quick_panel_bounds(&x, &y, &w, &h);
@@ -975,12 +1034,227 @@ static void draw_quick_panel() {
                        9, text_secondary());
 }
 
+static void draw_widgets_panel() {
+    int x, y, w, h;
+    widgets_panel_bounds(&x, &y, &w, &h);
+    const uint32_t panel = rgb(g_theme.surface_raised());
+    const uint32_t outline = rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U);
+    cos_gfx::fill_round_rect({x + 4, y + 8, w, h}, 16, 0x111725U, 84);
+    cos_gfx::fill_round_rect({x, y, w, h}, 16, panel, 248);
+    cos_gfx::stroke_round_rect({x, y, w, h}, 16, outline, 1, 220);
+    cos_gfx::draw_text(x + 18, y + 17, tr("Виджеты", "Widgets"), 18,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 18, y + 39,
+                       tr("Гаджеты рабочего стола C_OS", "C_OS desktop gadgets"),
+                       10, text_secondary());
+    const int close_x = x + w - 42;
+    const bool close_hover = point_in(g_mouse_x, g_mouse_y, close_x, y + 10, 30, 30);
+    cos_gfx::fill_round_rect({close_x, y + 10, 30, 30}, 8,
+                             close_hover ? rgb(g_theme.surface_highest())
+                                         : rgb(g_theme.surface_high()), 255);
+    cos_gfx::draw_text(close_x + 9, y + 14, "×", 18, text_primary(), cos_gfx::FONT_MEDIUM);
+
+    const int inner_x = x + 16;
+    const int inner_w = w - 32;
+    const int clock_y = y + 56;
+    cos_gfx::fill_round_rect({inner_x, clock_y, inner_w, 132}, 12,
+                             rgb(g_theme.surface_high()), 255);
+    cos_gfx::draw_text(inner_x + 14, clock_y + 12,
+                       tr("ЧАСЫ", "CLOCK"), 9, text_secondary(), cos_gfx::FONT_MEDIUM);
+    if (g_clock_widget_enabled) {
+        cos_gfx::draw_text(inner_x + 14, clock_y + 35, g_clock, 32,
+                           text_primary(), cos_gfx::FONT_MEDIUM);
+        cos_gfx::draw_text(inner_x + 16, clock_y + 81, g_date, 11, text_secondary());
+
+        rtc_time_t now;
+        rtc_read(&now);
+        const int cx = x + w - 65;
+        const int cy = clock_y + 67;
+        const int radius = 38;
+        cos_gfx::draw_circle(cx, cy, radius, rgb(g_theme.surface_highest()));
+        cos_gfx::draw_circle(cx, cy, radius - 3, rgb(g_theme.surface_raised()));
+        static const int hand_x[12] = {0, 19, 33, 38, 33, 19, 0, -19, -33, -38, -33, -19};
+        static const int hand_y[12] = {-38, -33, -19, 0, 19, 33, 38, 33, 19, 0, -19, -33};
+        for (int tick = 0; tick < 12; ++tick) {
+            cos_gfx::draw_line(cx + hand_x[tick] * 30 / 38,
+                               cy + hand_y[tick] * 30 / 38,
+                               cx + hand_x[tick] * 34 / 38,
+                               cy + hand_y[tick] * 34 / 38,
+                               text_secondary(), 1);
+        }
+        const int hour = (int)(now.hour % 12U);
+        const int minute = (int)((now.minute / 5U) % 12U);
+        const int second = (int)((now.second / 5U) % 12U);
+        cos_gfx::draw_line(cx, cy, cx + hand_x[hour] / 2,
+                           cy + hand_y[hour] / 2, text_primary(), 3);
+        cos_gfx::draw_line(cx, cy, cx + hand_x[minute] * 3 / 4,
+                           cy + hand_y[minute] * 3 / 4, accent(), 2);
+        cos_gfx::draw_line(cx, cy, cx + hand_x[second] * 4 / 5,
+                           cy + hand_y[second] * 4 / 5,
+                           rgb(g_theme.dark_mode ? 0xFFFF9A74U : 0xFFDA5A48U), 1);
+        cos_gfx::draw_circle(cx, cy, 3, accent());
+    } else {
+        cos_gfx::draw_text(inner_x + 14, clock_y + 62,
+                           tr("Виджет скрыт", "Widget hidden"), 13, text_secondary());
+    }
+
+    const int tree_y = y + 198;
+    const int tree_h = 144;
+    cos_gfx::fill_round_rect({inner_x, tree_y, inner_w, tree_h}, 12,
+                             rgb(g_theme.surface_high()), 255);
+    cos_gfx::draw_text(inner_x + 14, tree_y + 11,
+                       tr("Ёлочка", "Christmas tree"), 12,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    if (g_tree_widget_enabled) {
+        const int cx = inner_x + 76;
+        const int top = tree_y + 34;
+        static const uint32_t greens[3] = {0x267B62U, 0x2F9670U, 0x43AA7FU};
+        for (int tier = 0; tier < 3; ++tier) {
+            const int tier_top = top + tier * 27;
+            for (int row = 0; row < 14; ++row) {
+                const int half = 4 + row * 2;
+                cos_gfx::draw_line(cx - half, tier_top + row * 2,
+                                   cx + half, tier_top + row * 2,
+                                   greens[tier], 2);
+            }
+        }
+        cos_gfx::fill_round_rect({cx - 7, tree_y + 116, 14, 19}, 3, 0x805034U);
+        cos_gfx::draw_circle(cx, top - 2, 5, 0xFFE07AU);
+        const int light_x[7] = {-18, 12, -10, 21, -22, 3, 16};
+        const int light_y[7] = {top + 16, top + 27, top + 43, top + 55,
+                                top + 72, top + 82, top + 97};
+        static const uint32_t lights[4] = {0xFF6F91U, 0x6FD8F2U, 0xFFD66FU, 0xC59BFFU};
+        const uint32_t phase = pit_get_seconds();
+        for (int i = 0; i < 7; ++i) {
+            uint32_t color = lights[(i + (int)(phase & 3U)) & 3];
+            if (((phase + (uint32_t)i) & 1U) != 0) color = 0xFFFFF2U;
+            cos_gfx::draw_circle(cx + light_x[i], light_y[i], 4, color);
+        }
+        cos_gfx::draw_text(inner_x + 156, tree_y + 51,
+                           tr("C_OS зимний сад", "C_OS winter garden"),
+                           12, text_primary(), cos_gfx::FONT_MEDIUM);
+        cos_gfx::draw_text(inner_x + 156, tree_y + 73,
+                           tr("Огоньки меняют цвет", "Lights change color"),
+                           10, text_secondary());
+        cos_gfx::draw_text(inner_x + 156, tree_y + 93,
+                           tr("каждую секунду", "every second"), 10, text_secondary());
+    } else {
+        cos_gfx::draw_text(inner_x + 14, tree_y + 72,
+                           tr("Виджет скрыт", "Widget hidden"), 13, text_secondary());
+    }
+
+    const int toggle_y = y + h - 42;
+    const int toggle_gap = 8;
+    const int toggle_w = (inner_w - toggle_gap) / 2;
+    draw_panel_button(inner_x, toggle_y, toggle_w, 32,
+                      tr("Часы", "Clock"), g_clock_widget_enabled);
+    draw_panel_button(inner_x + toggle_w + toggle_gap, toggle_y, toggle_w, 32,
+                      tr("Ёлочка", "Tree"), g_tree_widget_enabled);
+}
+
+static void draw_desktop_widgets() {
+    if (g_clock_widget_enabled) {
+        int x, y, w, h;
+        desktop_clock_widget_bounds(&x, &y, &w, &h);
+        if (w > 0) {
+            cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 14, 0x111725U, 88);
+            cos_gfx::fill_round_rect({x, y, w, h}, 14,
+                                     rgb(g_theme.surface_raised()), 235);
+            cos_gfx::stroke_round_rect({x, y, w, h}, 14,
+                                       rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U),
+                                       1, 210);
+            cos_gfx::draw_text(x + 14, y + 11, tr("ЧАСЫ", "CLOCK"), 9,
+                               text_secondary(), cos_gfx::FONT_MEDIUM);
+            cos_gfx::draw_text(x + 14, y + 33, g_clock, 25,
+                               text_primary(), cos_gfx::FONT_MEDIUM);
+            cos_gfx::draw_text(x + 15, y + 69, g_date, 10, text_secondary());
+
+            const int cx = x + w - 48;
+            const int cy = y + 62;
+            const int radius = 34;
+            cos_gfx::draw_circle(cx, cy, radius, rgb(g_theme.surface_highest()));
+            cos_gfx::draw_circle(cx, cy, radius - 3, rgb(g_theme.surface_raised()));
+            static const int hand_x[12] = {0, 17, 29, 34, 29, 17, 0, -17, -29, -34, -29, -17};
+            static const int hand_y[12] = {-34, -29, -17, 0, 17, 29, 34, 29, 17, 0, -17, -29};
+            for (int tick = 0; tick < 12; ++tick) {
+                cos_gfx::draw_line(cx + hand_x[tick] * 26 / 34,
+                                   cy + hand_y[tick] * 26 / 34,
+                                   cx + hand_x[tick] * 30 / 34,
+                                   cy + hand_y[tick] * 30 / 34,
+                                   text_secondary(), 1);
+            }
+            rtc_time_t now;
+            rtc_read(&now);
+            const int hour = (int)(now.hour % 12U);
+            const int minute = (int)((now.minute / 5U) % 12U);
+            const int second = (int)((now.second / 5U) % 12U);
+            cos_gfx::draw_line(cx, cy, cx + hand_x[hour] / 2,
+                               cy + hand_y[hour] / 2, text_primary(), 3);
+            cos_gfx::draw_line(cx, cy, cx + hand_x[minute] * 3 / 4,
+                               cy + hand_y[minute] * 3 / 4, accent(), 2);
+            cos_gfx::draw_line(cx, cy, cx + hand_x[second] * 4 / 5,
+                               cy + hand_y[second] * 4 / 5,
+                               rgb(g_theme.dark_mode ? 0xFFFF9A74U : 0xFFDA5A48U), 1);
+            cos_gfx::draw_circle(cx, cy, 3, accent());
+        }
+    }
+
+    if (g_tree_widget_enabled) {
+        int x, y, w, h;
+        desktop_tree_widget_bounds(&x, &y, &w, &h);
+        if (w > 0 && h >= 150) {
+            cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 14, 0x111725U, 88);
+            cos_gfx::fill_round_rect({x, y, w, h}, 14,
+                                     rgb(g_theme.surface_raised()), 235);
+            cos_gfx::stroke_round_rect({x, y, w, h}, 14,
+                                       rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U),
+                                       1, 210);
+            cos_gfx::draw_text(x + 14, y + 12, tr("Ёлочка", "Tree"), 12,
+                               text_primary(), cos_gfx::FONT_MEDIUM);
+            const int cx = x + 64;
+            const int top = y + 39;
+            static const uint32_t greens[3] = {0x267B62U, 0x2F9670U, 0x43AA7FU};
+            for (int tier = 0; tier < 3; ++tier) {
+                const int tier_top = top + tier * 27;
+                for (int row = 0; row < 14; ++row) {
+                    const int half = 4 + row * 2;
+                    cos_gfx::draw_line(cx - half, tier_top + row * 2,
+                                       cx + half, tier_top + row * 2,
+                                       greens[tier], 2);
+                }
+            }
+            cos_gfx::fill_round_rect({cx - 7, y + 122, 14, 19}, 3, 0x805034U);
+            cos_gfx::draw_circle(cx, top - 2, 5, 0xFFE07AU);
+            const int light_x[7] = {-18, 12, -10, 21, -22, 3, 16};
+            const int light_y[7] = {top + 16, top + 27, top + 43, top + 55,
+                                    top + 72, top + 82, top + 97};
+            static const uint32_t lights[4] = {0xFF6F91U, 0x6FD8F2U,
+                                                0xFFD66FU, 0xC59BFFU};
+            const uint32_t phase = pit_get_seconds();
+            for (int i = 0; i < 7; ++i) {
+                uint32_t color = lights[(i + (int)(phase & 3U)) & 3];
+                if (((phase + (uint32_t)i) & 1U) != 0) color = 0xFFFFF2U;
+                cos_gfx::draw_circle(cx + light_x[i], light_y[i], 4, color);
+            }
+            cos_gfx::draw_text(x + 118, y + 65,
+                               tr("Зимний сад", "Winter garden"),
+                               11, text_primary(), cos_gfx::FONT_MEDIUM);
+            cos_gfx::draw_text(x + 118, y + 84,
+                               tr("Огоньки C_OS", "C_OS lights"),
+                               9, text_secondary());
+            cos_gfx::draw_text(x + 118, y + 101,
+                               tr("меняют цвет", "change color"),
+                               9, text_secondary());
+        }
+    }
+}
+
 static void draw_panel() {
     const int y = g_screen_h - PANEL_H;
     const uint32_t panel = panel_bg();
     const uint32_t outline = rgb(g_theme.dark_mode ? 0xFF4C5363U : 0xFFD6DCE6U);
     const int btn_y = y + 11;
-    cos_gfx::fill_rect({0, y, g_screen_w, PANEL_H}, panel, 232);
+    cos_gfx::fill_rect({0, y, g_screen_w, PANEL_H}, panel, 224);
     cos_gfx::draw_line(0, y, g_screen_w, y, outline, 1, 180);
 
     cos_gfx::draw_icon(cos_gfx::ICON_START, 18, y + 20, 28);
@@ -1002,7 +1276,7 @@ static void draw_panel() {
     const int search_w = taskbar_search_width();
     const bool search_hover = point_in(g_mouse_x, g_mouse_y, search_x, btn_y,
                                        search_w, 46);
-    const uint32_t search_bg = rgb(g_theme.dark_mode ? 0xFF303644U : 0xFFFDFEFFU);
+    const uint32_t search_bg = rgb(g_theme.dark_mode ? 0xFF303644U : 0xFFF3F4F8U);
     cos_gfx::fill_round_rect({search_x, btn_y + 3, search_w, 40}, 12,
                              search_bg, search_hover ? 255 : 232);
     cos_gfx::stroke_round_rect({search_x, btn_y + 3, search_w, 40}, 12,
@@ -1014,6 +1288,35 @@ static void draw_panel() {
     cos_gfx::draw_text(search_x + 34, btn_y + 17,
                        tr("Поиск", "Search"), 12, text_secondary());
 
+    int widgets_x, widgets_y, widgets_w, widgets_h;
+    widgets_button_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
+    if (widgets_w >= 28) {
+        const bool widgets_hover = point_in(g_mouse_x, g_mouse_y, widgets_x, widgets_y,
+                                            widgets_w, widgets_h);
+        cos_gfx::fill_round_rect({widgets_x, widgets_y, widgets_w, widgets_h}, 10,
+                                 (g_widgets_open || widgets_hover)
+                                     ? rgb(g_theme.surface_highest()) : panel,
+                                 widgets_hover ? 255 : 220);
+        const uint32_t glyph = g_widgets_open ? accent() : text_secondary();
+        const int glyph_x = widgets_x + (widgets_w >= 76 ? 9 : (widgets_w - 16) / 2);
+        const int glyph_y = widgets_y + (widgets_w >= 76 ? 10 : 4);
+        cos_gfx::fill_round_rect({glyph_x, glyph_y, 7, 7}, 2, glyph);
+        cos_gfx::fill_round_rect({glyph_x + 9, glyph_y, 7, 7}, 2, accent());
+        cos_gfx::fill_round_rect({glyph_x, glyph_y + 9, 7, 7}, 2, accent());
+        cos_gfx::fill_round_rect({glyph_x + 9, glyph_y + 9, 7, 7}, 2, glyph);
+        if (widgets_w >= 76) {
+            cos_gfx::draw_text(widgets_x + 34, widgets_y + 13,
+                               tr("Виджеты", "Widgets"), 10, text_primary(),
+                               cos_gfx::FONT_MEDIUM);
+        } else if (widgets_w >= 52) {
+            const char* label = tr("Виджеты", "Widgets");
+            const int text_w = cos_gfx::text_width(label, 8, cos_gfx::FONT_MEDIUM);
+            cos_gfx::draw_text(widgets_x + (widgets_w - text_w) / 2,
+                               widgets_y + 25, label, 8, text_primary(),
+                               cos_gfx::FONT_MEDIUM);
+        }
+    }
+
     const int pin_x = taskbar_pin_x();
     const int pin_count = taskbar_pin_count();
     for (int i = 0; i < pin_count; ++i) {
@@ -1024,9 +1327,12 @@ static void draw_panel() {
         const bool hovered = point_in(g_mouse_x, g_mouse_y, xx, btn_y,
                                       TASKBAR_SLOT_W - 2, 46);
         if (active || hovered) {
-            cos_gfx::fill_round_rect({xx + 1, btn_y, TASKBAR_SLOT_W - 4, 46}, 10,
+            const cos_gfx::Rect slot = {xx + 1, btn_y, TASKBAR_SLOT_W - 4, 46};
+            cos_gfx::fill_round_rect(slot, 10,
                                      active ? rgb(g_theme.surface_highest())
                                             : rgb(g_theme.surface_high()), 220);
+            /* A restrained raised/pressed edge inspired by KolibriOS taskbar tabs. */
+            cos_gfx::stroke_round_rect(slot, 10, outline, 1, active ? 120 : 72);
         }
         cos_gfx::draw_icon((cos_gfx::IconId)((int)id + 1), xx + 8, btn_y + 8, 28);
         if (running) {
@@ -1088,12 +1394,21 @@ static cos_gfx::PointerShape pointer_shape_at(int x, int y) {
         if (point_in(x, y, panel_x, panel_y, panel_w, panel_h))
             return cos_gfx::POINTER_HAND;
     }
+    if (g_widgets_open) {
+        int panel_x, panel_y, panel_w, panel_h;
+        widgets_panel_bounds(&panel_x, &panel_y, &panel_w, &panel_h);
+        if (point_in(x, y, panel_x, panel_y, panel_w, panel_h))
+            return cos_gfx::POINTER_HAND;
+    }
 
     const int panel_y = g_screen_h - PANEL_H;
     const int button_y = panel_y + 11;
     if (y >= panel_y) {
+        int widgets_x, widgets_y, widgets_w, widgets_h;
+        widgets_button_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
         if (point_in(x, y, taskbar_start_x(), button_y, TASKBAR_START_W, 46) ||
             point_in(x, y, taskbar_search_x(), button_y + 3, taskbar_search_width(), 40) ||
+            (widgets_w >= 28 && point_in(x, y, widgets_x, widgets_y, widgets_w, widgets_h)) ||
             x >= taskbar_tray_x()) return cos_gfx::POINTER_HAND;
         const int pin_x = taskbar_pin_x();
         for (int i = 0; i < taskbar_pin_count(); ++i) {
@@ -1110,7 +1425,8 @@ static cos_gfx::PointerShape pointer_shape_at(int x, int y) {
             return cos_gfx::POINTER_HAND;
     }
 
-    if (g_theme.show_desktop_icons && x >= 12 && x <= 112 &&
+    if (g_theme.show_desktop_icons && x >= DESKTOP_ICON_HIT_X &&
+        x < DESKTOP_ICON_HIT_X + DESKTOP_ICON_HIT_W &&
         y >= 24 && y < 26 + 4 * 92) return cos_gfx::POINTER_HAND;
     return cos_gfx::POINTER_ARROW;
 }
@@ -1127,10 +1443,12 @@ static bool animate_wait_pointer(void) {
 static void draw_scene(void*) {
     cos_gfx::clear(0x10203BU);
     draw_wallpaper();
+    draw_desktop_widgets();
     for (int i = 0; i < g_zcount; ++i) draw_window(g_zorder[i]);
     draw_panel();
     if (g_menu_open) draw_menu();
     if (g_quick_open) draw_quick_panel();
+    if (g_widgets_open) draw_widgets_panel();
     cos_gfx::draw_pointer(g_mouse_x, g_mouse_y, pointer_shape_at(g_mouse_x, g_mouse_y));
     ++g_desktop_redraw_count;
 }
@@ -1157,6 +1475,8 @@ static void invalidate() {
 static void invalidate_clock() {
     invalidate_taskbar();
     if (g_quick_open) invalidate_quick_panel_area();
+    if (g_widgets_open) invalidate_widgets_panel_area();
+    invalidate_desktop_widgets();
 }
 
 static void invalidate_pointer_at(int x, int y) {
@@ -1172,6 +1492,12 @@ static void invalidate_hover_at(int x, int y) {
         menu_bounds(&menu_x, &menu_y, &menu_w, &menu_h);
         if (point_in(x, y, menu_x, menu_y, menu_w, menu_h))
             invalidate_menu_area();
+    }
+    if (g_widgets_open) {
+        int widgets_x, widgets_y, widgets_w, widgets_h;
+        widgets_panel_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
+        if (point_in(x, y, widgets_x, widgets_y, widgets_w, widgets_h))
+            invalidate_widgets_panel_area();
     }
 
     for (int z = g_zcount - 1; z >= 0; --z) {
@@ -1239,9 +1565,26 @@ static void invalidate_quick_panel_area(void) {
     cos_gfx::invalidate({x - 8, y - 8, w + 16, h + 20});
 }
 
-static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open) {
+static void invalidate_widgets_panel_area(void) {
+    int x, y, w, h;
+    widgets_panel_bounds(&x, &y, &w, &h);
+    cos_gfx::invalidate({x - 8, y - 8, w + 16, h + 20});
+}
+
+static void invalidate_desktop_widgets(void) {
+    int x, y, w, h;
+    desktop_clock_widget_bounds(&x, &y, &w, &h);
+    if (w > 0) cos_gfx::invalidate({x - 6, y - 6, w + 12, h + 12});
+    desktop_tree_widget_bounds(&x, &y, &w, &h);
+    if (w > 0 && h >= 150)
+        cos_gfx::invalidate({x - 6, y - 6, w + 12, h + 12});
+}
+
+static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open,
+                                          bool widgets_was_open) {
     bool menu_changed = menu_was_open != g_menu_open;
     bool quick_changed = quick_was_open != g_quick_open;
+    bool widgets_changed = widgets_was_open != g_widgets_open;
     if (menu_changed) {
         invalidate_menu_area();
         invalidate_start_button();
@@ -1249,6 +1592,10 @@ static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_ope
     if (quick_changed) {
         invalidate_quick_panel_area();
         invalidate_quick_indicator();
+    }
+    if (widgets_changed) {
+        invalidate_widgets_panel_area();
+        invalidate_taskbar();
     }
 }
 
@@ -1375,6 +1722,37 @@ static bool handle_quick_click(int x, int y) {
     return true;
 }
 
+static bool handle_widgets_click(int x, int y) {
+    int px, py, w, h;
+    widgets_panel_bounds(&px, &py, &w, &h);
+    if (!point_in(x, y, px, py, w, h)) {
+        g_widgets_open = false;
+        return false;
+    }
+
+    const int close_x = px + w - 42;
+    if (point_in(x, y, close_x, py + 10, 30, 30)) {
+        g_widgets_open = false;
+        return true;
+    }
+
+    const int inner_x = px + 16;
+    const int inner_w = w - 32;
+    const int gap = 8;
+    const int toggle_w = (inner_w - gap) / 2;
+    const int toggle_y = py + h - 42;
+    if (point_in(x, y, inner_x, toggle_y, toggle_w, 32)) {
+        g_clock_widget_enabled = !g_clock_widget_enabled;
+        invalidate_widgets_panel_area();
+        invalidate_desktop_widgets();
+    } else if (point_in(x, y, inner_x + toggle_w + gap, toggle_y, toggle_w, 32)) {
+        g_tree_widget_enabled = !g_tree_widget_enabled;
+        invalidate_widgets_panel_area();
+        invalidate_desktop_widgets();
+    }
+    return true;
+}
+
 static bool handle_window_click(int x, int y) {
     for (int z = g_zcount - 1; z >= 0; --z) {
         int idx = g_zorder[z];
@@ -1416,12 +1794,17 @@ static bool handle_window_click(int x, int y) {
 static void handle_mouse_press(int x, int y) {
     const bool menu_was_open = g_menu_open;
     const bool quick_was_open = g_quick_open;
+    const bool widgets_was_open = g_widgets_open;
     if (g_menu_open) {
         bool inside = handle_menu_click(x, y);
         if (inside) return;
     }
     if (g_quick_open) {
         bool inside = handle_quick_click(x, y);
+        if (inside) return;
+    }
+    if (g_widgets_open) {
+        bool inside = handle_widgets_click(x, y);
         if (inside) return;
     }
 
@@ -1432,6 +1815,7 @@ static void handle_mouse_press(int x, int y) {
         if (point_in(x, y, start_x, button_y, TASKBAR_START_W, 46)) {
             g_menu_open = !menu_was_open;
             g_quick_open = false;
+            g_widgets_open = false;
             g_menu_search_focused = false;
             g_menu_all_apps = false;
             return;
@@ -1440,13 +1824,24 @@ static void handle_mouse_press(int x, int y) {
         if (point_in(x, y, search_x, button_y + 3, taskbar_search_width(), 40)) {
             g_menu_open = true;
             g_quick_open = false;
+            g_widgets_open = false;
             g_menu_search_focused = true;
             g_menu_all_apps = false;
+            return;
+        }
+        int widgets_x, widgets_y, widgets_w, widgets_h;
+        widgets_button_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
+        if (widgets_w >= 28 && point_in(x, y, widgets_x, widgets_y, widgets_w, widgets_h)) {
+            g_widgets_open = !widgets_was_open;
+            g_menu_open = false;
+            g_quick_open = false;
+            g_menu_search_focused = false;
             return;
         }
         if (x >= taskbar_tray_x()) {
             g_quick_open = !quick_was_open;
             g_menu_open = false;
+            g_widgets_open = false;
             return;
         }
         const int pin_x = taskbar_pin_x();
@@ -1461,7 +1856,8 @@ static void handle_mouse_press(int x, int y) {
     }
 
     if (handle_window_click(x, y)) return;
-    if (g_theme.show_desktop_icons && x >= 12 && x <= 112 &&
+    if (g_theme.show_desktop_icons && x >= DESKTOP_ICON_HIT_X &&
+        x < DESKTOP_ICON_HIT_X + DESKTOP_ICON_HIT_W &&
         y >= 24 && y < 26 + 4 * 92) {
         int icon = (y - 26) / 92;
         if (icon >= 0 && icon < 4) {
@@ -1521,10 +1917,11 @@ static void handle_mouse() {
     if (down && !was_down) {
         bool menu_was_open = g_menu_open;
         bool quick_was_open = g_quick_open;
+        bool widgets_was_open = g_widgets_open;
         bool menu_search_was_focused = g_menu_search_focused;
         handle_mouse_press(state.x, state.y);
         if (menu_search_was_focused != g_menu_search_focused) invalidate_menu_area();
-        invalidate_overlay_transition(menu_was_open, quick_was_open);
+        invalidate_overlay_transition(menu_was_open, quick_was_open, widgets_was_open);
     }
     if (!down && was_down) g_drag_app = -1;
     g_previous_buttons = state.buttons;
@@ -1589,6 +1986,7 @@ static bool menu_key(const key_event_t& ev) {
 static void handle_key(const key_event_t& ev) {
     bool menu_was_open = g_menu_open;
     bool quick_was_open = g_quick_open;
+    bool widgets_was_open = g_widgets_open;
 
     if (ev.pressed && ev.ctrl && ev.alt &&
         (ev.ascii == 't' || ev.ascii == 'T')) {
@@ -1596,11 +1994,13 @@ static void handle_key(const key_event_t& ev) {
     } else if (ev.pressed && ev.key == KEY_SUPER) {
         g_menu_open = !g_menu_open;
         g_quick_open = false;
+        g_widgets_open = false;
         g_menu_search_focused = false;
     } else if (g_menu_open) {
         if (menu_key(ev)) invalidate_menu_area();
-    } else if (g_quick_open && ev.pressed && ev.ascii == 27) {
+    } else if ((g_quick_open || g_widgets_open) && ev.pressed && ev.ascii == 27) {
         g_quick_open = false;
+        g_widgets_open = false;
     } else if (ev.pressed && ev.alt && ev.key == KEY_F4) {
         close_window(g_active_app);
     } else if (ev.pressed && g_active_app >= 0) {
@@ -1610,7 +2010,7 @@ static void handle_key(const key_event_t& ev) {
         invalidate_window(target);
     }
 
-    invalidate_overlay_transition(menu_was_open, quick_was_open);
+    invalidate_overlay_transition(menu_was_open, quick_was_open, widgets_was_open);
 }
 
 } // namespace
@@ -1647,6 +2047,9 @@ void init(int scr_w, int scr_h) {
     g_drag_app = -1;
     g_menu_open = false;
     g_quick_open = false;
+    g_widgets_open = false;
+    g_clock_widget_enabled = true;
+    g_tree_widget_enabled = true;
     g_menu_search_focused = false;
     g_menu_all_apps = false;
     g_menu_selection = 0;

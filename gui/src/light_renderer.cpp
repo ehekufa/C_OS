@@ -8,8 +8,6 @@
 extern "C" {
 extern const uint8_t cos_start_logo_32_start[];
 extern const uint8_t cos_start_logo_32_end[];
-extern const uint8_t cos_app_icons_rgba_start[];
-extern const uint8_t cos_app_icons_rgba_end[];
 extern const uint8_t font_ubuntu_regular_start[];
 extern const uint8_t font_ubuntu_regular_end[];
 extern const uint8_t font_ubuntu_medium_start[];
@@ -78,6 +76,57 @@ static bool g_ready;
 
 static int max_i(int a, int b) { return a > b ? a : b; }
 static int min_i(int a, int b) { return a < b ? a : b; }
+
+static constexpr uint8_t BAYER_8X8[8][8] = {
+    { 0, 48, 12, 60,  3, 51, 15, 63},
+    {32, 16, 44, 28, 35, 19, 47, 31},
+    { 8, 56,  4, 52, 11, 59,  7, 55},
+    {40, 24, 36, 20, 43, 27, 39, 23},
+    { 2, 50, 14, 62,  1, 49, 13, 61},
+    {34, 18, 46, 30, 33, 17, 45, 29},
+    {10, 58,  6, 54,  9, 57,  5, 53},
+    {42, 26, 38, 22, 41, 25, 37, 21}
+};
+
+static uint8_t bayer_threshold(int x, int y, int phase_x = 0, int phase_y = 0) {
+    return BAYER_8X8[(y + phase_y) & 7][(x + phase_x) & 7];
+}
+
+static int ordered_dither_offset(uint8_t threshold, int quantization_step) {
+    return (int)(((uint32_t)threshold * (uint32_t)quantization_step + 32U) / 64U) -
+           quantization_step / 2;
+}
+
+static uint8_t clamp_u8(int value) {
+    if (value < 0) return 0;
+    if (value > 255) return 255;
+    return (uint8_t)value;
+}
+
+struct RampChannel {
+    uint32_t base;
+    uint64_t remainder;
+    uint32_t span;
+};
+
+static RampChannel make_ramp_channel(uint32_t from, uint32_t to,
+                                     uint32_t position, uint32_t span) {
+    if (span == 0) return {to, 0, 0};
+    if (position > span) position = span;
+    const uint64_t weighted = (uint64_t)from * (span - position) +
+                              (uint64_t)to * position;
+    return {(uint32_t)(weighted / span), weighted % span, span};
+}
+
+static uint32_t apply_ramp_channel(const RampChannel& channel,
+                                   uint8_t threshold, bool dither) {
+    uint32_t value = channel.base;
+    if (dither && channel.span && value < 255U &&
+        channel.remainder * 64U > (uint64_t)threshold * channel.span) {
+        ++value;
+    }
+    return value;
+}
 
 static Rect intersect(Rect a, Rect b) {
     int x1 = max_i(a.x, b.x);
@@ -248,22 +297,7 @@ static bool load_start_logo(IconSurface* surface) {
     return true;
 }
 
-static bool load_rgba_icon(IconSurface* surface, const uint8_t* bytes, size_t byte_count) {
-    if (!surface || !bytes || byte_count != ICON_SIDE * ICON_SIDE * 4U) return false;
-    for (int i = 0; i < ICON_SIDE * ICON_SIDE; ++i) {
-        const uint8_t* px = bytes + i * 4;
-        surface->pixel[i] = ((uint32_t)px[3] << 24) | ((uint32_t)px[0] << 16) |
-                            ((uint32_t)px[1] << 8) | px[2];
-    }
-    return true;
-}
-
 static void build_icon_cache() {
-    const size_t icon_bytes = ICON_SIDE * ICON_SIDE * 4U;
-    const size_t generated_bytes = (size_t)(cos_app_icons_rgba_end -
-                                             cos_app_icons_rgba_start);
-    const bool have_generated_icons = generated_bytes ==
-                                      (size_t)(ICON_COUNT - 1) * icon_bytes;
     static const uint32_t tile[ICON_COUNT] = {
         0x38204DU, 0x643A8AU, 0x2F6FADU, 0x386AC2U, 0x63357DU,
         0x8C376FU, 0x42579FU, 0x655481U, 0x29253EU, 0x3D66A5U
@@ -272,12 +306,7 @@ static void build_icon_cache() {
         IconSurface* s = &g_icons[i];
         for (int p = 0; p < ICON_SIDE * ICON_SIDE; ++p) s->pixel[p] = 0;
         if (i == ICON_START && load_start_logo(s)) continue;
-        if (i > ICON_START && have_generated_icons) {
-            const uint8_t* bytes = cos_app_icons_rgba_start +
-                                   (size_t)(i - 1) * icon_bytes;
-            if (load_rgba_icon(s, bytes, icon_bytes)) continue;
-        }
-        /* Keep procedural vectors as a fallback if an embedded asset is unavailable. */
+        /* Use a single flat vector family for application icons. */
         icon_circle(s, 16, 16, 15, icon_rgba(tile[i]));
         uint32_t white = icon_rgba(0xFFF7FFU);
         uint32_t dark = icon_rgba(0x1B1830U);
@@ -479,6 +508,63 @@ static float kerning(FontFace face, int pixel_size, uint32_t left, uint32_t righ
 static void draw_wallpaper_icon_pixel(int x, int y, uint32_t rgba) {
     uint8_t alpha = (uint8_t)(rgba >> 24);
     put_pixel(x, y, rgba & 0x00FFFFFFU, alpha);
+}
+
+static uint32_t icon_lerp_q16(uint32_t a, uint32_t b, uint32_t t) {
+    const uint32_t inverse = 65536U - t;
+    return (a * inverse + b * t + 32768U) >> 16;
+}
+
+static uint32_t icon_premultiply(uint32_t channel, uint32_t alpha) {
+    return (channel * alpha + 127U) / 255U;
+}
+
+static uint32_t sample_icon_bilinear(const IconSurface* surface,
+                                     uint32_t x_q16, uint32_t y_q16) {
+    const int x0 = (int)(x_q16 >> 16);
+    const int y0 = (int)(y_q16 >> 16);
+    const int x1 = min_i(ICON_SIDE - 1, x0 + 1);
+    const int y1 = min_i(ICON_SIDE - 1, y0 + 1);
+    const uint32_t fx = x_q16 & 0xFFFFU;
+    const uint32_t fy = y_q16 & 0xFFFFU;
+    const uint32_t p00 = surface->pixel[y0 * ICON_SIDE + x0];
+    const uint32_t p10 = surface->pixel[y0 * ICON_SIDE + x1];
+    const uint32_t p01 = surface->pixel[y1 * ICON_SIDE + x0];
+    const uint32_t p11 = surface->pixel[y1 * ICON_SIDE + x1];
+
+    const uint32_t a00 = p00 >> 24, a10 = p10 >> 24;
+    const uint32_t a01 = p01 >> 24, a11 = p11 >> 24;
+    const uint32_t alpha_top = icon_lerp_q16(a00, a10, fx);
+    const uint32_t alpha_bottom = icon_lerp_q16(a01, a11, fx);
+    const uint32_t alpha = icon_lerp_q16(alpha_top, alpha_bottom, fy);
+    if (!alpha) return 0;
+
+    const uint32_t r_top = icon_lerp_q16(
+        icon_premultiply((p00 >> 16) & 255U, a00),
+        icon_premultiply((p10 >> 16) & 255U, a10), fx);
+    const uint32_t r_bottom = icon_lerp_q16(
+        icon_premultiply((p01 >> 16) & 255U, a01),
+        icon_premultiply((p11 >> 16) & 255U, a11), fx);
+    const uint32_t g_top = icon_lerp_q16(
+        icon_premultiply((p00 >> 8) & 255U, a00),
+        icon_premultiply((p10 >> 8) & 255U, a10), fx);
+    const uint32_t g_bottom = icon_lerp_q16(
+        icon_premultiply((p01 >> 8) & 255U, a01),
+        icon_premultiply((p11 >> 8) & 255U, a11), fx);
+    const uint32_t b_top = icon_lerp_q16(
+        icon_premultiply(p00 & 255U, a00),
+        icon_premultiply(p10 & 255U, a10), fx);
+    const uint32_t b_bottom = icon_lerp_q16(
+        icon_premultiply(p01 & 255U, a01),
+        icon_premultiply(p11 & 255U, a11), fx);
+
+    const uint32_t red_premultiplied = icon_lerp_q16(r_top, r_bottom, fy);
+    const uint32_t green_premultiplied = icon_lerp_q16(g_top, g_bottom, fy);
+    const uint32_t blue_premultiplied = icon_lerp_q16(b_top, b_bottom, fy);
+    const uint32_t red = min_i(255, (int)((red_premultiplied * 255U + alpha / 2U) / alpha));
+    const uint32_t green = min_i(255, (int)((green_premultiplied * 255U + alpha / 2U) / alpha));
+    const uint32_t blue = min_i(255, (int)((blue_premultiplied * 255U + alpha / 2U) / alpha));
+    return (alpha << 24) | (red << 16) | (green << 8) | blue;
 }
 
 } // namespace
@@ -716,7 +802,7 @@ void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity) {
 }
 
 void draw_rgb565(const uint16_t* pixels, int source_width, int source_height,
-                 int x, int y, int width, int height) {
+                 int x, int y, int width, int height, bool dither) {
     if (!g_fb || !pixels || source_width <= 0 || source_height <= 0 ||
         width <= 0 || height <= 0) return;
     Rect area = intersect({x, y, width, height}, {0, 0, g_width, g_height});
@@ -730,13 +816,63 @@ void draw_rgb565(const uint16_t* pixels, int source_width, int source_height,
         for (int px = area.x; px < area.x + area.w; ++px) {
             uint32_t sx = (uint32_t)(((uint64_t)(px - x) * (uint32_t)source_width) /
                                      (uint32_t)width);
-            uint16_t pixel = source_row[sx];
-            uint32_t red = (pixel >> 11) & 0x1FU;
-            uint32_t green = (pixel >> 5) & 0x3FU;
-            uint32_t blue = pixel & 0x1FU;
-            uint32_t color = (((red * 255U + 15U) / 31U) << 16) |
-                             (((green * 255U + 31U) / 63U) << 8) |
-                             ((blue * 255U + 15U) / 31U);
+            const uint16_t pixel = source_row[sx];
+            int red = (int)(((uint32_t)((pixel >> 11) & 0x1FU) * 255U + 15U) / 31U);
+            int green = (int)(((uint32_t)((pixel >> 5) & 0x3FU) * 255U + 31U) / 63U);
+            int blue = (int)(((uint32_t)(pixel & 0x1FU) * 255U + 15U) / 31U);
+            if (dither) {
+                red += ordered_dither_offset(bayer_threshold(px, py), 8);
+                green += ordered_dither_offset(bayer_threshold(px, py, 5, 3), 4);
+                blue += ordered_dither_offset(bayer_threshold(px, py, 2, 5), 8);
+            }
+            const uint32_t color = ((uint32_t)clamp_u8(red) << 16) |
+                                   ((uint32_t)clamp_u8(green) << 8) |
+                                   (uint32_t)clamp_u8(blue);
+            put_pixel(px, py, color, 255);
+        }
+    }
+}
+
+void fill_vertical_gradient(Rect rect, uint32_t top_rgb, uint32_t middle_rgb,
+                            uint32_t bottom_rgb, int middle_y, bool dither) {
+    if (!g_fb || rect.w <= 0 || rect.h <= 0) return;
+    Rect area = intersect(rect, {0, 0, g_width, g_height});
+    if (g_clip_enabled) area = intersect(area, g_clip);
+    if (area.w <= 0 || area.h <= 0) return;
+
+    if (middle_y < 0) middle_y = 0;
+    if (middle_y >= rect.h) middle_y = rect.h - 1;
+    const uint32_t top_span = middle_y > 0 ? (uint32_t)middle_y : 1U;
+    const uint32_t bottom_span = rect.h - 1 > middle_y
+        ? (uint32_t)(rect.h - 1 - middle_y) : 1U;
+
+    for (int py = area.y; py < area.y + area.h; ++py) {
+        const int local_y = py - rect.y;
+        uint32_t from, to, position, span;
+        if (local_y < middle_y) {
+            from = top_rgb;
+            to = middle_rgb;
+            position = (uint32_t)local_y;
+            span = top_span;
+        } else {
+            from = middle_rgb;
+            to = bottom_rgb;
+            position = (uint32_t)(local_y - middle_y);
+            span = bottom_span;
+        }
+        const RampChannel red = make_ramp_channel((from >> 16) & 255U,
+                                                   (to >> 16) & 255U,
+                                                   position, span);
+        const RampChannel green = make_ramp_channel((from >> 8) & 255U,
+                                                     (to >> 8) & 255U,
+                                                     position, span);
+        const RampChannel blue = make_ramp_channel(from & 255U, to & 255U,
+                                                    position, span);
+        for (int px = area.x; px < area.x + area.w; ++px) {
+            const uint32_t color =
+                (apply_ramp_channel(red, bayer_threshold(px, py), dither) << 16) |
+                (apply_ramp_channel(green, bayer_threshold(px, py, 5, 3), dither) << 8) |
+                apply_ramp_channel(blue, bayer_threshold(px, py, 2, 5), dither);
             put_pixel(px, py, color, 255);
         }
     }
@@ -852,13 +988,19 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
 void draw_icon(IconId icon, int x, int y, int size) {
     if (!g_icons_ready || icon >= ICON_COUNT || size <= 0) return;
     const IconSurface* surface = &g_icons[(int)icon];
+    const uint32_t source_max_q16 = (ICON_SIDE - 1U) << 16;
+    const uint32_t source_center_q16 = source_max_q16 / 2U;
+    const uint32_t step_q16 = size > 1
+        ? source_max_q16 / (uint32_t)(size - 1) : 0U;
     for (int dy = 0; dy < size; ++dy) {
-        int sy = dy * ICON_SIDE / size;
+        const uint32_t sy_q16 = size == 1 ? source_center_q16 :
+            (dy == size - 1 ? source_max_q16 : (uint32_t)dy * step_q16);
+        uint32_t sx_q16 = size == 1 ? source_center_q16 : 0U;
         for (int dx = 0; dx < size; ++dx) {
-            int sx = dx * ICON_SIDE / size;
-            uint32_t pixel = surface->pixel[sy * ICON_SIDE + sx];
-            uint8_t alpha = (uint8_t)(pixel >> 24);
-            if (alpha) draw_wallpaper_icon_pixel(x + dx, y + dy, pixel);
+            if (size > 1 && dx == size - 1) sx_q16 = source_max_q16;
+            const uint32_t pixel = sample_icon_bilinear(surface, sx_q16, sy_q16);
+            if (pixel >> 24) draw_wallpaper_icon_pixel(x + dx, y + dy, pixel);
+            sx_q16 += step_q16;
         }
     }
 }
