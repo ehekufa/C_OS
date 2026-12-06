@@ -1,0 +1,51 @@
+# Arch Linux base and Archiso live-boot runtime.
+base
+linux
+linux-firmware
+amd-ucode
+intel-ucode
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+
+# Compact LXQt desktop with its own C_OS theme.
+openbox
+sddm
+xorg-server
+xf86-input-libinput
+mesa
+lxqt-session
+lxqt-panel
+lxqt-config
+lxqt-runner
+lxqt-globalkeys
+lxqt-notificationd
+lxqt-policykit
+lxqt-powermanagement
+lxqt-themes
+lxqt-archiver
+pcmanfm-qt
+qterminal
+qt6-svg
+breeze-icons
+ttf-dejavu
+
+# NetworkManager uses iwd; a small desktop shortcut opens nmtui instead of a GTK tray applet.
+networkmanager
+iwd
+newt
+
+# Removable media and audio.
+udisks2
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+pavucontrol-qt
+sof-firmware
+
+# Minimal live-session administration and terminal tools.
+sudo
+nano
+less
+bash-completion

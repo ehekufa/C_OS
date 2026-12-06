@@ -1,4 +1,4 @@
-name: Build Bootable C_OS ISO
+name: Build C_OS Arch Linux Live ISO
 
 on:
   push:
@@ -10,230 +10,46 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-iso:
-    name: Compile Bare-Metal Kernel & Build GRUB ISO
+  validate-profile:
+    name: Validate Archiso profile
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install bare-metal x86 toolchain & GRUB ISO tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            gcc-multilib \
-            g++-multilib \
-            binutils \
-            grub-common \
-            grub-pc-bin \
-            grub-efi-amd64-bin \
-            xorriso \
-            mtools \
-            qemu-system-x86
+      - name: Validate profile and overlays
+        run: make validate
 
-      - name: Run hosted test suites
-        shell: bash
-        run: |
-          set -o pipefail
-          test_log="$RUNNER_TEMP/c_os-tests.log"
-          if make test 2>&1 | tee "$test_log"; then
-            echo "Hosted test suites passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei 'error:|failed|assertion|undefined reference|no such file|not found|fatal|make: \*\*\*|Error [0-9]+' "$test_log" | tail -n 30 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 10 "$test_log")"
-            fi
-            echo "::error title=C_OS hosted tests failed::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS test diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
+  build-live-iso:
+    name: Build x86_64 live ISO on Arch Linux
+    needs: validate-profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
 
-      - name: Build bare-metal Kernel & Bootable ISO
-        shell: bash
-        run: |
-          set -o pipefail
-          make clean
-          build_log="$RUNNER_TEMP/c_os-build.log"
-          if make -j"$(nproc)" iso 2>&1 | tee "$build_log"; then
-            ls -lh build/kernel.elf c_os.iso
-          else
-            status=$?
-            diagnostics="$(grep -Ei 'error:|undefined reference|no such file|not found|fatal|terminated|killed|make: \*\*\*|Error [0-9]+' "$build_log" | tail -n 20 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 5 "$build_log")"
-            fi
-            echo "::error title=C_OS build failure::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS build diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Validate Multiboot1 & Multiboot2 headers
-        run: |
-          grub-file --is-x86-multiboot build/kernel.elf
-          grub-file --is-x86-multiboot2 build/kernel.elf
-          echo "Both Multiboot1 and Multiboot2 headers verified successfully!"
-
-      - name: Smoke-test boot in headless QEMU (verify zero triple-fault)
-        run: |
-          timeout 4s qemu-system-i386 -cdrom c_os.iso -m 256M -vga std -display none -no-reboot \
-            -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
-          echo "QEMU bare-metal boot smoke test passed!"
-
-      - name: Build and smoke-test x86_64 kernel & ISO
+      - name: Build with the official Arch Linux userspace
         shell: bash
         run: |
           set -euo pipefail
-          make -j"$(nproc)" ARCH=x86_64 iso
-          grub-file --is-x86-multiboot2 build/x86_64/kernel.elf
-          boot_log=build/x86_64/qemu-boot.log
-          set +e
-          timeout 12s qemu-system-x86_64 -cdrom c_os-x86_64.iso -m 512M \
-            -vga std -display none -serial "file:${boot_log}" -no-reboot \
-            -netdev user,id=net0 -device ne2k_pci,netdev=net0
-          status=$?
-          set -e
-          if [[ $status -ne 0 && $status -ne 124 ]]; then
-            echo "x86_64 QEMU exited unexpectedly ($status)" >&2
-            cat "$boot_log" || true
-            exit "$status"
-          fi
-          grep -Fq '[C_OS:BOOT] vbe-ready' "$boot_log" || {
-            echo "x86_64 guest did not reach framebuffer initialization" >&2
-            cat "$boot_log" || true
-            exit 1
-          }
-          echo "x86_64 Multiboot2 boot smoke test passed."
+          docker run --privileged --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            archlinux:base-devel \
+            bash -Eeuo pipefail -c '
+              pacman -Syu --noconfirm --needed archiso python libarchive xorriso
+              make clean
+              make verify-iso
+            '
 
-      - name: Run x86_64 compatibility-mode CPL3 smoke tests
-        shell: bash
-        run: |
-          set -o pipefail
-          test_log=build/x86_64/process-boot-test.log
-          if make -j"$(nproc)" ARCH=x86_64 process-boot-test 2>&1 | tee "$test_log"; then
-            echo "x86_64 compatibility-mode CPL3 smoke tests passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei '\[CPL3\]|\[C_OS:FAULT\]|CPL3 QEMU|CPL3 fault (symbol|disassembly)|boot smoke test failed|qemu-system|make:|check_exception|triple fault|CPU Reset| v=[0-9a-f]+' "$test_log" | tr -d '\r' | tail -n 100 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 80 "$test_log")"
-            fi
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=x86_64 CPL3 diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Download pinned Vectras Community BIOS test fixture
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bios_path=build/test-fixtures/bios-vectras.bin
-          mkdir -p "$(dirname "$bios_path")"
-          gh api 'repos/xoureldeen/Vectras-VM-Android/contents/app/src/main/assets/firmware/bios-vectras.bin?ref=99d91669b87e8e7923f71d690bb20339cbd1b6a3' \
-            --jq '.content' | base64 --decode > "$bios_path"
-          echo '9006773e8d2f0b4e4c74a4831e1c45a59ff61fd0c0978c3b2a7da2c9b7370ecb  '"$bios_path" | sha256sum --check
-          test "$(stat -c '%s' "$bios_path")" -eq 262144
-          echo "VECTRAS_BIOS=$bios_path" >> "$GITHUB_ENV"
-
-      - name: Exercise actual Vectras CVBI boot profile in QEMU
-        run: make vectras-boot-test
-
-      - name: Run CPL3 process-boundary smoke tests in QEMU
-        shell: bash
-        run: |
-          set -o pipefail
-          process_log="$RUNNER_TEMP/c_os-process-boot.log"
-          if make -j"$(nproc)" process-boot-test 2>&1 | tee "$process_log"; then
-            echo "CPL3 process-boundary smoke tests passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei '\[CPL3\]|fail|error|qemu|make: \*\*\*' "$process_log" | tail -n 40 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 20 "$process_log")"
-            fi
-            echo "::error title=C_OS CPL3 smoke tests failed::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS CPL3 diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Run ATA PIO and cold-reboot persistence smoke test
-        shell: bash
-        run: |
-          set -o pipefail
-          storage_log="$RUNNER_TEMP/c_os-storage-boot.log"
-          if make -j"$(nproc)" storage-boot-test 2>&1 | tee "$storage_log"; then
-            echo "ATA PIO persistence smoke tests passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei '\[ATA-PERSIST\]|fail|error|qemu|make: \*\*\*' "$storage_log" | tail -n 40 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 20 "$storage_log")"
-            fi
-            echo "::error title=C_OS storage smoke tests failed::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS storage diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Package Vectras Community ROM (.cvbi)
-        run: make vectras-cvbi && ls -lh build/c_os-vectras.cvbi
-
-      - name: Upload Bootable ISO Artifact
+      - name: Upload live ISO
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-25.10-questing-quokka-x86-iso
-          path: |
-            c_os.iso
-            build/kernel.elf
+          name: c-os-live-x86_64-iso
+          path: out/c-os-live-*-x86_64.iso
           if-no-files-found: error
           retention-days: 30
-
-      - name: Upload x86_64 ISO Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: c_os-x86_64-iso
-          path: |
-            c_os-x86_64.iso
-            build/x86_64/kernel.elf
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Vectras Community ROM Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: c_os-25.10-questing-quokka-vectras-cvbi
-          path: build/c_os-vectras.cvbi
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish ISO and Vectras ROM (on version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            c_os.iso
-            c_os-x86_64.iso
-            build/c_os-vectras.cvbi

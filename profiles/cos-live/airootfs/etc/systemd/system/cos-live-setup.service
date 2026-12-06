@@ -1,0 +1,12 @@
+[Unit]
+Description=Create the C_OS live-session account
+After=local-fs.target
+Before=sddm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemd-sysusers
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target

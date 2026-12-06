@@ -1,0 +1,8 @@
+/* C_OS Prism tooltips for LXQt configuration dialogs. */
+QToolTip {
+    border: 1px solid #5A5265;
+    border-radius: 4px;
+    background: #17141D;
+    color: #F7F4FC;
+    padding: 4px;
+}

@@ -1,0 +1,15 @@
+# Adapted from the Archiso releng profile. Build-time hook; removed from the image below.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# remove from airootfs!
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = pacman-mirrorlist
+
+[Action]
+Description = Enable HTTPS mirrors for the C_OS live session
+When = PostTransaction
+Depends = pacman-mirrorlist
+Depends = sed
+Exec = /usr/bin/sed -E -i 's/#(Server = https:)/\1/g' /etc/pacman.d/mirrorlist

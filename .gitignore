@@ -1,7 +1,9 @@
 build/
+out/
 __pycache__/
 *.py[cod]
 *.o
 *.elf
 *.iso
 *.img
+*.raw

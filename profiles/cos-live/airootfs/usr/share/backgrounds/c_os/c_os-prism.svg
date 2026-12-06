@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- C_OS Prism dark palette adapted from gui/src/desktop.cpp and gui/include/theme.hpp. -->
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#59265E"/>
+      <stop offset="0.50" stop-color="#403272"/>
+      <stop offset="1" stop-color="#1D477F"/>
+    </linearGradient>
+    <radialGradient id="violet">
+      <stop offset="0" stop-color="#C5A4FF" stop-opacity="0.40"/>
+      <stop offset="0.48" stop-color="#743F7F" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#743F7F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blue">
+      <stop offset="0" stop-color="#2D4D91" stop-opacity="0.62"/>
+      <stop offset="0.50" stop-color="#1D477F" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#1D477F" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="42"/>
+    </filter>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2D4D91" stop-opacity="0.24"/>
+      <stop offset="0.54" stop-color="#C5A4FF" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#E6A7D2" stop-opacity="0.64"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#base)"/>
+  <ellipse cx="1405" cy="350" rx="570" ry="400" fill="url(#violet)" filter="url(#glow)"/>
+  <ellipse cx="1555" cy="670" rx="520" ry="330" fill="url(#blue)" filter="url(#glow)"/>
+  <g fill="none" stroke-linecap="round">
+    <ellipse cx="1410" cy="465" rx="505" ry="177" transform="rotate(-24 1410 465)" stroke="url(#orbit)" stroke-width="3"/>
+    <ellipse cx="1410" cy="465" rx="385" ry="135" transform="rotate(31 1410 465)" stroke="#C5A4FF" stroke-opacity="0.38" stroke-width="2"/>
+    <ellipse cx="1410" cy="465" rx="270" ry="96" transform="rotate(-7 1410 465)" stroke="#2D4D91" stroke-opacity="0.70" stroke-width="2"/>
+  </g>
+  <circle cx="1832" cy="311" r="10" fill="#C5A4FF"/>
+  <circle cx="1042" cy="610" r="7" fill="#E6A7D2"/>
+  <circle cx="1551" cy="292" r="5" fill="#F7F4FC"/>
+  <path d="M112 736h84" stroke="#C5A4FF" stroke-width="5" stroke-linecap="round"/>
+  <text x="108" y="837" fill="#F7F4FC" font-family="DejaVu Sans, sans-serif" font-size="92" font-weight="600" letter-spacing="2">C_OS</text>
+  <text x="115" y="889" fill="#CBC3D2" font-family="DejaVu Sans, sans-serif" font-size="23" letter-spacing="5">ARCH LINUX · LXQT · x86_64</text>
+</svg>

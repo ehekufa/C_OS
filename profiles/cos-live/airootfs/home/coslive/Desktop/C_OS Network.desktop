@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Network Setup
+Name[ru]=Настройка сети
+Comment=Connect Wi-Fi with NetworkManager
+Comment[ru]=Подключение к Wi-Fi через NetworkManager
+Exec=qterminal -e nmtui
+Icon=network-wireless
+Terminal=false
+Categories=Network;Settings;

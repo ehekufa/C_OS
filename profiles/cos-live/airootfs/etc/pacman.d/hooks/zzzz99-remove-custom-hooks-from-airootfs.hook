@@ -1,0 +1,17 @@
+# Based on the Archiso releng profile; remove build-only hooks from the finished image.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# remove from airootfs!
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Remove Archiso-only package hooks from the live root
+When = PostTransaction
+Depends = sh
+Depends = coreutils
+Depends = grep
+Exec = /bin/sh -c "rm -- $(grep -Frl 'remove from airootfs!' /etc/pacman.d/hooks/)"

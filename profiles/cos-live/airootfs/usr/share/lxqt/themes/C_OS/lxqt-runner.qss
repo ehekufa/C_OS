@@ -1,0 +1,41 @@
+/* C_OS Prism runner styling, using the existing C_OS dark palette. */
+#panel {
+    background: #17141D;
+    border: 1px solid #5A5265;
+    border-radius: 8px;
+}
+
+#commandEd {
+    background: #221E29;
+    border: 2px solid #5A5265;
+    border-radius: 5px;
+    padding: 6px;
+    color: #F7F4FC;
+    selection-color: #34124A;
+    selection-background-color: #D8ACFF;
+}
+
+#commandList {
+    border: none;
+    background: #17141D;
+    alternate-background-color: #221E29;
+    color: #F7F4FC;
+    selection-background-color: #45364C;
+    selection-color: #EFE3F7;
+}
+
+#commandList::item:selected {
+    background: #45364C;
+    color: #EFE3F7;
+}
+
+QMenu {
+    background: #17141D;
+    color: #F7F4FC;
+    border: 1px solid #5A5265;
+}
+
+QMenu::item:selected {
+    background: #45364C;
+    color: #EFE3F7;
+}
