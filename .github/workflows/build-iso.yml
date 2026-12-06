@@ -43,6 +43,8 @@ jobs:
             --workdir /workspace \
             archlinux:base-devel \
             bash -Eeuo pipefail -c '
+              pacman-key --init
+              pacman-key --populate archlinux
               pacman -Syu --noconfirm --needed archiso python libarchive xorriso
               make clean
               make verify-iso
@@ -50,10 +52,10 @@ jobs:
             {
               echo "### Archiso build failed"
               echo '```text'
-              tail -n 100 "$build_log"
+              tail -n 25 "$build_log"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            excerpt="$(tail -n 100 "$build_log" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+            excerpt="$(tail -n 25 "$build_log" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
             echo "::error title=Archiso build output::${excerpt}"
             exit 1
           fi
