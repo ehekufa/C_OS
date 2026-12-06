@@ -72,6 +72,22 @@ common_args=(
   BR2_SDK_PREFIX=cos-gcc-x86_64
   -j"$jobs"
 )
+
+# CI caches only Buildroot's host tools and package work directories. Recreate
+# the target and images from scratch, reinstalling cached package outputs, so
+# rootfs overlays and post-build scripts always reflect the checked-out source.
+if [[ ${BUILDROOT_OUTPUT_CACHE_HIT:-false} == true ]]; then
+  printf 'Reusing cached Buildroot package outputs; refreshing target and images...\n'
+  rm -rf "$br_out/target" "$br_out/images"
+  if [[ -d $br_out/build ]]; then
+    find "$br_out/build" -type f -name '.stamp_target_installed' -delete
+  fi
+fi
+
+# Buildroot does not notice edits to a local-site package after extraction.
+# Always re-copy and compile the small C_OS UI from the current checkout.
+make "${common_args[@]}" cos-gui-dirclean
+
 if [[ $mode == sdk ]]; then
   make "${common_args[@]}" sdk
 else

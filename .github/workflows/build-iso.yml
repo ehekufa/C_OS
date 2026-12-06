@@ -12,10 +12,10 @@ on:
 permissions:
   contents: read
 
-# Avoid spending runner time finishing an obsolete build after a newer push.
+# Let the active build finish so it can seed caches; GitHub keeps only the newest pending run.
 concurrency:
   group: c-os-build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -31,6 +31,7 @@ jobs:
       - name: Restore Buildroot download cache
         id: buildroot-download-cache
         uses: actions/cache/restore@v4
+        continue-on-error: true
         with:
           path: build/buildroot-dl
           key: c-os-buildroot-dl-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}
@@ -40,12 +41,23 @@ jobs:
       - name: Restore Buildroot compiler cache
         id: buildroot-ccache
         uses: actions/cache/restore@v4
+        continue-on-error: true
         with:
           path: build/ccache
           key: c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}-${{ github.sha }}
           restore-keys: |
             c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}-
             c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-
+
+      - name: Restore Buildroot incremental outputs
+        id: buildroot-output-cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: |
+            build/buildroot-output/build
+            build/buildroot-output/host
+          key: c-os-buildroot-output-${{ runner.os }}-${{ hashFiles('buildroot/**', '!buildroot/package/cos-gui/cos-gui.c', 'tools/build_buildroot.sh', 'Makefile') }}
 
       - name: Install Buildroot host dependencies
         run: |
@@ -88,6 +100,7 @@ jobs:
       - name: Build ISO and optional release GCC SDK
         env:
           BUILD_GCC_SDK: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          BUILDROOT_OUTPUT_CACHE_HIT: ${{ steps.buildroot-output-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           if [[ "$BUILD_GCC_SDK" == "true" ]]; then
@@ -99,6 +112,7 @@ jobs:
       - name: Save Buildroot download cache
         if: success() && steps.buildroot-download-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
+        continue-on-error: true
         with:
           path: build/buildroot-dl
           key: c-os-buildroot-dl-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}
@@ -106,9 +120,20 @@ jobs:
       - name: Save Buildroot compiler cache
         if: success() && steps.buildroot-ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
+        continue-on-error: true
         with:
           path: build/ccache
           key: c-os-ccache-${{ runner.os }}-${{ hashFiles('buildroot/buildroot.lock') }}-${{ hashFiles('buildroot/configs/cos_x86_64_defconfig') }}-${{ github.sha }}
+
+      - name: Save Buildroot incremental outputs
+        if: success() && steps.buildroot-output-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            build/buildroot-output/build
+            build/buildroot-output/host
+          key: c-os-buildroot-output-${{ runner.os }}-${{ hashFiles('buildroot/**', '!buildroot/package/cos-gui/cos-gui.c', 'tools/build_buildroot.sh', 'Makefile') }}
 
       - name: Verify generated ISO size and BIOS/UEFI boot catalog
         run: >-

@@ -304,6 +304,9 @@ def main() -> int:
         "actions/cache/save@v4",
         "build/buildroot-dl",
         "build/ccache",
+        "build/buildroot-output/build",
+        "build/buildroot-output/host",
+        "BUILDROOT_OUTPUT_CACHE_HIT",
         "make build",
         "make gcc-package",
         "tools/verify_c_os_iso.py",
@@ -313,6 +316,11 @@ def main() -> int:
     ):
         if token not in workflow:
             fail(f"release workflow is missing signed GCC artifact handling: {token}")
+
+    build_script = read_text(ROOT / "tools/build_buildroot.sh")
+    for token in ("BUILDROOT_OUTPUT_CACHE_HIT", "cos-gui-dirclean", ".stamp_target_installed"):
+        if token not in build_script:
+            fail(f"Buildroot incremental-cache refresh is missing: {token}")
 
     sample_rn = read_text(OVERLAY / "usr/share/c-os/examples/hello.rn")
     sample_c = read_text(OVERLAY / "usr/share/c-os/examples/hello.c")
