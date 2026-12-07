@@ -20,12 +20,14 @@ static uint32_t      total_ram_kb_saved = 256 * 1024;
 static uint32_t      heap_size_bytes = DEFAULT_HEAP_BYTES;
 static uint32_t      used_bytes = 0;
 
-void memory_init(uint32_t total_ram_kb) {
+void memory_init(uint32_t total_ram_kb, uintptr_t reserved_end) {
     if (total_ram_kb > 16384) {
         total_ram_kb_saved = total_ram_kb;
     }
-    uintptr_t start = ((uintptr_t)__kernel_end + 0xFFFU) & ~0xFFFU;
-    start += 0x10000U; /* 64 KiB guard above kernel BSS */
+    uintptr_t start = (uintptr_t)__kernel_end;
+    if (reserved_end > start) start = reserved_end;
+    start = (start + 0xFFFU) & ~(uintptr_t)0xFFFU;
+    start += 0x10000U; /* 64 KiB guard above kernel BSS and boot modules */
 
     uint32_t avail_kb = (total_ram_kb_saved > 24576U) ? (total_ram_kb_saved - 16384U) : 49152U;
     uint32_t max_heap = (avail_kb > 98304U) ? DEFAULT_HEAP_BYTES : (avail_kb * 1024U);

@@ -10,6 +10,7 @@
 #include "pci.h"
 #include "ata.h"
 #include "storage.h"
+#include "system_install.h"
 #include "cpu.h"
 #include "network.h"
 #include "vbe.h"
@@ -23,7 +24,7 @@
 #include "vectras_boot_test.h"
 #include "serial.h"
 
-#ifdef VECTRAS_BOOT_TEST
+#if defined(VECTRAS_BOOT_TEST) || defined(SYSTEM_INSTALL_BOOT_TEST)
 extern "C" void vectras_boot_test_report(const char* event) {
     serial_write("[VECTRAS-BOOT] ");
     serial_write(event);
@@ -318,13 +319,19 @@ static void vga_text_fallback(const char* msg) {
 
 extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     serial_log("BOOT", "boot-start");
+#if defined(__x86_64__)
+    serial_log("BOOT", "arch-x86_64");
+#else
+    serial_log("BOOT", "arch-i386");
+#endif
     gdt_init();
     idt_init();
     serial_log("BOOT", "idt-ready");
     vectras_boot_test_report("idt-ready");
 
+    system_install_capture_multiboot(mb_magic, mb_addr);
     uint32_t ram_kb = detect_multiboot_ram_kb(mb_magic, mb_addr);
-    memory_init(ram_kb);
+    memory_init(ram_kb, system_install_reserved_memory_end());
     run_global_constructors();
 
     cpu_detect();
@@ -347,6 +354,10 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     vfs_init();
     storage_init();
     serial_log("BOOT", "storage-ready");
+    if (storage_is_installed_system()) {
+        serial_log("BOOT", "installed-system-detected");
+        vectras_boot_test_report("installed-system-detected");
+    }
     vectras_boot_test_report("storage-ready");
 #ifdef STORAGE_BOOT_TEST
     storage_boot_self_test();

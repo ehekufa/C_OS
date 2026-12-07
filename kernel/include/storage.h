@@ -24,6 +24,7 @@ void storage_init(void);
 storage_state_t storage_get_state(void);
 const char* storage_state_string(storage_state_t state);
 bool storage_can_persist(void);
+bool storage_is_installed_system(void);
 const ata_drive_t* storage_get_drive(void);
 uint32_t storage_get_generation(void);
 

@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "system_install.h"
 #include "vfs.h"
 #include "pmm.h"
 #include "string.h"
@@ -30,9 +31,12 @@ typedef struct cofs_candidate {
 
 static storage_state_t g_state = STORAGE_STATE_NO_DEVICE;
 static int g_drive_index = -1;
+static uint32_t g_volume_base_lba;
+static uint32_t g_volume_sectors;
 static uint32_t g_slot_a_start;
 static uint32_t g_slot_b_start;
 static uint32_t g_slot_sectors;
+static bool g_installed_system;
 static bool g_volume_writable;
 static bool g_has_volume;
 static uint8_t g_active_slot;
@@ -81,7 +85,9 @@ static bool read_candidate(uint8_t superblock_index, cofs_candidate_t* candidate
     memset(candidate, 0, sizeof(*candidate));
 
     ata_status_t status = ata_read_sectors(g_drive_index,
-        superblock_index == 0 ? COFS_SB_A_LBA : COFS_SB_B_LBA, 1, sector);
+        g_volume_base_lba +
+            (superblock_index == 0 ? COFS_SB_A_LBA : COFS_SB_B_LBA),
+        1, sector);
     if (status != ATA_STATUS_OK) {
         *io_error = true;
         return false;
@@ -160,26 +166,29 @@ static bool load_candidate(const cofs_candidate_t* candidate, bool* io_error,
 static bool disk_is_blank(bool* io_error) {
     const ata_drive_t* drive = ata_get_drive(g_drive_index);
     uint8_t buffer[COFS_BLANK_SCAN_CHUNK * COFS_SECTOR_SIZE];
-    if (!io_error || !drive || drive->sector_count < 8U ||
-        drive->sector_count > COFS_BLANK_SCAN_MAX_SECTORS) {
-        /* Avoid a long, unbounded boot-time scan on large media. */
+    if (!io_error || !drive || g_volume_sectors < 8U ||
+        g_volume_sectors > COFS_BLANK_SCAN_MAX_SECTORS ||
+        g_volume_base_lba > drive->sector_count ||
+        g_volume_sectors > drive->sector_count - g_volume_base_lba) {
+        /* Bound blank checks to the selected C_OSFS data region. */
         return false;
     }
 
-    uint32_t lba = 0;
-    while (lba < drive->sector_count) {
-        uint32_t remaining = drive->sector_count - lba;
+    uint32_t scanned = 0;
+    while (scanned < g_volume_sectors) {
+        uint32_t remaining = g_volume_sectors - scanned;
         uint32_t sectors = remaining > COFS_BLANK_SCAN_CHUNK
             ? COFS_BLANK_SCAN_CHUNK : remaining;
         size_t bytes = (size_t)sectors * COFS_SECTOR_SIZE;
-        if (ata_read_sectors(g_drive_index, lba, sectors, buffer) != ATA_STATUS_OK) {
+        if (ata_read_sectors(g_drive_index, g_volume_base_lba + scanned,
+                             sectors, buffer) != ATA_STATUS_OK) {
             *io_error = true;
             return false;
         }
         for (size_t i = 0; i < bytes; ++i) {
             if (buffer[i] != 0) return false;
         }
-        lba += sectors;
+        scanned += sectors;
     }
     return true;
 }
@@ -258,7 +267,8 @@ static bool storage_commit(void) {
     put_le32(superblock + COFS_SB_CRC_OFFSET, 0);
     put_le32(superblock + COFS_SB_CRC_OFFSET, crc32(superblock, sizeof(superblock)));
 
-    uint32_t superblock_lba = target_superblock == 0 ? COFS_SB_A_LBA : COFS_SB_B_LBA;
+    uint32_t superblock_lba = g_volume_base_lba +
+        (target_superblock == 0 ? COFS_SB_A_LBA : COFS_SB_B_LBA);
     status = ata_write_sectors(g_drive_index, superblock_lba, 1, superblock);
     if (status != ATA_STATUS_OK) {
         g_state = STORAGE_STATE_IO_ERROR;
@@ -282,9 +292,12 @@ static bool storage_commit(void) {
 void storage_init(void) {
     g_state = STORAGE_STATE_NO_DEVICE;
     g_drive_index = -1;
+    g_volume_base_lba = 0;
+    g_volume_sectors = 0;
     g_slot_a_start = 0;
     g_slot_b_start = 0;
     g_slot_sectors = 0;
+    g_installed_system = false;
     g_volume_writable = false;
     g_has_volume = false;
     g_active_slot = 0;
@@ -294,16 +307,35 @@ void storage_init(void) {
 
     int count = ata_get_drive_count();
     bool saw_drive = count > 0;
-    for (int i = 0; i < count; ++i) {
-        const ata_drive_t* drive = ata_get_drive(i);
-        if (!drive || drive->sector_count <= COFS_FIRST_SLOT_LBA) continue;
-        uint32_t slot_sectors = (drive->sector_count - COFS_FIRST_SLOT_LBA) / 2U;
-        if (slot_sectors < COFS_MIN_SLOT_SECTORS) continue;
-        g_drive_index = i;
-        g_slot_sectors = slot_sectors;
-        g_slot_a_start = COFS_FIRST_SLOT_LBA;
-        g_slot_b_start = COFS_FIRST_SLOT_LBA + slot_sectors;
-        break;
+    /* Prefer the installed system's C_OSFS area over unrelated blank disks. */
+    for (int pass = 0; pass < 2 && g_drive_index < 0; ++pass) {
+        const bool want_installed = pass == 0;
+        for (int i = 0; i < count; ++i) {
+            const ata_drive_t* drive = ata_get_drive(i);
+            if (!drive || drive->sector_count <= COFS_FIRST_SLOT_LBA) continue;
+
+            uint32_t base_lba = 0;
+            uint32_t region_sectors = drive->sector_count;
+            bool installed_system = system_install_disk_layout(
+                i, &base_lba, &region_sectors);
+            if (installed_system != want_installed ||
+                base_lba > drive->sector_count ||
+                region_sectors > drive->sector_count - base_lba ||
+                region_sectors <= COFS_FIRST_SLOT_LBA) {
+                continue;
+            }
+            uint32_t slot_sectors = (region_sectors - COFS_FIRST_SLOT_LBA) / 2U;
+            if (slot_sectors < COFS_MIN_SLOT_SECTORS) continue;
+
+            g_drive_index = i;
+            g_volume_base_lba = base_lba;
+            g_volume_sectors = region_sectors;
+            g_installed_system = installed_system;
+            g_slot_sectors = slot_sectors;
+            g_slot_a_start = base_lba + COFS_FIRST_SLOT_LBA;
+            g_slot_b_start = g_slot_a_start + slot_sectors;
+            break;
+        }
     }
     if (g_drive_index < 0) {
         g_state = saw_drive ? STORAGE_STATE_UNSUPPORTED_DEVICE : STORAGE_STATE_NO_DEVICE;
@@ -377,6 +409,10 @@ const char* storage_state_string(storage_state_t state) {
 
 bool storage_can_persist(void) {
     return g_volume_writable && g_drive_index >= 0;
+}
+
+bool storage_is_installed_system(void) {
+    return g_installed_system;
 }
 
 const ata_drive_t* storage_get_drive(void) {

@@ -14,7 +14,8 @@ static bool g_device_present = true;
 static bool g_fail_next_write;
 static uint32_t g_reported_sector_count = TEST_DISK_SECTORS;
 static ata_drive_t g_fake_drive = {
-    0x1F0U, 0x3F6U, 0, 0, TEST_DISK_SECTORS, true, "Hosted fake ATA disk"
+    0x1F0U, 0x3F6U, 0, 0, TEST_DISK_SECTORS, true,
+    "Hosted fake ATA disk", TEST_DISK_SECTORS
 };
 
 void* kmalloc(size_t size) {
@@ -46,6 +47,7 @@ int ata_get_drive_count(void) {
 const ata_drive_t* ata_get_drive(int index) {
     if (!g_device_present || index != 0) return NULL;
     g_fake_drive.sector_count = g_reported_sector_count;
+    g_fake_drive.capacity_sectors = g_reported_sector_count;
     return &g_fake_drive;
 }
 

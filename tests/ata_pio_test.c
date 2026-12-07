@@ -158,7 +158,27 @@ int main(void) {
     REQUIRE(ata_get_drive_count() == 1, 1);
     const ata_drive_t* drive = ata_get_drive(0);
     REQUIRE(drive != NULL && drive->sector_count == TEST_DISK_SECTORS, 2);
-    REQUIRE(drive->flush_cache_supported, 3);
+    REQUIRE(drive->capacity_sectors == TEST_DISK_SECTORS, 3);
+    REQUIRE(drive->flush_cache_supported, 4);
+
+    /* Keep the full ATA IDENTIFY capacity so installers can refuse an
+       unscannable LBA48 tail instead of treating it as a blank disk. */
+    g_identify[83] |= (1U << 10);
+    g_identify[100] = 0x3456U;
+    g_identify[101] = 1U;
+    ata_init();
+    drive = ata_get_drive(0);
+    REQUIRE(drive != NULL && drive->sector_count == TEST_DISK_SECTORS, 5);
+    REQUIRE(drive->capacity_sectors == 0x00013456ULL, 6);
+    g_identify[83] &= (uint16_t)~(1U << 10);
+    g_identify[100] = TEST_DISK_SECTORS + 1U;
+    g_identify[101] = 0;
+    ata_init();
+    drive = ata_get_drive(0);
+    REQUIRE(drive != NULL && drive->capacity_sectors == 0, 7);
+    g_identify[100] = 0;
+    ata_init();
+
     ata_status_t write_status = ata_write_sectors(0, 17, 3, write_buffer);
     if (write_status != ATA_STATUS_OK) {
         fprintf(stderr, "ATA write status: %s\\n", ata_status_string(write_status));

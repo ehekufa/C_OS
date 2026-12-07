@@ -8,7 +8,9 @@
 #include "pit.h"
 #include "vfs.h"
 #include "storage.h"
+#include "system_install.h"
 #include "ata.h"
+#include "cpu.h"
 #include "string.h"
 #include "stdio.h"
 #include "vectras_boot_test.h"
@@ -24,9 +26,12 @@ static int g_screen_w;
 static int g_screen_h;
 static bool g_done;
 static bool g_license_accepted;
-static bool g_live_selected;
 static bool g_target_x64;
+static bool g_target_arch_saved;
 static bool g_language_russian;
+static int g_install_drive_index = -1;
+static bool g_install_scan_started;
+static bool g_install_acknowledged;
 static int g_region;
 static int g_keyboard;
 static char g_profile[41];
@@ -42,6 +47,15 @@ static int min_i(int a, int b) { return a < b ? a : b; }
 
 static const char* tr(const char* ru, const char* en) {
     return g_language_russian ? ru : en;
+}
+
+static bool target_x86_64_supported() {
+#if defined(__x86_64__)
+    return true;
+#else
+    const cpu_info_t* cpu = cpu_get_info();
+    return cpu && (cpu->features_ext_edx & (1U << 29)) != 0; /* CPUID long-mode bit */
+#endif
 }
 
 static void copy_text(char* out, size_t size, const char* value) {
@@ -95,8 +109,9 @@ static void load_preferences() {
     if (config_value(locale, "KEYBOARD", value, sizeof(value)))
         g_keyboard = strcmp(value, "us") == 0 ? 1 : 0;
     else g_keyboard = g_language_russian ? 0 : 1;
-    g_target_x64 = config_value(locale, "TARGET_ARCH", value, sizeof(value)) &&
-                   strcmp(value, "x86_64") == 0;
+    g_target_arch_saved = config_value(locale, "TARGET_ARCH", value, sizeof(value)) &&
+                          (strcmp(value, "x86_64") == 0 || strcmp(value, "i386") == 0);
+    g_target_x64 = g_target_arch_saved && strcmp(value, "x86_64") == 0;
     if (config_value(locale, "PROFILE_NAME", value, sizeof(value)) && value[0]) {
         copy_text(g_profile, sizeof(g_profile), value);
         g_profile_length = strlen(g_profile);
@@ -131,6 +146,33 @@ static cos_gfx::Rect setup_card_rect() {
     return {(g_screen_w - card_w) / 2, (g_screen_h - card_h) / 2, card_w, card_h};
 }
 
+static cos_gfx::Rect setup_content_rect() {
+    const cos_gfx::Rect card = setup_card_rect();
+    return {card.x + 40, card.y + 158, card.w - 80, card.h};
+}
+
+static cos_gfx::Rect install_drive_rect(int index) {
+    const cos_gfx::Rect content = setup_content_rect();
+    const int cell_w = (content.w - 12) / 2;
+    return {content.x + (index % 2) * (cell_w + 12),
+            content.y + 58 + (index / 2) * 48, cell_w, 42};
+}
+
+static cos_gfx::Rect install_ack_rect() {
+    const cos_gfx::Rect content = setup_content_rect();
+    return {content.x, content.y + 270, 26, 26};
+}
+
+static cos_gfx::Rect install_live_button_rect() {
+    const cos_gfx::Rect card = setup_card_rect();
+    return {card.x + card.w - 322, card.y + card.h - 68, 142, 42};
+}
+
+static cos_gfx::Rect install_action_button_rect() {
+    const cos_gfx::Rect card = setup_card_rect();
+    return {card.x + card.w - 174, card.y + card.h - 68, 144, 42};
+}
+
 static cos_gfx::Rect setup_pointer_rect(int x, int y) {
     return {x - 2, y - 2, 20, 26};
 }
@@ -148,6 +190,12 @@ static void draw_button(int x, int y, int w, int h, const char* label, bool prim
     cos_gfx::fill_round_rect({x, y, w, h}, 5, bg);
     if (!primary) cos_gfx::stroke_round_rect({x, y, w, h}, 5, 0xB4A7C4U, 1);
     draw_center_text(x, y, w, h, label, 14, fg, cos_gfx::FONT_MEDIUM);
+}
+
+static void draw_disabled_button(const cos_gfx::Rect& rect, const char* label) {
+    cos_gfx::fill_round_rect(rect, 5, 0xD4C7E5U);
+    draw_center_text(rect.x, rect.y, rect.w, rect.h, label, 12, 0x80778CU,
+                     cos_gfx::FONT_MEDIUM);
 }
 
 static void draw_paragraph(const char* text, int x, int y, int width, int max_lines,
@@ -225,11 +273,11 @@ static const char* keyboard_name(int index) {
 static const char* storage_description() {
     switch (storage_get_state()) {
         case STORAGE_STATE_MOUNTED:
-            return tr("Найден C_OSFS. Файлы и параметры сохраняются; сама ОС продолжает загружаться с ISO.",
-                      "C_OSFS is mounted. Files and settings persist; the OS still boots from ISO.");
+            return tr("Найден C_OSFS: файлы и параметры сохраняются отдельно от загрузочного образа.",
+                      "C_OSFS is mounted; files and settings are stored separately from the boot image.");
         case STORAGE_STATE_BLANK:
-            return tr("Пустой raw IDE-диск готов для C_OSFS. Разметка и установка ОС на диск не выполняются.",
-                      "A blank raw IDE disk is ready for C_OSFS. No partitioning or OS installation occurs.");
+            return tr("Пустой raw IDE-диск доступен для Live-снимков C_OSFS; для установки ОС нужен диск от 128 МиБ.",
+                      "The blank raw IDE disk can hold Live C_OSFS snapshots; system installation needs a disk of at least 128 MiB.");
         case STORAGE_STATE_NO_DEVICE:
             return tr("ATA-диск не обнаружен: этот Live-сеанс будет использовать RAM-only VFS.",
                       "No ATA disk was detected; this Live session uses a RAM-only VFS.");
@@ -245,6 +293,50 @@ static const char* storage_description() {
         default:
             return tr("Диск не распознан и останется без изменений; файлы этого запуска находятся в RAM.",
                       "The disk is unrecognized and will not be modified; this run's files stay in RAM.");
+    }
+}
+
+static const char* install_status_text(char* text, size_t text_size) {
+    const uint32_t progress = system_install_get_progress();
+    switch (system_install_get_state()) {
+        case SYSTEM_INSTALL_MEDIA_UNAVAILABLE:
+            return tr("Образ установки не найден в ISO.",
+                      "The install image is not bundled in this ISO.");
+        case SYSTEM_INSTALL_IDLE:
+            return ata_get_drive_count() == 0
+                ? tr("ATA-диск не обнаружен.", "No ATA disk was detected.")
+                : tr("Выберите диск для проверки.", "Select a disk to scan.");
+        case SYSTEM_INSTALL_SCANNING:
+            snprintf(text, text_size, tr("Полная проверка диска: %u%%",
+                                         "Scanning every disk sector: %u%%"), progress);
+            return text;
+        case SYSTEM_INSTALL_READY:
+            return tr("Все сектора нулевые; можно безопасно записать загрузочный образ.",
+                      "Every sector is zero; the boot image can be written safely.");
+        case SYSTEM_INSTALL_NOT_BLANK:
+            return tr("Диск содержит данные. Запись запрещена, ничего не изменено.",
+                      "The disk contains data. Installation refused; nothing was changed.");
+        case SYSTEM_INSTALL_TOO_SMALL:
+            return tr("Нужен полностью пустой ATA-диск объёмом не менее 128 МиБ.",
+                      "A completely blank ATA disk of at least 128 MiB is required.");
+        case SYSTEM_INSTALL_UNSUPPORTED_SIZE:
+            return tr("Полная ёмкость диска не проверяема через LBA28; установка запрещена.",
+                      "Full disk capacity cannot be verified through LBA28; installation is refused.");
+        case SYSTEM_INSTALL_IO_ERROR:
+            return tr("Ошибка чтения диска; установка остановлена.",
+                      "Disk read failed; installation stopped.");
+        case SYSTEM_INSTALL_WRITING:
+            snprintf(text, text_size, tr("Запись и проверка образа: %u%%",
+                                         "Writing and verifying the image: %u%%"), progress);
+            return text;
+        case SYSTEM_INSTALL_COMPLETE:
+            return tr("Образ записан и проверен. Перезагрузите компьютер для запуска C_OS.",
+                      "The image was written and verified. Reboot to start C_OS.");
+        case SYSTEM_INSTALL_FAILED:
+            return tr("Ошибка записи или проверки. Не извлекайте диск до перезагрузки.",
+                      "Write or verification failed. Keep the disk connected until reboot.");
+        default:
+            return tr("Состояние установки неизвестно.", "Unknown installation state.");
     }
 }
 
@@ -284,7 +376,7 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         steps[0] = tr("Язык", "Language");
         steps[1] = tr("Условия", "Terms");
         steps[2] = tr("Система", "System");
-        steps[3] = tr("Запуск", "Live");
+        steps[3] = tr("Установка", "Install");
     } else {
         steps[0] = tr("Регион", "Region");
         steps[1] = tr("Клавиатура", "Keyboard");
@@ -337,44 +429,25 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         cos_gfx::fill_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xF1EAF8U);
         cos_gfx::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xD4C7E5U, 1);
         const char* terms_lines[8];
-        int terms_line_count = 0;
-        if (storage_get_state() == STORAGE_STATE_IO_ERROR) {
-            if (g_language_russian) {
-                terms_lines[0] = "Live-сборка C_OS.";
-                terms_lines[1] = "ATA сообщил об ошибке.";
-                terms_lines[2] = "Проверьте диск и резервные";
-                terms_lines[3] = "копии. Неизвестный носитель";
-                terms_lines[4] = "не изменяется.";
-                terms_lines[5] = "Это не полноценная установка.";
-                terms_line_count = 6;
-            } else {
-                terms_lines[0] = "Preview Live build.";
-                terms_lines[1] = "ATA reported an I/O error.";
-                terms_lines[2] = "Check the disk and backups.";
-                terms_lines[3] = "Unknown media stays unchanged.";
-                terms_lines[4] = "Not a full OS installation.";
-                terms_line_count = 5;
-            }
-        } else if (g_language_russian) {
-            terms_lines[0] = "Live-сборка C_OS.";
-            terms_lines[1] = "Пустой raw IDE-диск до 64 МиБ";
-            terms_lines[2] = "может хранить снимки C_OSFS";
-            terms_lines[3] = "и параметры.";
-            terms_lines[4] = "ОС загружается с ISO.";
-            terms_lines[5] = "Неизвестные диски остаются";
-            terms_lines[6] = "без изменений.";
-            terms_lines[7] = "Это не установка и не копия.";
-            terms_line_count = 8;
+        const int terms_line_count = 8;
+        if (g_language_russian) {
+            terms_lines[0] = "Live-система пока загружается из ISO.";
+            terms_lines[1] = "Установка записывает гибридный";
+            terms_lines[2] = "BIOS/UEFI-образ на весь диск.";
+            terms_lines[3] = "Допускается лишь диск, где все";
+            terms_lines[4] = "сектора проверены на нули.";
+            terms_lines[5] = "Нужно минимум 128 МиБ; данные";
+            terms_lines[6] = "C_OSFS будут храниться после";
+            terms_lines[7] = "загрузочной области.";
         } else {
-            terms_lines[0] = "Preview Live build.";
-            terms_lines[1] = "Blank raw IDE disks up to 64 MiB";
-            terms_lines[2] = "may store C_OSFS snapshots";
-            terms_lines[3] = "and settings.";
-            terms_lines[4] = "The OS still boots from ISO.";
-            terms_lines[5] = "Unrecognized disks are left";
-            terms_lines[6] = "unchanged.";
-            terms_lines[7] = "Not a full install or backup.";
-            terms_line_count = 8;
+            terms_lines[0] = "The Live system currently boots from ISO.";
+            terms_lines[1] = "Install writes a hybrid BIOS/UEFI";
+            terms_lines[2] = "image to the entire target disk.";
+            terms_lines[3] = "Only all-zero drives pass the full";
+            terms_lines[4] = "sector-by-sector safety scan.";
+            terms_lines[5] = "At least 128 MiB is required; C_OSFS";
+            terms_lines[6] = "data is stored after the boot";
+            terms_lines[7] = "image area.";
         }
         for (int i = 0; i < terms_line_count; ++i) {
             cos_gfx::draw_text(content_x + 16, content_y + 64 + i * 20,
@@ -388,7 +461,8 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
             cos_gfx::draw_line(content_x + 11, content_y + 274, content_x + 21, content_y + 261, 0xFFFFFFU, 2);
         }
         cos_gfx::draw_text(content_x + 40, content_y + 262,
-            tr("Я понимаю ограничения этой предварительной сборки", "I understand the preview limitations"),
+            tr("Я понимаю: на диск будет записан загрузочный образ C_OS",
+               "I understand a bootable C_OS image will be written to disk"),
             13, 0x2D2934U);
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
         const int title_size = content_w < 420 ? 17 : 22;
@@ -396,16 +470,18 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                            tr("Выберите целевую систему", "Choose target system"),
                            title_size, 0x211B2FU, cos_gfx::FONT_MEDIUM);
 #if defined(__x86_64__)
-        const char* setup_mode = tr("Этот этап запущен в 64-битном режиме. Выбор архитектуры сохранится для будущей установки.",
-                                    "This setup stage is running in 64-bit mode. The selected architecture is saved for a future installation.");
-        const char* live_mode = tr("Этот экран только запоминает выбор. Установка на диск пока не выполняется; после настройки запустится 64-битный Live-сеанс.",
-                                   "This screen only remembers your choice. No disk installation is performed yet; setup continues into the 64-bit Live session.");
+        const char* setup_mode = tr("Установщик запущен в 64-битном режиме; оба ядра включены в образ.",
+                                    "The installer is running in 64-bit mode; both kernels are bundled.");
 #else
-        const char* setup_mode = tr("Первый этап работает в 32-битном режиме. Выбранная архитектура сохранится для будущей установки.",
-                                    "This setup stage runs in 32-bit mode. The selected architecture is saved for a future installation.");
-        const char* live_mode = tr("Этот экран только запоминает выбор. Установка на диск пока не выполняется; после настройки запустится 32-битный Live-сеанс.",
-                                   "This screen only remembers your choice. No disk installation is performed yet; setup continues into the 32-bit Live session.");
+        const char* setup_mode = tr("Первый этап установщика работает в 32-битном режиме; оба ядра включены в образ.",
+                                    "The first setup stage runs in 32-bit mode; both kernels are bundled.");
 #endif
+        const bool x64_supported = target_x86_64_supported();
+        const char* live_mode = x64_supported
+            ? tr("Выбранная архитектура будет установлена только на полностью пустой диск от 128 МиБ. Можно отказаться и продолжить Live-сеанс.",
+                 "The selected architecture installs only to an entirely blank disk of at least 128 MiB. You can instead continue in Live mode.")
+            : tr("Этот процессор не поддерживает long mode: доступна только установка i386.",
+                 "This CPU does not support long mode; only i386 installation is available.");
         draw_paragraph(setup_mode, content_x, content_y + 40, content_w,
                        3, 13, 0x645B70U);
         const int choice_y = content_y + 108;
@@ -413,48 +489,95 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         const int choice_h = 104;
         for (int i = 0; i < 2; ++i) {
             const int xx = content_x + i * (choice_w + 16);
+            const bool enabled = i == 0 || x64_supported;
             const bool selected = (i == 1) == g_target_x64;
-            cos_gfx::fill_round_rect({xx, choice_y, choice_w, choice_h}, 6,
-                                     selected ? 0xE9D9FFU : 0xFBFAFFU);
+            const uint32_t background = !enabled ? 0xF0EDF7U
+                : selected ? 0xE9D9FFU : 0xFBFAFFU;
+            const uint32_t border = enabled && selected ? 0x7138C8U : 0xD4C7E5U;
+            const uint32_t foreground = enabled ? 0x211B2FU : 0x80778CU;
+            cos_gfx::fill_round_rect({xx, choice_y, choice_w, choice_h}, 6, background);
             cos_gfx::stroke_round_rect({xx, choice_y, choice_w, choice_h}, 6,
-                                       selected ? 0x7138C8U : 0xD4C7E5U,
-                                       selected ? 2 : 1);
+                                       border, enabled && selected ? 2 : 1);
             draw_center_text(xx, choice_y + 10, choice_w, 48,
                              i == 0 ? "32-bit" : "64-bit", 21,
-                             0x211B2FU, cos_gfx::FONT_MEDIUM);
+                             foreground, cos_gfx::FONT_MEDIUM);
             draw_center_text(xx, choice_y + 58, choice_w, 26,
                              i == 0 ? "i386" : "x86_64", 12, 0x645B70U);
+            if (!enabled)
+                draw_center_text(xx, choice_y + 82, choice_w, 16,
+                                 tr("нет long mode", "no long mode"), 9, 0x9B3030U);
         }
         draw_paragraph(live_mode, content_x, content_y + 230, content_w,
                        4, 12, 0x645B70U);
     } else if (g_flow == INSTALL_FLOW && g_page == 3) {
-        cos_gfx::draw_text(content_x, content_y, tr("Хранилище и режим запуска", "Storage and session"),
+        cos_gfx::draw_text(content_x, content_y, tr("Установка C_OS", "Install C_OS"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
-        cos_gfx::draw_text(content_x, content_y + 34,
+        cos_gfx::draw_text(content_x, content_y + 32,
                            g_target_x64
                                ? tr("Целевая система: 64-bit (x86_64)", "Target system: 64-bit (x86_64)")
                                : tr("Целевая система: 32-bit (i386)", "Target system: 32-bit (i386)"),
                            12, 0x645B70U, cos_gfx::FONT_MEDIUM);
-        const ata_drive_t* drive = storage_get_drive();
-        char disk[192];
-        if (drive) snprintf(disk, sizeof(disk), "%s  ·  %u MiB  ·  %s",
-                            drive->model[0] ? drive->model : "ATA device",
-                            drive->sector_count / 2048U, storage_state_string(storage_get_state()));
-        else snprintf(disk, sizeof(disk), "ATA: %s", storage_state_string(storage_get_state()));
-        cos_gfx::fill_round_rect({content_x, content_y + 54, content_w, 52}, 6, 0xF0EDF7U);
-        cos_gfx::draw_text(content_x + 16, content_y + 73, disk, 13, 0x2D2934U,
-                           cos_gfx::FONT_MEDIUM);
-        cos_gfx::fill_round_rect({content_x, content_y + 122, content_w, 112}, 6,
-                                  g_live_selected ? 0xE9D9FFU : 0xFBFAFFU);
-        cos_gfx::stroke_round_rect({content_x, content_y + 122, content_w, 112}, 6,
-                                   g_live_selected ? 0x7138C8U : 0xD4C7E5U, g_live_selected ? 2 : 1);
-        cos_gfx::draw_text(content_x + 18, content_y + 140,
-                           storage_can_persist()
-                               ? tr("Продолжить Live-сеанс с сохранением VFS", "Continue live session with VFS persistence")
-                               : tr("Продолжить Live-сеанс (RAM only)", "Continue live session (RAM only)"),
-                           16, 0x211B2FU, cos_gfx::FONT_MEDIUM);
-        draw_paragraph(storage_description(), content_x + 18, content_y + 174,
-                       content_w - 36, 3, 12, 0x645B70U);
+
+        const int drive_count = ata_get_drive_count();
+        if (drive_count == 0) {
+            cos_gfx::fill_round_rect({content_x, content_y + 58, content_w, 42}, 5, 0xF0EDF7U);
+            cos_gfx::draw_text(content_x + 12, content_y + 72,
+                               tr("ATA-диск не обнаружен", "No ATA disk detected"),
+                               12, 0x645B70U);
+        }
+        for (int i = 0; i < drive_count && i < ATA_MAX_DRIVES; ++i) {
+            const ata_drive_t* drive = ata_get_drive(i);
+            if (!drive) continue;
+            const cos_gfx::Rect r = install_drive_rect(i);
+            const bool selected = i == g_install_drive_index;
+            cos_gfx::fill_round_rect(r, 5, selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_gfx::stroke_round_rect(r, 5, selected ? 0x7138C8U : 0xD4C7E5U,
+                                       selected ? 2 : 1);
+            char model[64];
+            snprintf(model, sizeof(model), "%s", drive->model[0] ? drive->model : "ATA device");
+            cos_gfx::draw_text(r.x + 10, r.y + 5, model, 11, 0x211B2FU,
+                               selected ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
+            char details[64];
+            snprintf(details, sizeof(details), "Drive %d  ·  %u MiB",
+                     i + 1, drive->sector_count / 2048U);
+            cos_gfx::draw_text(r.x + 10, r.y + 23, details, 10, 0x645B70U);
+        }
+
+        char status_text[160];
+        const system_install_state_t install_state = system_install_get_state();
+        uint32_t status_color = install_state == SYSTEM_INSTALL_READY
+            ? 0x1F6B43U
+            : (install_state == SYSTEM_INSTALL_NOT_BLANK ||
+               install_state == SYSTEM_INSTALL_UNSUPPORTED_SIZE ||
+               install_state == SYSTEM_INSTALL_IO_ERROR ||
+               install_state == SYSTEM_INSTALL_FAILED ? 0x9B3030U : 0x645B70U);
+        cos_gfx::fill_round_rect({content_x, content_y + 158, content_w, 28}, 4, 0xF0EDF7U);
+        cos_gfx::draw_text(content_x + 10, content_y + 166,
+                           install_status_text(status_text, sizeof(status_text)),
+                           11, status_color, cos_gfx::FONT_MEDIUM);
+        cos_gfx::fill_round_rect({content_x, content_y + 191, content_w, 7}, 3, 0xE1D9EBU);
+        const uint32_t progress = system_install_get_progress();
+        const int progress_width = (int)((uint64_t)content_w * progress / 100U);
+        if (progress_width > 0)
+            cos_gfx::fill_round_rect({content_x, content_y + 191, progress_width, 7},
+                                     3, 0x7138C8U);
+        draw_paragraph(tr("Будет записан весь образ на выбранный диск. Проверяются все сектора; при любых данных установка отменяется.",
+                          "The whole image is written to the selected disk. Every sector is scanned; any existing data aborts installation."),
+                       content_x, content_y + 204, content_w, 2, 11, 0x645B70U);
+        draw_paragraph(storage_description(), content_x, content_y + 232,
+                       content_w, 2, 10, 0x80778CU);
+
+        const cos_gfx::Rect ack = install_ack_rect();
+        cos_gfx::fill_round_rect(ack, 5, g_install_acknowledged ? 0x7138C8U : 0xFFFFFFU);
+        cos_gfx::stroke_round_rect(ack, 5, 0x7138C8U, 1);
+        if (g_install_acknowledged) {
+            cos_gfx::draw_line(ack.x + 6, ack.y + 13, ack.x + 11, ack.y + 18, 0xFFFFFFU, 2);
+            cos_gfx::draw_line(ack.x + 11, ack.y + 18, ack.x + 21, ack.y + 5, 0xFFFFFFU, 2);
+        }
+        cos_gfx::draw_text(ack.x + 38, ack.y + 7,
+                           tr("Подтверждаю запись на выбранный пустой диск",
+                              "Confirm writing to the selected blank disk"),
+                           11, 0x2D2934U);
     } else if (g_flow == OOBE_FLOW && g_page == 0) {
         cos_gfx::draw_text(content_x, content_y, tr("Страна или регион", "Country or region"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
@@ -515,17 +638,46 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     }
 
     const int footer_y = card_y + card_h - 68;
-    if (g_page > 0) draw_button(card_x + 30, footer_y, 110, 42,
-                                tr("Назад", "Back"), false);
+    const system_install_state_t install_state = system_install_get_state();
+    const bool install_in_progress = install_state == SYSTEM_INSTALL_WRITING;
+    const bool install_complete = install_state == SYSTEM_INSTALL_COMPLETE;
+    if (g_page > 0 && !(g_flow == INSTALL_FLOW && g_page == 3 &&
+                        (install_in_progress || install_complete))) {
+        draw_button(card_x + 30, footer_y, 110, 42,
+                    tr("Назад", "Back"), false);
+    }
     if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
         cos_gfx::fill_round_rect({card_x + card_w - 198, footer_y, 168, 42}, 5, 0xD4C7E5U);
         draw_center_text(card_x + card_w - 198, footer_y, 168, 42,
                          tr("Примите условия", "Accept terms"), 12, 0x655D70U);
+    } else if (g_flow == INSTALL_FLOW && g_page == 3) {
+        const cos_gfx::Rect live_button = install_live_button_rect();
+        const cos_gfx::Rect action_button = install_action_button_rect();
+        if (install_complete) {
+            draw_button(action_button.x, action_button.y, action_button.w, action_button.h,
+                        tr("Перезагрузить", "Reboot"), true);
+        } else {
+            if (install_in_progress) {
+                draw_disabled_button(live_button, tr("Запись...", "Writing..."));
+                draw_disabled_button(action_button, tr("Запись...", "Writing..."));
+            } else {
+                draw_button(live_button.x, live_button.y, live_button.w, live_button.h,
+                            tr("Продолжить Live", "Continue Live"), false);
+                if (install_state == SYSTEM_INSTALL_READY && g_install_acknowledged) {
+                    draw_button(action_button.x, action_button.y,
+                                action_button.w, action_button.h,
+                                tr("Установить", "Install now"), true);
+                } else {
+                    draw_disabled_button(action_button, tr("Установить", "Install now"));
+                }
+            }
+        }
     } else {
         const int last_page = g_flow == INSTALL_FLOW ? 3 : 2;
         const char* next = tr("Далее", "Next");
-        if (g_page == last_page) next = g_flow == INSTALL_FLOW
-            ? tr("Запустить Live", "Start Live") : tr("Готово", "Finish");
+        if (g_page == last_page)
+            next = g_flow == INSTALL_FLOW ? tr("Продолжить Live", "Continue Live")
+                                          : tr("Готово", "Finish");
         draw_button(card_x + card_w - 174, footer_y, 144, 42, next, true);
     }
     const char* hint = tr("Enter — продолжить · Esc — назад", "Enter — continue · Esc — back");
@@ -568,8 +720,9 @@ static void save_preferences() {
         g_saved_profile = true;
         g_setup_complete = true;
 #ifdef VECTRAS_BOOT_TEST
-        if (g_target_x64)
-            vectras_boot_test_report("installer-target-x86_64-saved");
+        vectras_boot_test_report(g_target_x64
+            ? "installer-target-x86_64-saved"
+            : "installer-target-i386-saved");
 #endif
     }
     int host = vfs_resolve("/etc/hostname", 0);
@@ -579,6 +732,19 @@ static void save_preferences() {
 
 static void next_page() {
     if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) return;
+    if (g_flow == INSTALL_FLOW && g_page == 3) {
+        const system_install_state_t state = system_install_get_state();
+        if (state == SYSTEM_INSTALL_WRITING) return;
+        if (state == SYSTEM_INSTALL_COMPLETE) {
+            system_reboot();
+            return;
+        }
+        system_install_scan_cancel();
+        g_install_scan_started = false;
+        g_install_acknowledged = false;
+        g_done = true; /* Continue in the Live session without installing. */
+        return;
+    }
     const int last_page = g_flow == INSTALL_FLOW ? 3 : 2;
     if (g_page < last_page) {
         ++g_page;
@@ -593,6 +759,13 @@ static void next_page() {
 }
 
 static void previous_page() {
+    if (g_flow == INSTALL_FLOW && g_page == 3) {
+        const system_install_state_t state = system_install_get_state();
+        if (state == SYSTEM_INSTALL_WRITING || state == SYSTEM_INSTALL_COMPLETE) return;
+        system_install_scan_cancel();
+        g_install_scan_started = false;
+        g_install_acknowledged = false;
+    }
     if (g_page > 0) {
         --g_page;
         g_dirty = true;
@@ -631,9 +804,13 @@ static void click_at(int x, int y) {
         const int choice_y = content_y + 108;
         if (hit(x, y, content_x, choice_y, choice_w, 104)) {
             if (g_target_x64) { g_target_x64 = false; g_dirty = true; }
+#ifdef VECTRAS_BOOT_TEST
+            vectras_boot_test_report("installer-target-i386-selected");
+#endif
             return;
         }
         if (hit(x, y, content_x + choice_w + 16, choice_y, choice_w, 104)) {
+            if (!target_x86_64_supported()) return;
             if (!g_target_x64) { g_target_x64 = true; g_dirty = true; }
 #ifdef VECTRAS_BOOT_TEST
             vectras_boot_test_report("installer-target-x86_64-selected");
@@ -641,9 +818,48 @@ static void click_at(int x, int y) {
             return;
         }
     } else if (g_flow == INSTALL_FLOW && g_page == 3) {
-        if (hit(x, y, content_x, content_y + 116, content_w, 126)) {
-            g_live_selected = !g_live_selected;
+        const system_install_state_t state = system_install_get_state();
+        if (state == SYSTEM_INSTALL_WRITING) return;
+        if (state == SYSTEM_INSTALL_COMPLETE) {
+            const cos_gfx::Rect action = install_action_button_rect();
+            if (hit(x, y, action.x, action.y, action.w, action.h)) system_reboot();
+            return;
+        }
+        for (int i = 0; i < ata_get_drive_count() && i < ATA_MAX_DRIVES; ++i) {
+            const cos_gfx::Rect drive_rect = install_drive_rect(i);
+            if (hit(x, y, drive_rect.x, drive_rect.y, drive_rect.w, drive_rect.h)) {
+                if (g_install_drive_index != i) {
+                    g_install_drive_index = i;
+                    system_install_scan_start(i);
+                    g_install_scan_started = true;
+                    g_install_acknowledged = false;
+                    g_dirty = true;
+                }
+                return;
+            }
+        }
+        const cos_gfx::Rect ack = install_ack_rect();
+        if (state == SYSTEM_INSTALL_READY &&
+            hit(x, y, ack.x, ack.y, content_w, ack.h)) {
+            g_install_acknowledged = !g_install_acknowledged;
             g_dirty = true;
+            return;
+        }
+        const cos_gfx::Rect action = install_action_button_rect();
+        if (hit(x, y, action.x, action.y, action.w, action.h)) {
+            if (state == SYSTEM_INSTALL_READY && g_install_acknowledged &&
+                system_install_begin(g_install_drive_index,
+                    g_target_x64 ? SYSTEM_INSTALL_ARCH_X86_64 : SYSTEM_INSTALL_ARCH_I386)) {
+                g_dirty = true;
+#ifdef VECTRAS_BOOT_TEST
+                vectras_boot_test_report("installer-disk-install-started");
+#endif
+            }
+            return;
+        }
+        const cos_gfx::Rect live = install_live_button_rect();
+        if (hit(x, y, live.x, live.y, live.w, live.h)) {
+            next_page();
             return;
         }
     } else if (g_flow == OOBE_FLOW && g_page == 0) {
@@ -701,7 +917,9 @@ static void test_click_terms_checkbox() {
     int content_y = (g_screen_h - card_h) / 2 + 158;
     click_at(content_x + 10, content_y + 270);
 }
+#endif
 
+#if defined(VECTRAS_BOOT_TEST) || defined(SYSTEM_INSTALL_BOOT_TEST)
 static void test_click_target_arch_x64() {
     int card_w = min_i(940, g_screen_w - 36);
     int card_x = (g_screen_w - card_w) / 2;
@@ -714,7 +932,26 @@ static void test_click_target_arch_x64() {
     click_at(content_x + choice_w + 16 + choice_w / 2, choice_y + 52);
 }
 
+static void test_click_target_arch_i386() {
+    int card_w = min_i(940, g_screen_w - 36);
+    int card_x = (g_screen_w - card_w) / 2;
+    int content_x = card_x + 40;
+    int card_w_inner = card_w - 80;
+    int card_h = min_i(570, g_screen_h - 36);
+    int content_y = (g_screen_h - card_h) / 2 + 158;
+    int choice_w = (card_w_inner - 16) / 2;
+    int choice_y = content_y + 108;
+    click_at(content_x + choice_w / 2, choice_y + 52);
+}
+#endif
+
+#ifdef VECTRAS_BOOT_TEST
 static void test_click_next_button() {
+    if (g_flow == INSTALL_FLOW && g_page == 3) {
+        const cos_gfx::Rect live = install_live_button_rect();
+        click_at(live.x + live.w / 2, live.y + live.h / 2);
+        return;
+    }
     int card_w = min_i(940, g_screen_w - 36);
     int card_x = (g_screen_w - card_w) / 2;
     int card_h = min_i(570, g_screen_h - 36);
@@ -735,7 +972,8 @@ static void handle_key(const key_event_t& ev) {
     }
     if (ev.key == KEY_RIGHT || ev.key == KEY_DOWN) {
         if (g_flow == INSTALL_FLOW && g_page == 0) g_language_russian = !g_language_russian;
-        else if (g_flow == INSTALL_FLOW && g_page == 2) g_target_x64 = true;
+        else if (g_flow == INSTALL_FLOW && g_page == 2)
+            g_target_x64 = target_x86_64_supported();
         else if (g_flow == OOBE_FLOW && g_page == 0) g_region = (g_region + 1) % 5;
         else if (g_flow == OOBE_FLOW && g_page == 1) g_keyboard = (g_keyboard + 1) % 2;
         g_dirty = true; return;
@@ -778,6 +1016,8 @@ static void pump(bool installer) {
     int last_mouse_x = -1;
     int last_mouse_y = -1;
     bool background_drawn = false;
+    system_install_state_t rendered_install_state = (system_install_state_t)-1;
+    uint32_t rendered_install_progress = UINT32_MAX;
 #ifdef VECTRAS_BOOT_TEST
     int test_last_reported_page = -1;
     bool test_russian_page_reported = false;
@@ -797,6 +1037,12 @@ static void pump(bool installer) {
         "oobe-page-0", "oobe-page-1", "oobe-page-2"
     };
 #endif
+#ifdef SYSTEM_INSTALL_BOOT_TEST
+    bool test_system_install_started = false;
+    bool test_system_install_reported = false;
+    int test_system_install_last_page = -1;
+    uint32_t test_system_install_page_start = 0;
+#endif
     while (!g_done) {
         network_poll();
         key_event_t key;
@@ -814,6 +1060,78 @@ static void pump(bool installer) {
         if (mouse_down && !g_mouse_was_down)
             click_at(mouse.x, mouse.y);
         g_mouse_was_down = mouse_down;
+
+        if (g_flow == INSTALL_FLOW && g_page == 3) {
+            if (!g_install_scan_started) {
+                g_install_scan_started = true;
+                if (system_install_media_available() && g_install_drive_index >= 0)
+                    system_install_scan_start(g_install_drive_index);
+            }
+            system_install_scan_step();
+            system_install_write_step();
+            const system_install_state_t state = system_install_get_state();
+            const uint32_t progress = system_install_get_progress();
+            if (state != rendered_install_state || progress != rendered_install_progress) {
+                rendered_install_state = state;
+                rendered_install_progress = progress;
+                g_dirty = true;
+            }
+#ifdef SYSTEM_INSTALL_BOOT_TEST
+            if (!test_system_install_started && state == SYSTEM_INSTALL_READY) {
+                test_system_install_started = system_install_begin(
+                    g_install_drive_index,
+                    g_target_x64 ? SYSTEM_INSTALL_ARCH_X86_64 : SYSTEM_INSTALL_ARCH_I386);
+                if (test_system_install_started)
+                    vectras_boot_test_report("system-install-started");
+                else
+                    vectras_boot_test_report("system-install-start-failed");
+            } else if (!test_system_install_reported &&
+                       (state == SYSTEM_INSTALL_MEDIA_UNAVAILABLE ||
+                        state == SYSTEM_INSTALL_IDLE ||
+                        state == SYSTEM_INSTALL_NOT_BLANK ||
+                        state == SYSTEM_INSTALL_TOO_SMALL ||
+                        state == SYSTEM_INSTALL_UNSUPPORTED_SIZE ||
+                        state == SYSTEM_INSTALL_IO_ERROR ||
+                        state == SYSTEM_INSTALL_FAILED)) {
+                vectras_boot_test_report("system-install-preflight-failed");
+                test_system_install_reported = true;
+                g_done = true;
+            }
+            if (!test_system_install_reported && state == SYSTEM_INSTALL_COMPLETE) {
+                vectras_boot_test_report("system-install-complete");
+                test_system_install_reported = true;
+                g_done = true;
+            } else if (!test_system_install_reported && state == SYSTEM_INSTALL_FAILED) {
+                vectras_boot_test_report("system-install-failed");
+                test_system_install_reported = true;
+                g_done = true;
+            }
+#endif
+        }
+
+#ifdef SYSTEM_INSTALL_BOOT_TEST
+        if (g_flow == INSTALL_FLOW && g_page < 3) {
+            if (g_page != test_system_install_last_page) {
+                test_system_install_last_page = g_page;
+                test_system_install_page_start = pit_get_ticks();
+            } else if ((uint32_t)(pit_get_ticks() - test_system_install_page_start) >= 250U) {
+                if (g_page == 1) g_license_accepted = true;
+                if (g_page == 2) {
+                    test_click_target_arch_x64();
+                    if (g_target_x64)
+                        vectras_boot_test_report("system-install-target-x86_64-selected");
+                    test_click_target_arch_i386();
+                    if (!g_target_x64)
+                        vectras_boot_test_report("system-install-target-i386-selected");
+                    test_click_target_arch_x64();
+                    if (g_target_x64)
+                        vectras_boot_test_report("system-install-target-x86_64-selected");
+                }
+                next_page();
+            }
+        }
+#endif
+
         uint32_t now = pit_get_ticks();
         bool cursor_refresh_due = g_flow == OOBE_FLOW && g_page == 2 && g_name_focus &&
                                   now - g_last_draw >= 250U;
@@ -884,7 +1202,20 @@ static void pump(bool installer) {
                 test_click_terms_checkbox();
             } else if (g_flow == INSTALL_FLOW && g_page == 2 &&
                        !test_architecture_selected) {
-                test_click_target_arch_x64();
+                if (target_x86_64_supported()) {
+                    test_click_target_arch_x64();
+                } else {
+                    key_event_t unsupported_arch_key = {};
+                    unsupported_arch_key.key = KEY_RIGHT;
+                    unsupported_arch_key.pressed = true;
+                    handle_key(unsupported_arch_key);
+                    if (!g_target_x64)
+                        vectras_boot_test_report("installer-target-x86_64-keyboard-disabled");
+                    test_click_target_arch_x64();
+                    if (!g_target_x64)
+                        vectras_boot_test_report("installer-target-x86_64-disabled");
+                    test_click_target_arch_i386();
+                }
                 test_architecture_selected = true;
                 test_auto_idle_start = pit_get_ticks();
                 test_auto_idle_pending = true;
@@ -901,13 +1232,26 @@ static void pump(bool installer) {
 
 void run_installer(int, int) {
     load_preferences();
+    if (!target_x86_64_supported()) g_target_x64 = false;
+    if (storage_is_installed_system() && !g_target_arch_saved) {
+#if defined(__x86_64__)
+        g_target_x64 = true;
+#else
+        g_target_x64 = false;
+#endif
+    }
     g_theme.russian_ui = g_language_russian;
     g_license_accepted = false;
-    g_live_selected = true;
-    if (g_setup_complete) {
+    g_install_drive_index = ata_get_drive_count() > 0 ? 0 : -1;
+    g_install_scan_started = false;
+    g_install_acknowledged = false;
+    if (g_setup_complete || storage_is_installed_system()) {
 #ifdef VECTRAS_BOOT_TEST
-        if (g_target_x64)
-            vectras_boot_test_report("installer-target-x86_64-restored");
+        vectras_boot_test_report(g_target_x64
+            ? "installer-target-x86_64-restored"
+            : "installer-target-i386-restored");
+        if (storage_is_installed_system())
+            vectras_boot_test_report("installer-installed-system");
         vectras_boot_test_report("installer-skipped");
 #endif
         return;

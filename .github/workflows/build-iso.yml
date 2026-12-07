@@ -47,7 +47,8 @@ jobs:
             grub-efi-amd64-bin \
             xorriso \
             mtools \
-            qemu-system-x86
+            qemu-system-x86 \
+            ovmf
 
       - name: Run hosted test suites
         shell: bash
@@ -110,6 +111,9 @@ jobs:
           timeout 4s qemu-system-i386 -cdrom c_os.iso -m 256M -vga std -display none -no-reboot \
             -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
           echo "QEMU bare-metal boot smoke test passed!"
+
+      - name: Install to an empty disk and boot both kernels via BIOS and UEFI
+        run: make system-install-boot-test
 
       - name: Build and smoke-test x86_64 kernel & ISO
         if: ${{ env.BUILD_ARCH == 'x86_64' || env.BUILD_ARCH == 'both' }}

@@ -30,6 +30,7 @@ typedef struct ata_drive {
     uint32_t sector_count;    /* Addressable sectors through LBA28. */
     bool flush_cache_supported;
     char model[41];
+    uint64_t capacity_sectors; /* Full IDENTIFY capacity, including LBA48-only tail. */
 } ata_drive_t;
 
 /* Probe legacy IDE channels and retain LBA28-capable ATA devices. */

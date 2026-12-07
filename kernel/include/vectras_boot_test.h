@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-#ifdef VECTRAS_BOOT_TEST
+#if defined(VECTRAS_BOOT_TEST) || defined(SYSTEM_INSTALL_BOOT_TEST)
 void vectras_boot_test_report(const char* event);
 #else
 static inline void vectras_boot_test_report(const char* event) {

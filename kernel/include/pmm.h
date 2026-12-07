@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-void     memory_init(uint32_t total_ram_kb);
+void     memory_init(uint32_t total_ram_kb, uintptr_t reserved_end);
 void*    kmalloc(size_t size);
 void*    kmalloc_aligned(size_t size, size_t align);
 void*    kcalloc(size_t count, size_t size);

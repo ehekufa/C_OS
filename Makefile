@@ -15,6 +15,7 @@ ISO_MAX_BYTES ?= 150000000
 PROCESS_BOOT_TEST ?= 0
 STORAGE_BOOT_TEST ?= 0
 VECTRAS_BOOT_TEST ?= 0
+SYSTEM_INSTALL_BOOT_TEST ?= 0
 QEMU_DISK ?= $(BUILD_DIR)/c_os-data.raw
 QEMU_DISK_SIZE ?= 64M
 STORAGE_BOOT_DIR := $(BUILD_DIR)/storage-boot
@@ -23,6 +24,17 @@ STORAGE_BOOT_DISK := $(STORAGE_BOOT_DIR)/storage-test.raw
 VECTRAS_BOOT_DIR := $(BUILD_DIR)/vectras-boot
 VECTRAS_BOOT_ISO := $(VECTRAS_BOOT_DIR)/vectras-boot.iso
 VECTRAS_CVBI := $(BUILD_DIR)/c_os-vectras.cvbi
+INSTALL_BUILD_ROOT := build/install-media
+INSTALL_KERNEL_I386 := $(INSTALL_BUILD_ROOT)/kernels/i386/kernel.elf
+INSTALL_KERNEL_X86_64 := $(INSTALL_BUILD_ROOT)/kernels/x86_64/kernel.elf
+INSTALL_IMAGE_STAGE := $(INSTALL_BUILD_ROOT)/isodir
+INSTALL_IMAGE_SOURCE := $(INSTALL_BUILD_ROOT)/c_os-installed-source.iso
+INSTALL_IMAGE := $(INSTALL_BUILD_ROOT)/c_os-installed.img
+SYSTEM_INSTALL_BOOT_DIR := $(BUILD_DIR)/system-install-boot
+SYSTEM_INSTALL_BOOT_ISO := $(SYSTEM_INSTALL_BOOT_DIR)/system-install-boot.iso
+SYSTEM_INSTALL_BOOT_DISK := $(SYSTEM_INSTALL_BOOT_DIR)/system-install-test.raw
+OVMF_CODE ?= /usr/share/OVMF/OVMF_CODE.fd
+OVMF_VARS ?= /usr/share/OVMF/OVMF_VARS.fd
 
 ifeq ($(ARCH),i386)
 ARCH_FLAGS := -m32
@@ -76,6 +88,10 @@ endif
 
 ifeq ($(VECTRAS_BOOT_TEST),1)
 BASE_FLAGS += -DVECTRAS_BOOT_TEST
+endif
+
+ifeq ($(SYSTEM_INSTALL_BOOT_TEST),1)
+BASE_FLAGS += -DSYSTEM_INSTALL_BOOT_TEST
 endif
 
 # Kernel core & IRQ handlers: strictly no FPU/SSE so interrupts never clobber x87 registers
@@ -220,9 +236,11 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 -include $(OBJS:.o=.d)
 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
-        test-ata test-storage test-stdio-format test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
-        process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test \
-        check-vectras-profile vectras-cvbi test-ran-minesweeper
+        test-ata test-storage test-system-install test-install-image test-stdio-format \
+        test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
+        process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test install-media \
+        system-install-boot-iso system-install-boot-test check-vectras-profile vectras-cvbi \
+        test-ran-minesweeper
 
 all: kernel
 
@@ -287,11 +305,42 @@ $(KERNEL): $(OBJS) $(ARCH_LINKER)
 
 iso: $(ISO)
 
-$(ISO): $(KERNEL) $(ARCH_GRUB_CFG) tools/check_multiboot_profile.py
+install-media:
+	$(MAKE) ARCH=i386 BUILD_DIR=$(INSTALL_BUILD_ROOT)/kernels/i386 \
+		PROCESS_BOOT_TEST=0 STORAGE_BOOT_TEST=0 VECTRAS_BOOT_TEST=0 SYSTEM_INSTALL_BOOT_TEST=0 kernel
+	$(MAKE) ARCH=x86_64 BUILD_DIR=$(INSTALL_BUILD_ROOT)/kernels/x86_64 \
+		PROCESS_BOOT_TEST=0 STORAGE_BOOT_TEST=0 VECTRAS_BOOT_TEST=0 SYSTEM_INSTALL_BOOT_TEST=0 kernel
+	@rm -rf $(INSTALL_IMAGE_STAGE)
+	@mkdir -p $(INSTALL_IMAGE_STAGE)/boot/grub
+	@cp $(INSTALL_KERNEL_I386) $(INSTALL_IMAGE_STAGE)/boot/kernel-i386.elf
+	@cp $(INSTALL_KERNEL_X86_64) $(INSTALL_IMAGE_STAGE)/boot/kernel-x86_64.elf
+	@cp iso/boot/grub/install-grub.cfg $(INSTALL_IMAGE_STAGE)/boot/grub/grub.cfg
+	grub-mkrescue -o $(INSTALL_IMAGE_SOURCE) $(INSTALL_IMAGE_STAGE)
+	python3 tools/prepare_install_image.py --input $(INSTALL_IMAGE_SOURCE) --output $(INSTALL_IMAGE)
+
+system-install-boot-iso:
+	@command -v grub-mkrescue >/dev/null 2>&1 || { echo "Missing dependency: grub-mkrescue"; exit 1; }
+	@command -v xorriso >/dev/null 2>&1 || { echo "Missing dependency: xorriso"; exit 1; }
+	$(MAKE) SYSTEM_INSTALL_BOOT_TEST=1 BUILD_DIR=$(SYSTEM_INSTALL_BOOT_DIR) \
+		ISO=$(SYSTEM_INSTALL_BOOT_ISO) iso
+
+system-install-boot-test: system-install-boot-iso
+	@command -v qemu-system-x86_64 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-x86_64"; exit 1; }
+	@test -f "$(OVMF_CODE)" || { echo "Missing dependency: OVMF_CODE=$(OVMF_CODE)"; exit 1; }
+	@test -f "$(OVMF_VARS)" || { echo "Missing dependency: OVMF_VARS=$(OVMF_VARS)"; exit 1; }
+	@mkdir -p $(SYSTEM_INSTALL_BOOT_DIR)
+	rm -f $(SYSTEM_INSTALL_BOOT_DISK)
+	truncate -s 128M $(SYSTEM_INSTALL_BOOT_DISK)
+	python3 tests/system_install_boot_test.py \
+		--iso $(SYSTEM_INSTALL_BOOT_ISO) --disk $(SYSTEM_INSTALL_BOOT_DISK) \
+		--ovmf-code $(OVMF_CODE) --ovmf-vars $(OVMF_VARS)
+
+$(ISO): $(KERNEL) $(ARCH_GRUB_CFG) tools/check_multiboot_profile.py install-media
 	python3 tools/check_multiboot_profile.py $(KERNEL)
 	@rm -rf $(ISO_STAGE)
 	@mkdir -p $(ISO_STAGE)/boot/grub
 	@cp $(KERNEL) $(ISO_STAGE)/boot/kernel.elf
+	@cp $(INSTALL_IMAGE) $(ISO_STAGE)/boot/c_os-install.img
 	@cp $(ARCH_GRUB_CFG) $(ISO_STAGE)/boot/grub/grub.cfg
 	grub-mkrescue -o $(ISO) $(ISO_STAGE)
 	@size=$$(stat -c '%s' "$(ISO)"); \
@@ -355,7 +404,7 @@ run: $(ISO) $(QEMU_DISK)
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-pe test-apk test-dex test-ata test-storage test-stdio-format test-vectras-cvbi test-ran-minesweeper
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-stdio-format test-vectras-cvbi test-ran-minesweeper
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -415,9 +464,17 @@ test-ata:
 test-storage:
 	@mkdir -p $(BUILD_DIR)/tests
 	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include \
-		tests/storage_test.c kernel/core/storage.c kernel/core/vfs.c \
-		-o $(BUILD_DIR)/tests/storage_test
+		tests/storage_test.c kernel/core/storage.c kernel/core/system_install.c \
+		kernel/core/vfs.c -o $(BUILD_DIR)/tests/storage_test
 	$(BUILD_DIR)/tests/storage_test
+
+test-system-install:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -no-pie -Ikernel/include \
+		tests/system_install_test.c kernel/core/system_install.c \
+		-o $(BUILD_DIR)/tests/system_install_test
+	$(BUILD_DIR)/tests/system_install_test
+	python3 -m unittest discover -s tests -p 'test_system_install_boot.py' -v
 
 test-stdio-format:
 	@mkdir -p $(BUILD_DIR)/tests
@@ -437,6 +494,9 @@ test-ran-minesweeper:
 
 test-vectras-cvbi:
 	python3 -m unittest discover -s tests -p 'test_vectras_cvbi.py' -v
+
+test-install-image:
+	python3 -m unittest discover -s tests -p 'test_install_image.py' -v
 
 storage-boot-test:
 	@test "$(ARCH)" = i386 || { echo "storage-boot-test currently supports ARCH=i386 only"; exit 1; }

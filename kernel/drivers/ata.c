@@ -144,6 +144,7 @@ static bool probe_drive(uint8_t channel, uint8_t device, ata_drive_t* result) {
     candidate.sector_count = 0;
     candidate.flush_cache_supported = false;
     candidate.model[0] = '\0';
+    candidate.capacity_sectors = 0;
 
     uint16_t identify[256];
     for (unsigned int i = 0; i < 256; ++i) identify[i] = 0;
@@ -174,9 +175,23 @@ static bool probe_drive(uint8_t channel, uint8_t device, ata_drive_t* result) {
     if (sectors > ATA_LBA28_MAX_SECTORS) sectors = ATA_LBA28_MAX_SECTORS;
 
     candidate.sector_count = sectors;
+    const bool identify_83_valid = (identify[83] & 0xC000U) == 0x4000U;
+    uint64_t lba48_sectors = (uint64_t)identify[100] |
+        ((uint64_t)identify[101] << 16) |
+        ((uint64_t)identify[102] << 32) |
+        ((uint64_t)identify[103] << 48);
+    if (identify_83_valid && (identify[83] & (1U << 10)) != 0) {
+        /* A zero LBA48 count is unknown; the installer must not assume it is LBA28-sized. */
+        candidate.capacity_sectors = lba48_sectors;
+    } else if (lba48_sectors != 0) {
+        /* Reserved/inconsistent capacity words are treated as unknown for write safety. */
+        candidate.capacity_sectors = 0;
+    } else {
+        candidate.capacity_sectors = sectors;
+    }
     /* ATA word 83 bit 12 is FLUSH CACHE support when the word is valid. */
     candidate.flush_cache_supported =
-        (identify[83] & 0xC000U) == 0x4000U && (identify[83] & (1U << 12)) != 0;
+        identify_83_valid && (identify[83] & (1U << 12)) != 0;
     identify_model(identify, candidate.model);
     *result = candidate;
     return true;
@@ -194,6 +209,7 @@ void ata_init(void) {
         g_drives[i].sector_count = 0;
         g_drives[i].flush_cache_supported = false;
         g_drives[i].model[0] = '\0';
+        g_drives[i].capacity_sectors = 0;
     }
 
     for (uint8_t channel = 0; channel < 2; ++channel) {
