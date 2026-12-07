@@ -4,6 +4,8 @@
 #include "native_apps.hpp"
 #include "native_browser.hpp"
 #include "network.h"
+#include "pmm.h"
+#include "storage.h"
 #include "vbe.h"
 #include "pit.h"
 #include "rtc.h"
@@ -66,6 +68,25 @@ struct WindowState {
     cos_window_placement_t placement;
 };
 
+struct SystemStatus {
+    uint32_t free_heap_mib;
+    uint32_t total_heap_mib;
+    uint32_t heap_used_percent;
+    uint32_t uptime_minutes;
+    bool network_available;
+    bool network_ready;
+    storage_state_t storage;
+    char ipv4[16];
+};
+
+enum SystemStatusChange : uint8_t {
+    SYSTEM_STATUS_UNCHANGED = 0,
+    SYSTEM_STATUS_MEMORY = 1U << 0,
+    SYSTEM_STATUS_NETWORK = 1U << 1,
+    SYSTEM_STATUS_STORAGE = 1U << 2,
+    SYSTEM_STATUS_UPTIME = 1U << 3
+};
+
 static WindowState g_windows[APP_COUNT];
 static int g_zorder[MAX_ZORDER];
 static int g_zcount;
@@ -89,12 +110,15 @@ static bool g_menu_open;
 static bool g_quick_open;
 static bool g_widgets_open;
 static bool g_clock_widget_enabled = true;
-static bool g_tree_widget_enabled = true;
+static bool g_system_widget_enabled = true;
 static bool g_menu_search_focused;
 static bool g_menu_all_apps;
 static int g_menu_selection;
 static char g_menu_search[64];
 static uint32_t g_last_clock_second = 0xFFFFFFFFU;
+static uint32_t g_last_system_status_second = 0xFFFFFFFFU;
+static bool g_system_status_valid;
+static SystemStatus g_system_status;
 static uint32_t g_last_sysmon_second = 0xFFFFFFFFU;
 static uint32_t g_last_settings_second = 0xFFFFFFFFU;
 static uint32_t g_desktop_redraw_count;
@@ -107,15 +131,27 @@ static bool g_initialized;
 static void invalidate_window(int index);
 static void invalidate_window_chrome(int index);
 static void invalidate_window_at(int x, int y, int w, int h);
-static void invalidate_taskbar(void);
+static void invalidate_taskbar_app_slots(void);
 static void invalidate_start_button(void);
 static void invalidate_quick_indicator(void);
 static void invalidate_pointer_at(int x, int y);
 static void invalidate_speaker_indicator(void);
+static void invalidate_taskbar_hover_at(int x, int y);
+static void invalidate_widgets_close_button(void);
+static bool widgets_close_hover_at(int x, int y);
+static void invalidate_taskbar_clock(void);
+static void invalidate_taskbar_network_indicator(void);
 static void invalidate_menu_area(void);
 static void invalidate_quick_panel_area(void);
 static void invalidate_widgets_panel_area(void);
-static void invalidate_desktop_widgets(void);
+static void invalidate_quick_clock(void);
+static void invalidate_quick_network_area(void);
+static void invalidate_widgets_clock_preview(void);
+static void invalidate_widgets_system_preview(void);
+static void invalidate_desktop_clock_widget(void);
+static void invalidate_desktop_system_widget(void);
+static void invalidate_system_status(uint8_t changes);
+static uint8_t refresh_system_status(void);
 static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open,
                                           bool widgets_was_open);
 static void quick_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out);
@@ -389,14 +425,67 @@ static void save_locale_config() {
     if (node >= 0) (void)vfs_write_file(node, output, (uint32_t)output_size);
 }
 
-static void update_clock() {
-    uint32_t second = pit_get_seconds();
-    if (second == g_last_clock_second) return;
-    g_last_clock_second = second;
+static bool update_clock() {
+    g_last_clock_second = pit_get_seconds();
     rtc_time_t now;
     rtc_read(&now);
-    snprintf(g_clock, sizeof(g_clock), "%02u:%02u", now.hour, now.minute);
-    snprintf(g_date, sizeof(g_date), "%04u-%02u-%02u", now.year, now.month, now.day);
+
+    char next_clock[sizeof(g_clock)];
+    char next_date[sizeof(g_date)];
+    snprintf(next_clock, sizeof(next_clock), "%02u:%02u", now.hour, now.minute);
+    snprintf(next_date, sizeof(next_date), "%04u-%02u-%02u",
+             (unsigned)now.year, (unsigned)now.month, (unsigned)now.day);
+    if (strcmp(g_clock, next_clock) == 0 && strcmp(g_date, next_date) == 0)
+        return false;
+
+    strcpy(g_clock, next_clock);
+    strcpy(g_date, next_date);
+    return true;
+}
+
+static uint8_t refresh_system_status() {
+    const uint32_t second = pit_get_seconds();
+    if (second == g_last_system_status_second) return SYSTEM_STATUS_UNCHANGED;
+    g_last_system_status_second = second;
+
+    SystemStatus next = {};
+    const uint32_t heap_bytes = memory_get_heap_size_bytes();
+    uint32_t used_bytes = memory_get_used_bytes();
+    if (used_bytes > heap_bytes) used_bytes = heap_bytes;
+    const uint32_t free_bytes = heap_bytes - used_bytes;
+    next.total_heap_mib = (heap_bytes + 512U * 1024U) / (1024U * 1024U);
+    next.free_heap_mib = (free_bytes + 512U * 1024U) / (1024U * 1024U);
+    const uint32_t total_heap_kib = heap_bytes / 1024U;
+    if (total_heap_kib) {
+        next.heap_used_percent = (used_bytes / 1024U * 100U) / total_heap_kib;
+        if (next.heap_used_percent > 100U) next.heap_used_percent = 100U;
+    }
+    next.uptime_minutes = second / 60U;
+    next.network_available = network_can_attempt();
+    next.network_ready = network_is_ready();
+    next.storage = storage_get_state();
+    if (next.network_ready)
+        (void)network_get_ipv4(next.ipv4, sizeof(next.ipv4));
+
+    uint8_t changes = SYSTEM_STATUS_UNCHANGED;
+    if (!g_system_status_valid ||
+        next.free_heap_mib != g_system_status.free_heap_mib ||
+        next.total_heap_mib != g_system_status.total_heap_mib ||
+        next.heap_used_percent != g_system_status.heap_used_percent)
+        changes |= SYSTEM_STATUS_MEMORY;
+    if (!g_system_status_valid ||
+        next.network_available != g_system_status.network_available ||
+        next.network_ready != g_system_status.network_ready ||
+        strcmp(next.ipv4, g_system_status.ipv4) != 0)
+        changes |= SYSTEM_STATUS_NETWORK;
+    if (!g_system_status_valid || next.storage != g_system_status.storage)
+        changes |= SYSTEM_STATUS_STORAGE;
+    if (!g_system_status_valid || next.uptime_minutes != g_system_status.uptime_minutes)
+        changes |= SYSTEM_STATUS_UPTIME;
+
+    g_system_status = next;
+    g_system_status_valid = true;
+    return changes;
 }
 
 static void bring_to_front(int index) {
@@ -414,7 +503,7 @@ static void bring_to_front(int index) {
     if (previous_active != index) {
         invalidate_window_chrome(previous_active);
         invalidate_window(index);
-        invalidate_taskbar();
+        invalidate_taskbar_app_slots();
     }
 }
 
@@ -436,7 +525,7 @@ static void minimize_window(int idx) {
     if (was_active) choose_active_fallback(idx);
     invalidate_window_at(old.x, old.y, old.w, old.h);
     if (was_active) invalidate_window_chrome(g_active_app);
-    invalidate_taskbar();
+    invalidate_taskbar_app_slots();
 }
 
 static void remove_from_zorder(int index) {
@@ -488,7 +577,7 @@ static void open_window(AppIconId app) {
     g_widgets_open = false;
     g_menu_search_focused = false;
     invalidate_window(idx);
-    invalidate_taskbar();
+    invalidate_taskbar_app_slots();
     invalidate_overlay_transition(menu_was_open, quick_was_open, widgets_was_open);
 }
 
@@ -500,7 +589,7 @@ static void toggle_window(AppIconId app) {
     if (w.minimized || g_active_app != idx) {
         bring_to_front(idx);
         invalidate_window(idx);
-        invalidate_taskbar();
+        invalidate_taskbar_app_slots();
     } else {
         minimize_window(idx);
     }
@@ -519,7 +608,7 @@ static void close_window(int idx) {
     }
     invalidate_window_at(old.x, old.y, old.w, old.h);
     if (was_active) invalidate_window_chrome(g_active_app);
-    invalidate_taskbar();
+    invalidate_taskbar_app_slots();
 }
 
 static void save_normal_geometry(WindowState& window) {
@@ -984,7 +1073,7 @@ static void desktop_clock_widget_bounds(int* x_out, int* y_out, int* w_out, int*
     if (h_out) *h_out = 118;
 }
 
-static void desktop_tree_widget_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
+static void desktop_system_widget_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
     int clock_x, clock_y, w, clock_h;
     desktop_clock_widget_bounds(&clock_x, &clock_y, &w, &clock_h);
     int y = clock_y + clock_h + 12;
@@ -994,6 +1083,142 @@ static void desktop_tree_widget_bounds(int* x_out, int* y_out, int* w_out, int* 
     if (y_out) *y_out = y;
     if (w_out) *w_out = w;
     if (h_out) *h_out = h;
+}
+
+static const char* system_network_label() {
+    if (g_system_status.network_ready)
+        return tr("Подключена", "Connected");
+    if (g_system_status.network_available)
+        return tr("Ожидание IP", "Waiting for IP");
+    return tr("Нет подключения", "Offline");
+}
+
+static uint32_t system_network_color() {
+    if (g_system_status.network_ready) return 0x32B981U;
+    if (g_system_status.network_available) return 0xD69B3CU;
+    return g_theme.dark_mode ? 0xFFAAA3B4U : 0xFF77727EU;
+}
+
+static const char* system_storage_label(storage_state_t state) {
+    switch (state) {
+        case STORAGE_STATE_MOUNTED: return tr("Готова", "Mounted");
+        case STORAGE_STATE_BLANK: return tr("Пустой диск", "Blank disk");
+        case STORAGE_STATE_UNSUPPORTED_DEVICE: return tr("Не поддержан", "Unsupported");
+        case STORAGE_STATE_UNRECOGNIZED: return tr("Неизв. ФС", "Unknown FS");
+        case STORAGE_STATE_IO_ERROR: return tr("Ошибка I/O", "I/O error");
+        case STORAGE_STATE_NO_SPACE: return tr("Нет места", "Disk full");
+        case STORAGE_STATE_NO_DEVICE:
+        default: return tr("Нет диска", "No disk");
+    }
+}
+
+static uint32_t system_storage_color(storage_state_t state) {
+    if (state == STORAGE_STATE_MOUNTED) return 0x32B981U;
+    if (state == STORAGE_STATE_BLANK || state == STORAGE_STATE_UNSUPPORTED_DEVICE ||
+        state == STORAGE_STATE_UNRECOGNIZED) return 0xD69B3CU;
+    if (state == STORAGE_STATE_IO_ERROR || state == STORAGE_STATE_NO_SPACE)
+        return rgb(g_theme.error_color());
+    return g_theme.dark_mode ? 0xFFAAA3B4U : 0xFF77727EU;
+}
+
+static void format_uptime(uint32_t minutes, char* out, size_t out_size) {
+    if (minutes >= 24U * 60U) {
+        snprintf(out, out_size, "%u %s %02u %s", minutes / (24U * 60U),
+                 tr("д", "d"), (minutes / 60U) % 24U, tr("ч", "h"));
+    } else if (minutes >= 60U) {
+        snprintf(out, out_size, "%u %s %02u %s", minutes / 60U,
+                 tr("ч", "h"), minutes % 60U, tr("мин", "m"));
+    } else {
+        snprintf(out, out_size, "%u %s", minutes, tr("мин", "min"));
+    }
+}
+
+static void draw_system_widget_card(int x, int y, int w, int h) {
+    const bool compact = h < 170 || w < 240;
+    const int pad = w >= 260 ? 16 : 12;
+    const int inner_w = w - pad * 2;
+    const int right = x + w - pad;
+    const int font_size = 9;
+    const uint32_t muted = text_secondary();
+
+    cos_gfx::fill_round_rect({x + 3, y + 5, w, h}, 14, 0x111725U, 56);
+    cos_gfx::fill_round_rect({x, y, w, h}, 14, rgb(g_theme.surface_raised()), 242);
+    cos_gfx::stroke_round_rect({x, y, w, h}, 14,
+                               rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U),
+                               1, 210);
+    cos_gfx::fill_round_rect({x + pad, y + 12, 4, 14}, 2, accent());
+    cos_gfx::draw_text(x + pad + 10, y + 13, tr("СИСТЕМА", "SYSTEM"), 10,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+
+    char memory_text[32];
+    snprintf(memory_text, sizeof(memory_text), "%u / %u MiB",
+             g_system_status.free_heap_mib, g_system_status.total_heap_mib);
+    const int memory_y = y + (compact ? 31 : 40);
+    cos_gfx::draw_text(x + pad, memory_y,
+                       tr("СВОБОДНО / ВСЕГО", "FREE HEAP"), 8, muted,
+                       cos_gfx::FONT_MEDIUM);
+    const int memory_text_w = cos_gfx::text_width(memory_text, font_size,
+                                                   cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(right - memory_text_w, memory_y - 1, memory_text, font_size,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+
+    const int bar_y = memory_y + (compact ? 16 : 19);
+    const int bar_h = 5;
+    cos_gfx::fill_round_rect({x + pad, bar_y, inner_w, bar_h}, 3,
+                             rgb(g_theme.surface_highest()), 255);
+    const int free_percent = g_system_status.heap_used_percent > 100U
+                           ? 0 : (int)(100U - g_system_status.heap_used_percent);
+    const int fill_w = inner_w * free_percent / 100;
+    if (fill_w > 0)
+        cos_gfx::fill_round_rect({x + pad, bar_y, fill_w, bar_h}, 3, accent(), 255);
+
+    const int network_y = bar_y + (compact ? 14 : 22);
+    const uint32_t network_color = rgb(system_network_color());
+    cos_gfx::draw_circle(x + pad + 3, network_y + 4, 3, network_color);
+    cos_gfx::draw_text(x + pad + 12, network_y,
+                       tr("СЕТЬ", "NETWORK"), font_size, muted,
+                       cos_gfx::FONT_MEDIUM);
+    const char* network_label = system_network_label();
+    const int network_text_w = cos_gfx::text_width(network_label, font_size,
+                                                    cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(right - network_text_w, network_y, network_label, font_size,
+                       network_color, cos_gfx::FONT_MEDIUM);
+
+    char network_detail[32];
+    if (g_system_status.network_ready) {
+        if (g_system_status.ipv4[0])
+            snprintf(network_detail, sizeof(network_detail), "IPv4  %s", g_system_status.ipv4);
+        else
+            strcpy(network_detail, tr("Подключена", "Connected"));
+    } else if (g_system_status.network_available) {
+        strcpy(network_detail, tr("Ожидание DHCP", "Waiting for DHCP"));
+    } else {
+        strcpy(network_detail, tr("Сетевой адаптер не готов", "Adapter not ready"));
+    }
+    const int detail_y = network_y + 13;
+    cos_gfx::draw_text(x + pad + 12, detail_y, network_detail, 8, muted);
+
+    const int storage_y = detail_y + (compact ? 17 : 23);
+    const uint32_t storage_color = rgb(system_storage_color(g_system_status.storage));
+    cos_gfx::draw_circle(x + pad + 3, storage_y + 4, 3, storage_color);
+    cos_gfx::draw_text(x + pad + 12, storage_y,
+                       tr("ДИСК", "STORAGE"), font_size, muted,
+                       cos_gfx::FONT_MEDIUM);
+    const char* storage_label = system_storage_label(g_system_status.storage);
+    const int storage_text_w = cos_gfx::text_width(storage_label, font_size,
+                                                    cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(right - storage_text_w, storage_y, storage_label, font_size,
+                       storage_color, cos_gfx::FONT_MEDIUM);
+
+    char uptime_text[32];
+    format_uptime(g_system_status.uptime_minutes, uptime_text, sizeof(uptime_text));
+    const int uptime_y = storage_y + (compact ? 18 : 24);
+    cos_gfx::draw_text(x + pad, uptime_y, tr("РАБОТАЕТ", "UPTIME"), 8, muted,
+                       cos_gfx::FONT_MEDIUM);
+    const int uptime_text_w = cos_gfx::text_width(uptime_text, font_size,
+                                                   cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(right - uptime_text_w, uptime_y - 1, uptime_text, font_size,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
 }
 
 static void draw_quick_panel() {
@@ -1082,7 +1307,7 @@ static void draw_widgets_panel() {
     cos_gfx::draw_text(x + 18, y + 17, tr("Виджеты", "Widgets"), 18,
                        text_primary(), cos_gfx::FONT_MEDIUM);
     cos_gfx::draw_text(x + 18, y + 39,
-                       tr("Гаджеты рабочего стола C_OS", "C_OS desktop gadgets"),
+                       tr("Часы и состояние системы", "Clock and system status"),
                        10, text_secondary());
     const int close_x = x + w - 42;
     const bool close_hover = point_in(g_mouse_x, g_mouse_y, close_x, y + 10, 30, 30);
@@ -1096,89 +1321,45 @@ static void draw_widgets_panel() {
     const int clock_y = y + 56;
     cos_gfx::fill_round_rect({inner_x, clock_y, inner_w, 132}, 12,
                              rgb(g_theme.surface_high()), 255);
-    cos_gfx::draw_text(inner_x + 14, clock_y + 12,
-                       tr("ЧАСЫ", "CLOCK"), 9, text_secondary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::fill_round_rect({inner_x + 14, clock_y + 12, 4, 13}, 2, accent());
+    cos_gfx::draw_text(inner_x + 24, clock_y + 13,
+                       tr("МЕСТНОЕ ВРЕМЯ", "LOCAL TIME"), 9,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
     if (g_clock_widget_enabled) {
-        cos_gfx::draw_text(inner_x + 14, clock_y + 35, g_clock, 32,
+        cos_gfx::draw_text(inner_x + 14, clock_y + 39, g_clock, 32,
                            text_primary(), cos_gfx::FONT_MEDIUM);
-        cos_gfx::draw_text(inner_x + 16, clock_y + 81, g_date, 11, text_secondary());
+        cos_gfx::draw_text(inner_x + 16, clock_y + 84, g_date, 10, text_secondary());
 
         rtc_time_t now;
         rtc_read(&now);
         const int cx = x + w - 65;
-        const int cy = clock_y + 67;
-        const int radius = 38;
+        const int cy = clock_y + 68;
+        const int radius = 36;
         cos_gfx::draw_circle(cx, cy, radius, rgb(g_theme.surface_highest()));
         cos_gfx::draw_circle(cx, cy, radius - 3, rgb(g_theme.surface_raised()));
         static const int hand_x[12] = {0, 19, 33, 38, 33, 19, 0, -19, -33, -38, -33, -19};
         static const int hand_y[12] = {-38, -33, -19, 0, 19, 33, 38, 33, 19, 0, -19, -33};
         for (int tick = 0; tick < 12; ++tick) {
-            cos_gfx::draw_line(cx + hand_x[tick] * 30 / 38,
-                               cy + hand_y[tick] * 30 / 38,
-                               cx + hand_x[tick] * 34 / 38,
-                               cy + hand_y[tick] * 34 / 38,
+            cos_gfx::draw_line(cx + hand_x[tick] * 29 / 38,
+                               cy + hand_y[tick] * 29 / 38,
+                               cx + hand_x[tick] * 33 / 38,
+                               cy + hand_y[tick] * 33 / 38,
                                text_secondary(), 1);
         }
         const int hour = (int)(now.hour % 12U);
         const int minute = (int)((now.minute / 5U) % 12U);
-        const int second = (int)((now.second / 5U) % 12U);
         cos_gfx::draw_line(cx, cy, cx + hand_x[hour] / 2,
                            cy + hand_y[hour] / 2, text_primary(), 3);
         cos_gfx::draw_line(cx, cy, cx + hand_x[minute] * 3 / 4,
                            cy + hand_y[minute] * 3 / 4, accent(), 2);
-        cos_gfx::draw_line(cx, cy, cx + hand_x[second] * 4 / 5,
-                           cy + hand_y[second] * 4 / 5,
-                           rgb(g_theme.dark_mode ? 0xFFFF9A74U : 0xFFDA5A48U), 1);
         cos_gfx::draw_circle(cx, cy, 3, accent());
     } else {
-        cos_gfx::draw_text(inner_x + 14, clock_y + 62,
+        cos_gfx::draw_text(inner_x + 14, clock_y + 63,
                            tr("Виджет скрыт", "Widget hidden"), 13, text_secondary());
     }
 
-    const int tree_y = y + 198;
-    const int tree_h = 144;
-    cos_gfx::fill_round_rect({inner_x, tree_y, inner_w, tree_h}, 12,
-                             rgb(g_theme.surface_high()), 255);
-    cos_gfx::draw_text(inner_x + 14, tree_y + 11,
-                       tr("Ёлочка", "Christmas tree"), 12,
-                       text_primary(), cos_gfx::FONT_MEDIUM);
-    if (g_tree_widget_enabled) {
-        const int cx = inner_x + 76;
-        const int top = tree_y + 34;
-        static const uint32_t greens[3] = {0x267B62U, 0x2F9670U, 0x43AA7FU};
-        for (int tier = 0; tier < 3; ++tier) {
-            const int tier_top = top + tier * 27;
-            for (int row = 0; row < 14; ++row) {
-                const int half = 4 + row * 2;
-                cos_gfx::draw_line(cx - half, tier_top + row * 2,
-                                   cx + half, tier_top + row * 2,
-                                   greens[tier], 2);
-            }
-        }
-        cos_gfx::fill_round_rect({cx - 7, tree_y + 116, 14, 19}, 3, 0x805034U);
-        cos_gfx::draw_circle(cx, top - 2, 5, 0xFFE07AU);
-        const int light_x[7] = {-18, 12, -10, 21, -22, 3, 16};
-        const int light_y[7] = {top + 16, top + 27, top + 43, top + 55,
-                                top + 72, top + 82, top + 97};
-        static const uint32_t lights[4] = {0xFF6F91U, 0x6FD8F2U, 0xFFD66FU, 0xC59BFFU};
-        const uint32_t phase = pit_get_seconds();
-        for (int i = 0; i < 7; ++i) {
-            uint32_t color = lights[(i + (int)(phase & 3U)) & 3];
-            if (((phase + (uint32_t)i) & 1U) != 0) color = 0xFFFFF2U;
-            cos_gfx::draw_circle(cx + light_x[i], light_y[i], 4, color);
-        }
-        cos_gfx::draw_text(inner_x + 156, tree_y + 51,
-                           tr("C_OS зимний сад", "C_OS winter garden"),
-                           12, text_primary(), cos_gfx::FONT_MEDIUM);
-        cos_gfx::draw_text(inner_x + 156, tree_y + 73,
-                           tr("Огоньки меняют цвет", "Lights change color"),
-                           10, text_secondary());
-        cos_gfx::draw_text(inner_x + 156, tree_y + 93,
-                           tr("каждую секунду", "every second"), 10, text_secondary());
-    } else {
-        cos_gfx::draw_text(inner_x + 14, tree_y + 72,
-                           tr("Виджет скрыт", "Widget hidden"), 13, text_secondary());
-    }
+    const int system_y = y + 198;
+    draw_system_widget_card(inner_x, system_y, inner_w, 144);
 
     const int toggle_y = y + h - 42;
     const int toggle_gap = 8;
@@ -1186,7 +1367,7 @@ static void draw_widgets_panel() {
     draw_panel_button(inner_x, toggle_y, toggle_w, 32,
                       tr("Часы", "Clock"), g_clock_widget_enabled);
     draw_panel_button(inner_x + toggle_w + toggle_gap, toggle_y, toggle_w, 32,
-                      tr("Ёлочка", "Tree"), g_tree_widget_enabled);
+                      tr("Система", "System"), g_system_widget_enabled);
 }
 
 static void draw_desktop_widgets() {
@@ -1194,17 +1375,19 @@ static void draw_desktop_widgets() {
         int x, y, w, h;
         desktop_clock_widget_bounds(&x, &y, &w, &h);
         if (w > 0) {
-            cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 14, 0x111725U, 88);
+            cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 14, 0x111725U, 72);
             cos_gfx::fill_round_rect({x, y, w, h}, 14,
-                                     rgb(g_theme.surface_raised()), 235);
+                                     rgb(g_theme.surface_raised()), 242);
             cos_gfx::stroke_round_rect({x, y, w, h}, 14,
                                        rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U),
                                        1, 210);
-            cos_gfx::draw_text(x + 14, y + 11, tr("ЧАСЫ", "CLOCK"), 9,
+            cos_gfx::fill_round_rect({x + 14, y + 11, 4, 13}, 2, accent());
+            cos_gfx::draw_text(x + 24, y + 12,
+                               tr("МЕСТНОЕ ВРЕМЯ", "LOCAL TIME"), 8,
                                text_secondary(), cos_gfx::FONT_MEDIUM);
-            cos_gfx::draw_text(x + 14, y + 33, g_clock, 25,
+            cos_gfx::draw_text(x + 14, y + 34, g_clock, 25,
                                text_primary(), cos_gfx::FONT_MEDIUM);
-            cos_gfx::draw_text(x + 15, y + 69, g_date, 10, text_secondary());
+            cos_gfx::draw_text(x + 15, y + 70, g_date, 10, text_secondary());
 
             const int cx = x + w - 48;
             const int cy = y + 62;
@@ -1224,65 +1407,18 @@ static void draw_desktop_widgets() {
             rtc_read(&now);
             const int hour = (int)(now.hour % 12U);
             const int minute = (int)((now.minute / 5U) % 12U);
-            const int second = (int)((now.second / 5U) % 12U);
             cos_gfx::draw_line(cx, cy, cx + hand_x[hour] / 2,
                                cy + hand_y[hour] / 2, text_primary(), 3);
             cos_gfx::draw_line(cx, cy, cx + hand_x[minute] * 3 / 4,
                                cy + hand_y[minute] * 3 / 4, accent(), 2);
-            cos_gfx::draw_line(cx, cy, cx + hand_x[second] * 4 / 5,
-                               cy + hand_y[second] * 4 / 5,
-                               rgb(g_theme.dark_mode ? 0xFFFF9A74U : 0xFFDA5A48U), 1);
             cos_gfx::draw_circle(cx, cy, 3, accent());
         }
     }
 
-    if (g_tree_widget_enabled) {
+    if (g_system_widget_enabled) {
         int x, y, w, h;
-        desktop_tree_widget_bounds(&x, &y, &w, &h);
-        if (w > 0 && h >= 150) {
-            cos_gfx::fill_round_rect({x + 4, y + 6, w, h}, 14, 0x111725U, 88);
-            cos_gfx::fill_round_rect({x, y, w, h}, 14,
-                                     rgb(g_theme.surface_raised()), 235);
-            cos_gfx::stroke_round_rect({x, y, w, h}, 14,
-                                       rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U),
-                                       1, 210);
-            cos_gfx::draw_text(x + 14, y + 12, tr("Ёлочка", "Tree"), 12,
-                               text_primary(), cos_gfx::FONT_MEDIUM);
-            const int cx = x + 64;
-            const int top = y + 39;
-            static const uint32_t greens[3] = {0x267B62U, 0x2F9670U, 0x43AA7FU};
-            for (int tier = 0; tier < 3; ++tier) {
-                const int tier_top = top + tier * 27;
-                for (int row = 0; row < 14; ++row) {
-                    const int half = 4 + row * 2;
-                    cos_gfx::draw_line(cx - half, tier_top + row * 2,
-                                       cx + half, tier_top + row * 2,
-                                       greens[tier], 2);
-                }
-            }
-            cos_gfx::fill_round_rect({cx - 7, y + 122, 14, 19}, 3, 0x805034U);
-            cos_gfx::draw_circle(cx, top - 2, 5, 0xFFE07AU);
-            const int light_x[7] = {-18, 12, -10, 21, -22, 3, 16};
-            const int light_y[7] = {top + 16, top + 27, top + 43, top + 55,
-                                    top + 72, top + 82, top + 97};
-            static const uint32_t lights[4] = {0xFF6F91U, 0x6FD8F2U,
-                                                0xFFD66FU, 0xC59BFFU};
-            const uint32_t phase = pit_get_seconds();
-            for (int i = 0; i < 7; ++i) {
-                uint32_t color = lights[(i + (int)(phase & 3U)) & 3];
-                if (((phase + (uint32_t)i) & 1U) != 0) color = 0xFFFFF2U;
-                cos_gfx::draw_circle(cx + light_x[i], light_y[i], 4, color);
-            }
-            cos_gfx::draw_text(x + 118, y + 65,
-                               tr("Зимний сад", "Winter garden"),
-                               11, text_primary(), cos_gfx::FONT_MEDIUM);
-            cos_gfx::draw_text(x + 118, y + 84,
-                               tr("Огоньки C_OS", "C_OS lights"),
-                               9, text_secondary());
-            cos_gfx::draw_text(x + 118, y + 101,
-                               tr("меняют цвет", "change color"),
-                               9, text_secondary());
-        }
+        desktop_system_widget_bounds(&x, &y, &w, &h);
+        if (w > 0 && h >= 150) draw_system_widget_card(x, y, w, h);
     }
 }
 
@@ -1510,10 +1646,10 @@ static void invalidate() {
 }
 
 static void invalidate_clock() {
-    invalidate_taskbar();
-    if (g_quick_open) invalidate_quick_panel_area();
-    if (g_widgets_open) invalidate_widgets_panel_area();
-    invalidate_desktop_widgets();
+    invalidate_taskbar_clock();
+    if (g_quick_open) invalidate_quick_clock();
+    if (g_widgets_open) invalidate_widgets_clock_preview();
+    if (g_clock_widget_enabled) invalidate_desktop_clock_widget();
 }
 
 static void invalidate_pointer_at(int x, int y) {
@@ -1522,7 +1658,6 @@ static void invalidate_pointer_at(int x, int y) {
 
 static void invalidate_hover_at(int x, int y) {
     invalidate_pointer_at(x, y);
-    if (y >= g_screen_h - PANEL_H) invalidate_taskbar();
 
     if (g_menu_open) {
         int menu_x, menu_y, menu_w, menu_h;
@@ -1530,13 +1665,6 @@ static void invalidate_hover_at(int x, int y) {
         if (point_in(x, y, menu_x, menu_y, menu_w, menu_h))
             invalidate_menu_area();
     }
-    if (g_widgets_open) {
-        int widgets_x, widgets_y, widgets_w, widgets_h;
-        widgets_panel_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
-        if (point_in(x, y, widgets_x, widgets_y, widgets_w, widgets_h))
-            invalidate_widgets_panel_area();
-    }
-
     for (int z = g_zcount - 1; z >= 0; --z) {
         int idx = g_zorder[z];
         const WindowState& window = g_windows[idx];
@@ -1571,8 +1699,12 @@ static void invalidate_window_chrome(int index) {
                          window.w + 4, 4});
 }
 
-static void invalidate_taskbar(void) {
-    cos_gfx::invalidate({0, g_screen_h - PANEL_H, g_screen_w, PANEL_H});
+static void invalidate_taskbar_app_slots(void) {
+    const int capacity = taskbar_slot_capacity();
+    if (capacity <= 0) return;
+    const int x = taskbar_pin_x();
+    const int y = g_screen_h - PANEL_H;
+    cos_gfx::invalidate({x - 2, y + 8, capacity * TASKBAR_SLOT_W + 4, 60});
 }
 
 static void invalidate_start_button(void) {
@@ -1581,13 +1713,15 @@ static void invalidate_start_button(void) {
 }
 
 static void invalidate_quick_indicator(void) {
-    cos_gfx::invalidate({taskbar_tray_x(), g_screen_h - PANEL_H,
-                         taskbar_tray_width(), PANEL_H});
+    const int panel_y = g_screen_h - PANEL_H;
+    const int tray_x = taskbar_tray_x();
+    const int tray_w = taskbar_tray_width();
+    cos_gfx::invalidate({tray_x - 2, panel_y + 9, tray_w + 4, 50});
 }
 
 static void invalidate_speaker_indicator(void) {
-    cos_gfx::invalidate({taskbar_tray_x() + 24, g_screen_h - PANEL_H + 8,
-                         48, PANEL_H - 12});
+    const int panel_y = g_screen_h - PANEL_H;
+    cos_gfx::invalidate({taskbar_tray_x() + 27, panel_y + 21, 28, 30});
 }
 
 static void invalidate_menu_area(void) {
@@ -1608,13 +1742,133 @@ static void invalidate_widgets_panel_area(void) {
     cos_gfx::invalidate({x - 8, y - 8, w + 16, h + 20});
 }
 
-static void invalidate_desktop_widgets(void) {
+static int taskbar_hover_target(int x, int y) {
+    const int panel_y = g_screen_h - PANEL_H;
+    const int button_y = panel_y + 11;
+    if (y < panel_y || y >= g_screen_h) return 0;
+
+    if (point_in(x, y, taskbar_start_x(), button_y, TASKBAR_START_W, 46)) return 1;
+    if (point_in(x, y, taskbar_search_x(), button_y, taskbar_search_width(), 46)) return 2;
+
+    int widgets_x, widgets_y, widgets_w, widgets_h;
+    widgets_button_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
+    if (widgets_w >= 28 && point_in(x, y, widgets_x, widgets_y, widgets_w, widgets_h)) return 3;
+
+    const int pin_x = taskbar_pin_x();
+    for (int i = 0; i < taskbar_pin_count(); ++i) {
+        if (point_in(x, y, pin_x + i * TASKBAR_SLOT_W, button_y,
+                     TASKBAR_SLOT_W - 2, 46)) return 10 + i;
+    }
+
+    if (point_in(x, y, taskbar_tray_x(), button_y, taskbar_tray_width(), 46)) return 32;
+    return 0;
+}
+
+static bool widgets_close_hover_at(int x, int y) {
+    if (!g_widgets_open) return false;
+    int panel_x, panel_y, panel_w, panel_h;
+    widgets_panel_bounds(&panel_x, &panel_y, &panel_w, &panel_h);
+    return point_in(x, y, panel_x + panel_w - 42, panel_y + 10, 30, 30);
+}
+
+static void invalidate_widgets_close_button(void) {
+    int panel_x, panel_y, panel_w, panel_h;
+    widgets_panel_bounds(&panel_x, &panel_y, &panel_w, &panel_h);
+    const int close_x = panel_x + panel_w - 42;
+    cos_gfx::invalidate({close_x - 2, panel_y + 8, 34, 34});
+}
+
+static void invalidate_taskbar_hover_at(int x, int y) {
+    const int panel_y = g_screen_h - PANEL_H;
+    const int button_y = panel_y + 11;
+    if (y < panel_y || y >= g_screen_h) return;
+
+    const int start_x = taskbar_start_x();
+    if (point_in(x, y, start_x, button_y, TASKBAR_START_W, 46))
+        invalidate_start_button();
+
+    const int search_x = taskbar_search_x();
+    const int search_w = taskbar_search_width();
+    if (point_in(x, y, search_x, button_y, search_w, 46))
+        cos_gfx::invalidate({search_x - 2, button_y - 2, search_w + 4, 50});
+
+    int widgets_x, widgets_y, widgets_w, widgets_h;
+    widgets_button_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
+    if (widgets_w >= 28 && point_in(x, y, widgets_x, widgets_y, widgets_w, widgets_h))
+        cos_gfx::invalidate({widgets_x - 2, widgets_y - 2, widgets_w + 4, widgets_h + 4});
+
+    const int pin_x = taskbar_pin_x();
+    for (int i = 0; i < taskbar_pin_count(); ++i) {
+        const int slot_x = pin_x + i * TASKBAR_SLOT_W;
+        if (point_in(x, y, slot_x, button_y, TASKBAR_SLOT_W - 2, 46))
+            cos_gfx::invalidate({slot_x - 2, button_y - 2, TASKBAR_SLOT_W, 50});
+    }
+
+    const int tray_x = taskbar_tray_x();
+    const int tray_w = taskbar_tray_width();
+    if (point_in(x, y, tray_x, button_y, tray_w, 46))
+        cos_gfx::invalidate({tray_x - 2, button_y - 2, tray_w + 4, 50});
+}
+
+static void invalidate_taskbar_clock(void) {
+    const int panel_y = g_screen_h - PANEL_H;
+    const int tray_x = taskbar_tray_x();
+    const int tray_w = taskbar_tray_width();
+    const int clock_x = tray_x + (tray_w >= 200 ? 91 : 82);
+    cos_gfx::invalidate({clock_x - 2, panel_y + 15, 82, 36});
+}
+
+static void invalidate_taskbar_network_indicator(void) {
+    const int panel_y = g_screen_h - PANEL_H;
+    const int tray_x = taskbar_tray_x();
+    cos_gfx::invalidate({tray_x + 7, panel_y + 25, 19, 19});
+}
+
+static void invalidate_quick_clock(void) {
+    int x, y, w, h;
+    quick_panel_bounds(&x, &y, &w, &h);
+    cos_gfx::invalidate({x + w - 92, y + 15, 82, 28});
+}
+
+static void invalidate_quick_network_area(void) {
+    int x, y, w, h;
+    quick_panel_bounds(&x, &y, &w, &h);
+    cos_gfx::invalidate({x + 10, y + 48, w - 20, 66});
+}
+
+static void invalidate_widgets_clock_preview(void) {
+    int x, y, w, h;
+    widgets_panel_bounds(&x, &y, &w, &h);
+    cos_gfx::invalidate({x + 10, y + 50, w - 20, 144});
+}
+
+static void invalidate_widgets_system_preview(void) {
+    int x, y, w, h;
+    widgets_panel_bounds(&x, &y, &w, &h);
+    cos_gfx::invalidate({x + 10, y + 192, w - 20, 156});
+}
+
+static void invalidate_desktop_clock_widget(void) {
     int x, y, w, h;
     desktop_clock_widget_bounds(&x, &y, &w, &h);
     if (w > 0) cos_gfx::invalidate({x - 6, y - 6, w + 12, h + 12});
-    desktop_tree_widget_bounds(&x, &y, &w, &h);
+}
+
+static void invalidate_desktop_system_widget(void) {
+    int x, y, w, h;
+    desktop_system_widget_bounds(&x, &y, &w, &h);
     if (w > 0 && h >= 150)
         cos_gfx::invalidate({x - 6, y - 6, w + 12, h + 12});
+}
+
+static void invalidate_system_status(uint8_t changes) {
+    if (changes == SYSTEM_STATUS_UNCHANGED) return;
+    if (g_system_widget_enabled) invalidate_desktop_system_widget();
+    if (g_widgets_open) invalidate_widgets_system_preview();
+    if (changes & SYSTEM_STATUS_NETWORK) {
+        invalidate_taskbar_network_indicator();
+        if (g_quick_open) invalidate_quick_network_area();
+    }
 }
 
 static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_open,
@@ -1632,7 +1886,11 @@ static void invalidate_overlay_transition(bool menu_was_open, bool quick_was_ope
     }
     if (widgets_changed) {
         invalidate_widgets_panel_area();
-        invalidate_taskbar();
+        int button_x, button_y, button_w, button_h;
+        widgets_button_bounds(&button_x, &button_y, &button_w, &button_h);
+        if (button_w >= 28)
+            cos_gfx::invalidate({button_x - 2, button_y - 2,
+                                 button_w + 4, button_h + 4});
     }
 }
 
@@ -1781,11 +2039,11 @@ static bool handle_widgets_click(int x, int y) {
     if (point_in(x, y, inner_x, toggle_y, toggle_w, 32)) {
         g_clock_widget_enabled = !g_clock_widget_enabled;
         invalidate_widgets_panel_area();
-        invalidate_desktop_widgets();
+        invalidate_desktop_clock_widget();
     } else if (point_in(x, y, inner_x + toggle_w + gap, toggle_y, toggle_w, 32)) {
-        g_tree_widget_enabled = !g_tree_widget_enabled;
+        g_system_widget_enabled = !g_system_widget_enabled;
         invalidate_widgets_panel_area();
-        invalidate_desktop_widgets();
+        invalidate_desktop_system_widget();
     }
     return true;
 }
@@ -1953,6 +2211,14 @@ static void handle_mouse() {
         const int old_mouse_y = g_mouse_y;
         g_mouse_x = state.x;
         g_mouse_y = state.y;
+        if (widgets_close_hover_at(old_mouse_x, old_mouse_y) !=
+            widgets_close_hover_at(g_mouse_x, g_mouse_y))
+            invalidate_widgets_close_button();
+        if (taskbar_hover_target(old_mouse_x, old_mouse_y) !=
+            taskbar_hover_target(g_mouse_x, g_mouse_y)) {
+            invalidate_taskbar_hover_at(old_mouse_x, old_mouse_y);
+            invalidate_taskbar_hover_at(g_mouse_x, g_mouse_y);
+        }
         invalidate_hover_at(old_mouse_x, old_mouse_y);
         invalidate_hover_at(g_mouse_x, g_mouse_y);
         if (g_drag_app >= 0 && (state.buttons & MOUSE_LEFT)) {
@@ -2152,7 +2418,7 @@ void focus_task(AppIconId app_id) {
     if (idx < 0 || !g_windows[idx].open) return;
     bring_to_front(idx);
     invalidate_window(idx);
-    invalidate_taskbar();
+    invalidate_taskbar_app_slots();
 }
 
 bool end_task(AppIconId app_id) {
@@ -2196,18 +2462,22 @@ void init(int scr_w, int scr_h) {
     g_quick_open = false;
     g_widgets_open = false;
     g_clock_widget_enabled = true;
-    g_tree_widget_enabled = true;
+    g_system_widget_enabled = true;
     g_menu_search_focused = false;
     g_menu_all_apps = false;
     g_menu_selection = 0;
     g_menu_search[0] = '\0';
     g_last_clock_second = 0xFFFFFFFFU;
+    g_last_system_status_second = 0xFFFFFFFFU;
+    g_system_status_valid = false;
+    memset(&g_system_status, 0, sizeof(g_system_status));
     g_last_sysmon_second = 0xFFFFFFFFU;
     g_last_settings_second = 0xFFFFFFFFU;
-    update_clock();
+    (void)update_clock();
     g_initialized = true;
     cos_apps::init();
     cos_browser::init();
+    (void)refresh_system_status();
     invalidate();
     serial_log("GUI", "desktop-init-done");
 }
@@ -2224,11 +2494,12 @@ void run_loop() {
         bool browser_changed = cos_browser::tick();
         cos_apps::tick();
         uint32_t second = pit_get_seconds();
-        bool clock_changed = second != g_last_clock_second;
-        if (clock_changed) {
-            update_clock();
+        if (second != g_last_clock_second && update_clock())
             invalidate_clock();
-        }
+        const uint8_t system_changes = refresh_system_status();
+        if (system_changes != SYSTEM_STATUS_UNCHANGED)
+            invalidate_system_status(system_changes);
+
         bool monitor_changed = g_active_app == ICON_SYSMON && second != g_last_sysmon_second;
         if (monitor_changed) {
             g_last_sysmon_second = second;
