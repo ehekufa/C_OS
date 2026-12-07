@@ -39,8 +39,25 @@ INSTALL_IMAGE := $(INSTALL_BUILD_ROOT)/c_os-installed.img
 SYSTEM_INSTALL_BOOT_DIR := $(BUILD_DIR)/system-install-boot
 SYSTEM_INSTALL_BOOT_ISO := $(SYSTEM_INSTALL_BOOT_DIR)/system-install-boot.iso
 SYSTEM_INSTALL_BOOT_DISK := $(SYSTEM_INSTALL_BOOT_DIR)/system-install-test.raw
-OVMF_CODE ?= /usr/share/OVMF/OVMF_CODE.fd
-OVMF_VARS ?= /usr/share/OVMF/OVMF_VARS.fd
+OVMF_FIRMWARE_PAIR := $(shell \
+	for code in \
+		/usr/share/OVMF/OVMF_CODE.fd \
+		/usr/share/OVMF/OVMF_CODE_4M.fd \
+		/usr/share/OVMF/OVMF_CODE.4m.fd \
+		/usr/share/qemu/OVMF_CODE.fd \
+		/usr/share/qemu/OVMF_CODE_4M.fd \
+		/usr/share/qemu/OVMF_CODE.4m.fd \
+		/usr/share/ovmf/OVMF_CODE.fd \
+		/usr/share/ovmf/OVMF_CODE_4M.fd \
+		/usr/share/edk2/ovmf/OVMF_CODE.fd \
+		/usr/share/edk2/ovmf/OVMF_CODE_4M.fd \
+		/usr/share/edk2/x64/OVMF_CODE.fd \
+		/usr/share/edk2/x64/OVMF_CODE.4m.fd; do \
+		vars=$$(printf '%s\n' "$$code" | sed 's/OVMF_CODE/OVMF_VARS/'); \
+		if test -f "$$code" && test -f "$$vars"; then printf '%s %s' "$$code" "$$vars"; break; fi; \
+	done)
+OVMF_CODE ?= $(or $(word 1,$(OVMF_FIRMWARE_PAIR)),/usr/share/OVMF/OVMF_CODE.fd)
+OVMF_VARS ?= $(or $(word 2,$(OVMF_FIRMWARE_PAIR)),/usr/share/OVMF/OVMF_VARS.fd)
 
 ifeq ($(ARCH),i386)
 ARCH_FLAGS := -m32
