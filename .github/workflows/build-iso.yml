@@ -125,13 +125,12 @@ jobs:
             echo "Blank-disk install and BIOS/UEFI boot tests passed."
           else
             status=$?
-            test_output="$(awk 'index($0, "python3 tests/system_install_boot_test.py") {capture=1; next} capture {print}' "$install_log" | tail -n 50 | tr -d '\r' || true)"
-            if [[ -n "$test_output" ]]; then
-              summary="$(printf '%s\n' "$test_output" | head -n 3)"
-              tail_output="$(printf '%s\n' "$test_output" | tail -n 8)"
-              diagnostics="$summary"$'\n[remaining test output omitted]\n'"$tail_output"
-            else
-              diagnostics="$(grep -Ev '^[[:space:]]*([^[:space:]]*/)?(gcc|g\+\+|ld)(-[0-9]+)? ' "$install_log" | tail -n 20 | tr -d '\r' || true)"
+            diagnostics="$(awk 'length($0) < 900 && $0 !~ /(gcc|g\+\+|ld) -m(32|64)/ { print }' "$install_log" | tail -n 20 | tr -d '\r' || true)"
+            if [[ -z "$diagnostics" ]]; then
+              log_lines="$(wc -l < "$install_log")"
+              log_bytes="$(wc -c < "$install_log")"
+              last_line="$(tail -n 1 "$install_log" | cut -c1-500)"
+              diagnostics="No short diagnostic lines; log has $log_lines lines and $log_bytes bytes. Last line: $last_line"
             fi
             diagnostics="${diagnostics: -3500}"
             diagnostics="${diagnostics//%/%25}"
