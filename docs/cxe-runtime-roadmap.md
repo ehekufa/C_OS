@@ -52,6 +52,12 @@ Start with a narrow console subset, not arbitrary Windows software.
 
 **Initial non-goals:** full Win32, drivers, .NET, graphics-heavy applications, Wine-level compatibility, and every `.exe`. AMD64 execution is deferred until the long-mode milestone is complete.
 
+#### What would it take to run classic Notepad or Winamp 2.x?
+
+These are later GUI compatibility targets, not a small extension to the PE parser. A realistic first target would be a specifically chosen **32-bit classic Win32 Notepad** build; 16-bit Windows Notepad and the current packaged/UWP Notepad are different targets. Even the classic 32-bit build needs a PE32 process loader with import/IAT binding, relocations, resources, CRT startup, command-line/environment support, process/thread and file handles, memory allocation, and a stable 32-bit user ABI. The compatibility layer then needs a USER32 message loop/window classes and edit control, keyboard/mouse messages, menus, GDI fonts/bitmaps, common dialogs, and the KERNEL32/USER32/GDI32/COMDLG32 calls that particular binary imports. Unsupported imports must be rejected explicitly; stubbing calls with success would risk data loss and hangs.
+
+**Winamp 2.x is a much larger milestone.** In addition to a Windows windowing/GDI stack and filesystem/INI/registry behavior, it expects timers, threads/synchronization, shell/common-control APIs, plugin discovery/loading, and multimedia APIs such as `waveOut` or DirectSound, plus compatible input/codec plugins. C_OS currently has PC-speaker tones but no AC’97/Sound Blaster PCM driver or Win32 multimedia shim. A useful route is therefore: first a tiny purpose-built PE32 console fixture, then a tiny PE32 windowed fixture, then a narrowly versioned Notepad target; only after audio, DLL/plugin loading, and broader Win32 behavior should Winamp be attempted. Notepad is not currently close to runnable, and Winamp is farther away.
+
 **Exit criterion:** first, a purpose-built PE32 console app runs in a confined process and passes loader and syscall-boundary tests; AMD64 requires its own 64-bit end-to-end criterion.
 
 ### 3. Android runtime: a documented APK/DEX subset

@@ -609,7 +609,14 @@ void vfs_init(void) {
         "  * x86 Assembly (Multiboot, GDT, IDT, interrupts and framebuffer setup)\n"
         "  * Freestanding C (devices, memory, storage, network and VFS)\n"
         "  * Freestanding C++ (C_OS desktop, native apps and browser)\n\n"
-        "Open Settings -> Appearance to choose a C_OS accent and wallpaper, or type 'help' in Terminal.\n");
+        "Open Settings -> Appearance to choose a C_OS accent and wallpaper, or type 'help' in Terminal.\n"
+        "Try 'python hello.py' in Terminal to run the bundled MiniPy example.\n");
+
+    vfs_create_file(user_dir, "hello.py",
+        "# A tiny script for the C_OS MiniPy subset\n"
+        "name = 'C_OS'\n"
+        "print('Hello from', name)\n"
+        "print('The answer is', 6 * 7)\n");
 
     vfs_create_file(docs, "architecture.md",
         "# C_OS Kernel Architecture\n\n"

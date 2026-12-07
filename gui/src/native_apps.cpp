@@ -11,9 +11,13 @@
 #include "vbe.h"
 #include "string.h"
 #include "stdio.h"
+#include "mini_python.h"
+#include "process.h"
 
 namespace cos_apps {
 namespace {
+
+using cos_desktop::DesktopTaskInfo;
 
 static constexpr int LIST_MAX = 128;
 static constexpr int TERM_BUFFER = 4096;
@@ -32,6 +36,10 @@ struct FilesState {
 struct TerminalState {
     char input[192];
     size_t input_length;
+    size_t input_cursor;
+    char history[8][192];
+    int history_count;
+    int history_position;
     char output[TERM_BUFFER];
     size_t output_length;
     int scroll;
@@ -64,7 +72,7 @@ struct MusicState {
 };
 
 static FilesState g_files = {-1, {}, 0, -1, 0};
-static TerminalState g_term = {{0}, 0, "C_OS shell. Type help to list commands.\n", 40, 0};
+static TerminalState g_term = {};
 static EditorState g_editor = {"", "", 0, 0, 0, false, ""};
 static DemoState g_demo = {{true, false, true}, true, false, 72, 0, "", 0};
 static MusicState g_music = {0, 0, false};
@@ -225,6 +233,41 @@ static void terminal_line(const char* text) {
     append_terminal("\n");
 }
 
+static void terminal_prompt_path(char* output, size_t capacity) {
+    char path[192];
+    path_for_node(g_files.cwd, path, sizeof(path));
+    static const char home[] = "/home/user";
+    if (strncmp(path, home, sizeof(home) - 1U) == 0 &&
+        (path[sizeof(home) - 1U] == '\0' || path[sizeof(home) - 1U] == '/')) {
+        snprintf(output, capacity, "~%s", path + sizeof(home) - 1U);
+    } else {
+        copy_text(output, capacity, path);
+    }
+}
+
+static void append_terminal_prompt(void) {
+    char path[192];
+    terminal_prompt_path(path, sizeof(path));
+    append_terminal("user@c_os:");
+    append_terminal(path);
+    append_terminal("$ ");
+}
+
+#ifdef COS_ENABLE_MINIPYTHON
+static void mini_python_emit(void* context, const char* bytes, size_t length) {
+    UNUSED(context);
+    char chunk[128];
+    while (length) {
+        size_t amount = length < sizeof(chunk) - 1U ? length : sizeof(chunk) - 1U;
+        memcpy(chunk, bytes, amount);
+        chunk[amount] = '\0';
+        append_terminal(chunk);
+        bytes += amount;
+        length -= amount;
+    }
+}
+#endif
+
 static int resolve_relative(const char* path) {
     if (!path || !path[0]) return g_files.cwd;
     if (path[0] == '/') return vfs_resolve(path, 0);
@@ -256,11 +299,200 @@ static bool create_vfs_path(const char* path, bool directory, const char* conten
     return vfs_create_file(parent, name, content ? content : "") >= 0;
 }
 
+static const char* task_app_name(AppIconId app) {
+    switch (app) {
+        case ICON_SHOWCASE: return "Showcase";
+        case ICON_BROWSER: return "Browser";
+        case ICON_FILES: return "Files";
+        case ICON_MUSIC: return "Music";
+        case ICON_EDITOR: return "Editor";
+        case ICON_APPCENTER: return "App Center";
+        case ICON_SETTINGS: return "Settings";
+        case ICON_TERMINAL: return "Terminal";
+        case ICON_SYSMON: return "Task Manager";
+        default: return "Application";
+    }
+}
+
+static bool task_app_from_name(const char* name, AppIconId* app_out) {
+    if (!name || !app_out) return false;
+    if (strcmp(name, "showcase") == 0) *app_out = ICON_SHOWCASE;
+    else if (strcmp(name, "browser") == 0) *app_out = ICON_BROWSER;
+    else if (strcmp(name, "files") == 0) *app_out = ICON_FILES;
+    else if (strcmp(name, "music") == 0) *app_out = ICON_MUSIC;
+    else if (strcmp(name, "editor") == 0) *app_out = ICON_EDITOR;
+    else if (strcmp(name, "store") == 0 || strcmp(name, "appcenter") == 0)
+        *app_out = ICON_APPCENTER;
+    else if (strcmp(name, "settings") == 0) *app_out = ICON_SETTINGS;
+    else if (strcmp(name, "terminal") == 0) *app_out = ICON_TERMINAL;
+    else if (strcmp(name, "monitor") == 0 || strcmp(name, "sysmon") == 0 ||
+             strcmp(name, "taskmanager") == 0 || strcmp(name, "task-manager") == 0)
+        *app_out = ICON_SYSMON;
+    else return false;
+    return true;
+}
+
+static void terminal_list_tasks(void) {
+    DesktopTaskInfo tasks[16];
+    int total = cos_desktop::task_snapshot(tasks, (int)(sizeof(tasks) / sizeof(tasks[0])));
+    if (total == 0) terminal_line("No application windows are open.");
+    int shown = total < (int)(sizeof(tasks) / sizeof(tasks[0]))
+        ? total : (int)(sizeof(tasks) / sizeof(tasks[0]));
+    char row[112];
+    for (int i = 0; i < shown; ++i) {
+        snprintf(row, sizeof(row), "%s  %s", task_app_name(tasks[i].app),
+                 tasks[i].active ? "active" : (tasks[i].minimized ? "minimized" : "open"));
+        terminal_line(row);
+    }
+    process_result_t last;
+    process_get_last_result(&last);
+    if (last.reason == PROCESS_STOP_NOT_STARTED) {
+        terminal_line("CPL3 sandbox: idle (5 s tick watchdog; Ctrl+Alt+K cancels)");
+    } else {
+        const char* state = last.reason == PROCESS_STOP_EXITED ? "exited" :
+            last.reason == PROCESS_STOP_FAULTED ? "faulted" :
+            last.reason == PROCESS_STOP_TIMED_OUT ? "timed out" :
+            last.reason == PROCESS_STOP_CANCELLED ? "cancelled" : "start failed";
+        snprintf(row, sizeof(row), "Last CPL3 job: %s, exit %d, %u ticks",
+                 state, last.exit_code, last.elapsed_ticks);
+        terminal_line(row);
+    }
+}
+
+static void terminal_report_native_result(const process_result_t& result) {
+    char message[128];
+    switch (result.reason) {
+        case PROCESS_STOP_EXITED:
+            snprintf(message, sizeof(message), "Sandbox exited with code %d after %u ticks.",
+                     result.exit_code, result.elapsed_ticks);
+            terminal_line(message);
+            break;
+        case PROCESS_STOP_TIMED_OUT:
+            terminal_line("Sandbox stopped by the 5-second execution watchdog.");
+            break;
+        case PROCESS_STOP_CANCELLED:
+            terminal_line("Sandbox cancelled by Ctrl+Alt+K.");
+            break;
+        case PROCESS_STOP_FAULTED:
+            snprintf(message, sizeof(message), "Sandbox fault: vector %u, address 0x%08X.",
+                     result.fault_vector, result.fault_address);
+            terminal_line(message);
+            break;
+        case PROCESS_STOP_START_ERROR:
+            snprintf(message, sizeof(message), "Sandbox could not start (setup error %u).",
+                     (unsigned)result.start_error);
+            terminal_line(message);
+            break;
+        default:
+            terminal_line("Sandbox returned without a result.");
+            break;
+    }
+}
+
+static void run_native_file(const char* path) {
+    const vfs_node_t* node = vfs_get_node(resolve_relative(path));
+    if (!node || node->type != VFS_TYPE_FILE || !(node->flags & VFS_NODE_FLAG_BINARY)) {
+        terminal_line("run-native: expected a binary VFS file");
+        return;
+    }
+    if (node->size == 0 || node->size > PROCESS_NATIVE_IMAGE_MAX) {
+        terminal_line("run-native: image size is outside the 1 MiB sandbox limit");
+        return;
+    }
+    process_result_t result;
+    if (!process_run_native(node->data, node->size, 0, &result)) {
+        terminal_report_native_result(result);
+        return;
+    }
+    terminal_report_native_result(result);
+}
+
+static void run_native_demo(void) {
+    static const uint8_t image[] = {
+        0xB8, 0x01, 0x00, 0x00, 0x00, /* mov eax, PROCESS_SYSCALL_EXIT */
+        0xBB, 0x2A, 0x00, 0x00, 0x00, /* mov ebx, 42 */
+        0xCD, 0x80                    /* int 0x80 */
+    };
+    terminal_line("Starting a 12-byte flat i386 program in CPL3...");
+    process_result_t result;
+    if (!process_run_native(image, sizeof(image), 0, &result)) {
+        terminal_report_native_result(result);
+        return;
+    }
+    terminal_report_native_result(result);
+}
+
+#ifdef COS_ENABLE_MINIPYTHON
+static void run_python_file(const char* path) {
+    if (!path || !path[0]) {
+        terminal_line("usage: python script.py");
+        return;
+    }
+    if (strcmp(path, "--version") == 0 || strcmp(path, "-V") == 0) {
+        terminal_line("C_OS MiniPy 0.1 (safe subset; not CPython)");
+        return;
+    }
+    const vfs_node_t* node = vfs_get_node(resolve_relative(path));
+    if (!node || node->type != VFS_TYPE_FILE || (node->flags & VFS_NODE_FLAG_BINARY)) {
+        terminal_line("python: script not found or is binary");
+        return;
+    }
+    uint32_t error_line = 0;
+    mini_python_status_t status = mini_python_run(node->data, node->size,
+                                                   mini_python_emit, nullptr,
+                                                   &error_line);
+    if (status != MINI_PYTHON_OK) {
+        char message[96];
+        snprintf(message, sizeof(message), "MiniPy %s at line %u",
+                 mini_python_status_name(status), error_line);
+        terminal_line(message);
+    }
+}
+#endif
+
+static void terminal_remember_command(void) {
+    if (!g_term.input_length) {
+        g_term.history_position = g_term.history_count;
+        return;
+    }
+    if (!g_term.history_count ||
+        strcmp(g_term.history[g_term.history_count - 1], g_term.input) != 0) {
+        if (g_term.history_count < (int)(sizeof(g_term.history) / sizeof(g_term.history[0]))) {
+            copy_text(g_term.history[g_term.history_count], sizeof(g_term.history[0]), g_term.input);
+            ++g_term.history_count;
+        } else {
+            for (int i = 0; i + 1 < g_term.history_count; ++i)
+                copy_text(g_term.history[i], sizeof(g_term.history[i]), g_term.history[i + 1]);
+            copy_text(g_term.history[g_term.history_count - 1],
+                      sizeof(g_term.history[0]), g_term.input);
+        }
+    }
+    g_term.history_position = g_term.history_count;
+}
+
+static void terminal_recall_history(int direction) {
+    if (direction < 0) {
+        if (g_term.history_position > 0) --g_term.history_position;
+        if (g_term.history_count > 0 && g_term.history_position < g_term.history_count)
+            copy_text(g_term.input, sizeof(g_term.input), g_term.history[g_term.history_position]);
+    } else {
+        if (g_term.history_position < g_term.history_count) ++g_term.history_position;
+        if (g_term.history_position >= g_term.history_count) {
+            g_term.history_position = g_term.history_count;
+            g_term.input[0] = '\0';
+        } else {
+            copy_text(g_term.input, sizeof(g_term.input), g_term.history[g_term.history_position]);
+        }
+    }
+    g_term.input_length = strlen(g_term.input);
+    g_term.input_cursor = g_term.input_length;
+}
+
 static void run_terminal_command(const char* raw) {
     char line[192];
     copy_text(line, sizeof(line), raw);
-    terminal_line("");
-    append_terminal("user@c_os:~$ ");
+    append_terminal("\n");
+    append_terminal_prompt();
     terminal_line(line);
     char* cmd = line;
     while (*cmd == ' ' || *cmd == '\t') ++cmd;
@@ -270,9 +502,20 @@ static void run_terminal_command(const char* raw) {
     if (*args) { *args++ = '\0'; while (*args == ' ' || *args == '\t') ++args; }
 
     if (strcmp(cmd, "help") == 0) {
-        terminal_line("help ls pwd cat touch mkdir rm date uname mem ip clear reboot poweroff open");
+        terminal_line("help ls cd pwd cat touch mkdir rm date uname mem ip ps history echo clear open");
+#ifdef COS_ENABLE_MINIPYTHON
+        terminal_line("python script.py (rnython alias) | run-native file.bin | run-demo | kill <app|sandbox>");
+#else
+        terminal_line("run-native file.bin | run-demo | kill <app|sandbox>");
+#endif
+        terminal_line("reboot | poweroff");
     } else if (strcmp(cmd, "pwd") == 0) {
         char path[192]; path_for_node(g_files.cwd, path, sizeof(path)); terminal_line(path);
+    } else if (strcmp(cmd, "cd") == 0) {
+        int target = args[0] ? resolve_relative(args) : vfs_resolve("/home/user", 0);
+        const vfs_node_t* node = vfs_get_node(target);
+        if (node && node->type == VFS_TYPE_DIR) g_files.cwd = target;
+        else terminal_line("cd: directory not found");
     } else if (strcmp(cmd, "ls") == 0) {
         int items[LIST_MAX]; int count = vfs_list_children(g_files.cwd, items, LIST_MAX);
         for (int i = 0; i < count; ++i) {
@@ -317,6 +560,48 @@ static void run_terminal_command(const char* raw) {
         g_term.output_length = 0; g_term.output[0] = '\0';
     } else if (strcmp(cmd, "echo") == 0) {
         terminal_line(args);
+    } else if (strcmp(cmd, "history") == 0 || strcmp(cmd, "ps") == 0) {
+        if (strcmp(cmd, "ps") == 0) {
+            terminal_list_tasks();
+        } else {
+            for (int i = 0; i < g_term.history_count; ++i) {
+                char row[224];
+                snprintf(row, sizeof(row), "%d  %s", i + 1, g_term.history[i]);
+                terminal_line(row);
+            }
+        }
+    } else if (strcmp(cmd, "kill") == 0) {
+        if (strcmp(args, "sandbox") == 0 || strcmp(args, "process") == 0) {
+            terminal_line(process_request_terminate()
+                ? "Sandbox termination requested."
+                : "No active sandbox job; Ctrl+Alt+K cancels one while it runs.");
+        } else {
+            AppIconId target;
+            if (task_app_from_name(args, &target)) {
+                terminal_line(cos_desktop::end_task(target)
+                    ? "Application window closed."
+                    : "kill: application window is not open");
+            } else {
+                terminal_line("usage: kill <app|sandbox> (apps: files, terminal, monitor, editor, browser, music, settings, store, showcase)");
+            }
+        }
+    } else if (strcmp(cmd, "python") == 0 || strcmp(cmd, "python3") == 0 ||
+               strcmp(cmd, "py") == 0 || strcmp(cmd, "rnython") == 0) {
+#ifdef COS_ENABLE_MINIPYTHON
+        run_python_file(args);
+#else
+        terminal_line("MiniPy is disabled; rebuild with ENABLE_MINIPYTHON=1.");
+#endif
+    } else if (strcmp(cmd, "lua") == 0) {
+#ifdef COS_ENABLE_MINIPYTHON
+        terminal_line("Lua runtime is not included; use python or rnython for MiniPy scripts.");
+#else
+        terminal_line("Lua and MiniPy are disabled in this build.");
+#endif
+    } else if (strcmp(cmd, "run-demo") == 0) {
+        run_native_demo();
+    } else if (strcmp(cmd, "run-native") == 0) {
+        run_native_file(args);
     } else if (strcmp(cmd, "open") == 0) {
         if (strcmp(args, "files") == 0) cos_desktop::open_or_focus_app(ICON_FILES);
         else if (strcmp(args, "browser") == 0) cos_desktop::open_or_focus_app(ICON_BROWSER);
@@ -396,7 +681,7 @@ static const char* app_name(AppIconId app) {
         case ICON_APPCENTER: return tr("Магазин", "App Center");
         case ICON_SETTINGS: return tr("Настройки", "Settings");
         case ICON_TERMINAL: return tr("Терминал", "Terminal");
-        case ICON_SYSMON: return tr("Монитор системы", "System Monitor");
+        case ICON_SYSMON: return tr("Диспетчер задач", "Task Manager");
         default: return "Application";
     }
 }
@@ -445,13 +730,50 @@ static void draw_terminal(int x, int y, int w, int h) {
     cos_gfx::fill_rect({x, y, w, h}, 0x191624U);
     int input_h = 38;
     cos_gfx::fill_round_rect({x + 12, y + h - input_h - 10, w - 24, input_h}, 4, 0x2A2238U);
-    cos_gfx::draw_text(x + 22, y + h - input_h, "user@c_os:~$", 13, accent(),
+
+    char path[192];
+    char prompt[224];
+    terminal_prompt_path(path, sizeof(path));
+    snprintf(prompt, sizeof(prompt), "user@c_os:%s$ ", path);
+    cos_gfx::draw_text(x + 22, y + h - input_h, prompt, 13, accent(), cos_gfx::FONT_MONO);
+    int prompt_w = cos_gfx::text_width(prompt, 13, cos_gfx::FONT_MONO);
+    int input_x = x + 22 + prompt_w;
+    int available_w = w - prompt_w - 54;
+    if (available_w < 20) available_w = 20;
+
+    size_t visible_start = g_term.input_cursor;
+    while (visible_start > 0) {
+        char prefix[192];
+        size_t count = g_term.input_cursor - visible_start + 1U;
+        if (count >= sizeof(prefix)) count = sizeof(prefix) - 1U;
+        memcpy(prefix, g_term.input + visible_start - 1U, count);
+        prefix[count] = '\0';
+        if (cos_gfx::text_width(prefix, 13, cos_gfx::FONT_MONO) > available_w - 8) break;
+        --visible_start;
+    }
+    size_t visible_end = visible_start;
+    while (visible_end < g_term.input_length) {
+        char preview[192];
+        size_t count = visible_end - visible_start + 1U;
+        if (count >= sizeof(preview)) break;
+        memcpy(preview, g_term.input + visible_start, count);
+        preview[count] = '\0';
+        if (cos_gfx::text_width(preview, 13, cos_gfx::FONT_MONO) > available_w) break;
+        ++visible_end;
+    }
+    char visible_input[192];
+    size_t visible_count = visible_end - visible_start;
+    memcpy(visible_input, g_term.input + visible_start, visible_count);
+    visible_input[visible_count] = '\0';
+    cos_gfx::draw_text(input_x, y + h - input_h, visible_input, 13, 0xF7F4FCU,
                        cos_gfx::FONT_MONO);
-    int prompt_w = cos_gfx::text_width("user@c_os:~$ ", 13, cos_gfx::FONT_MONO);
-    cos_gfx::draw_text(x + 22 + prompt_w, y + h - input_h, g_term.input, 13, 0xF7F4FCU,
-                       cos_gfx::FONT_MONO);
-    if ((pit_get_ticks() / 500U) % 2U == 0) {
-        int cursor_x = x + 22 + prompt_w + cos_gfx::text_width(g_term.input, 13, cos_gfx::FONT_MONO);
+    if ((pit_get_ticks() / 500U) % 2U == 0 &&
+        g_term.input_cursor >= visible_start && g_term.input_cursor <= visible_end) {
+        char before_cursor[192];
+        size_t count = g_term.input_cursor - visible_start;
+        memcpy(before_cursor, g_term.input + visible_start, count);
+        before_cursor[count] = '\0';
+        int cursor_x = input_x + cos_gfx::text_width(before_cursor, 13, cos_gfx::FONT_MONO);
         cos_gfx::fill_rect({cursor_x, y + h - input_h + 1, 1, 18}, 0xF7F4FCU);
     }
     int output_h = h - input_h - 30;
@@ -735,8 +1057,12 @@ static void draw_store(int x, int y, int w, int h) {
 static void draw_monitor(int x, int y, int w, int h) {
     const cpu_info_t* cpu = cpu_get_info();
     char value[192];
-    cos_gfx::draw_text(x + 16, y + 14, tr("Монитор ресурсов", "System Monitor"), 21,
+    cos_gfx::draw_text(x + 16, y + 12, tr("Диспетчер задач", "Task Manager"), 21,
                        text_primary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 18, y + 36,
+                       tr("Приложения и песочница CPL3", "Apps and the CPL3 sandbox"),
+                       10, text_secondary());
+
     int row_y = y + 58;
     int box_w = (w - 44) / 2;
     cos_gfx::fill_round_rect({x + 14, row_y, box_w, 86}, 6, card());
@@ -745,7 +1071,8 @@ static void draw_monitor(int x, int y, int w, int h) {
     draw_paragraph(value, x + 28, row_y + 38, box_w - 30, 38, 13, text_primary());
 
     cos_gfx::fill_round_rect({x + 24 + box_w, row_y, box_w, 86}, 6, card());
-    cos_gfx::draw_text(x + 38 + box_w, row_y + 14, "Memory", 12, text_secondary(), cos_gfx::FONT_MEDIUM);
+    cos_gfx::draw_text(x + 38 + box_w, row_y + 14, tr("Память", "Memory"), 12,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
     uint32_t total = memory_get_total_kb();
     uint32_t used = memory_get_used_bytes() / 1024U;
     snprintf(value, sizeof(value), "%u MiB total · %u MiB used",
@@ -755,24 +1082,71 @@ static void draw_monitor(int x, int y, int w, int h) {
                               rgb(g_theme.accent_tint()));
     if (total) {
         int filled = (int)(((uint64_t)used * (uint64_t)(box_w - 28)) / total);
-        cos_gfx::fill_round_rect({x + 38 + box_w, row_y + 65, min_i(box_w - 28, filled), 7}, 4, accent());
+        cos_gfx::fill_round_rect({x + 38 + box_w, row_y + 65,
+                                  min_i(box_w - 28, filled), 7}, 4, accent());
     }
 
-    row_y += 104;
-    cos_gfx::fill_round_rect({x + 14, row_y, w - 28, 74}, 6, card());
-    cos_gfx::draw_text(x + 28, row_y + 14, tr("Сеть", "Network"), 12, text_secondary(), cos_gfx::FONT_MEDIUM);
+    row_y += 96;
+    cos_gfx::fill_round_rect({x + 14, row_y, box_w, 64}, 6, card());
+    cos_gfx::draw_text(x + 28, row_y + 10, tr("Сеть", "Network"), 11,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
     char ip[40];
-    if (network_get_ipv4(ip, sizeof(ip))) snprintf(value, sizeof(value), "%s  ·  %s", ip, network_status_text());
+    if (network_get_ipv4(ip, sizeof(ip))) snprintf(value, sizeof(value), "%s · %s", ip, network_status_text());
     else copy_text(value, sizeof(value), network_status_text());
-    cos_gfx::draw_text(x + 28, row_y + 42, value, 13, text_primary());
+    cos_gfx::draw_text(x + 28, row_y + 34, value, 10, text_primary());
 
-    row_y += 90;
-    cos_gfx::fill_round_rect({x + 14, row_y, w - 28, 74}, 6, card());
-    cos_gfx::draw_text(x + 28, row_y + 14, "ATA / C_OSFS", 12, text_secondary(), cos_gfx::FONT_MEDIUM);
-    snprintf(value, sizeof(value), "%s · generation %u",
+    cos_gfx::fill_round_rect({x + 24 + box_w, row_y, box_w, 64}, 6, card());
+    cos_gfx::draw_text(x + 38 + box_w, row_y + 10, "ATA / C_OSFS", 11,
+                       text_secondary(), cos_gfx::FONT_MEDIUM);
+    snprintf(value, sizeof(value), "%s · gen %u",
              storage_state_string(storage_get_state()), storage_get_generation());
-    cos_gfx::draw_text(x + 28, row_y + 42, value, 13, text_primary());
-    (void)h;
+    cos_gfx::draw_text(x + 38 + box_w, row_y + 34, value, 10, text_primary());
+
+    row_y += 72;
+    process_result_t last;
+    process_get_last_result(&last);
+    const char* sandbox_state = process_is_running() ? "CPL3 running · Ctrl+Alt+K cancels" :
+        (last.reason == PROCESS_STOP_NOT_STARTED ? "CPL3 ready · 5 s watchdog · Ctrl+Alt+K cancels" :
+         last.reason == PROCESS_STOP_CANCELLED ? "Last CPL3 task: cancelled" :
+         last.reason == PROCESS_STOP_TIMED_OUT ? "Last CPL3 task: timed out safely" :
+         last.reason == PROCESS_STOP_FAULTED ? "Last CPL3 task: isolated fault" :
+         last.reason == PROCESS_STOP_EXITED ? "Last CPL3 task: exited" :
+         "Last CPL3 task: setup failed");
+    cos_gfx::fill_round_rect({x + 14, row_y, w - 28, 42}, 6,
+                             rgb(g_theme.accent_tint()));
+    cos_gfx::draw_text(x + 26, row_y + 13, sandbox_state, 11,
+                       rgb(g_theme.on_accent_tint()), cos_gfx::FONT_MEDIUM);
+
+    const int tasks_y = row_y + 50;
+    cos_gfx::draw_text(x + 16, tasks_y, tr("Открытые окна", "Open windows"), 12,
+                       text_primary(), cos_gfx::FONT_MEDIUM);
+    DesktopTaskInfo tasks[16];
+    int task_count = cos_desktop::task_snapshot(tasks, (int)(sizeof(tasks) / sizeof(tasks[0])));
+    int visible_rows = (h - (tasks_y - y) - 26) / 28;
+    if (visible_rows < 0) visible_rows = 0;
+    if (task_count < visible_rows) visible_rows = task_count;
+    for (int i = 0; i < visible_rows; ++i) {
+        const int item_y = tasks_y + 20 + i * 28;
+        cos_gfx::fill_round_rect({x + 14, item_y, w - 28, 25}, 5, card());
+        cos_gfx::draw_text(x + 24, item_y + 7, task_app_name(tasks[i].app), 10,
+                           text_primary(), cos_gfx::FONT_MEDIUM);
+        const char* state = tasks[i].active ? tr("активно", "active") :
+            (tasks[i].minimized ? tr("свёрнуто", "minimized") : tr("открыто", "open"));
+        cos_gfx::draw_text(x + w - 145, item_y + 7, state, 9, text_secondary());
+        cos_gfx::fill_round_rect({x + w - 72, item_y + 2, 58, 21}, 4,
+                                 rgb(g_theme.error_color()), 48);
+        cos_gfx::draw_text(x + w - 63, item_y + 7,
+                           tr("Закрыть", "Close"), 9,
+                           rgb(g_theme.error_color()), cos_gfx::FONT_MEDIUM);
+    }
+    if (task_count == 0)
+        cos_gfx::draw_text(x + 18, tasks_y + 22, tr("Нет окон", "No open windows"),
+                           10, text_secondary());
+    else if (task_count > visible_rows) {
+        snprintf(value, sizeof(value), tr("+ ещё %d", "+ %d more"), task_count - visible_rows);
+        cos_gfx::draw_text(x + 18, tasks_y + 22 + visible_rows * 28, value, 9,
+                           text_secondary());
+    }
 }
 
 } // namespace
@@ -781,6 +1155,11 @@ void init() {
     g_files.cwd = vfs_resolve("/home/user", 0);
     g_files.selected = -1;
     refresh_files();
+    memset(&g_term, 0, sizeof(g_term));
+    copy_text(g_term.output, sizeof(g_term.output),
+              "C_OS shell. Type help to list commands.\n");
+    g_term.output_length = strlen(g_term.output);
+    g_term.history_position = 0;
     editor_load("/home/user/welcome.txt");
     g_last_monitor_tick = pit_get_ticks();
 }
@@ -929,7 +1308,25 @@ bool mouse_down(AppIconId app, int x, int y, int width, int height) {
         }
         if (g_demo.dialog) { g_demo.dialog = false; return true; }
     } else if (app == ICON_SYSMON) {
-        return false;
+        DesktopTaskInfo tasks[16];
+        int task_count = cos_desktop::task_snapshot(tasks,
+            (int)(sizeof(tasks) / sizeof(tasks[0])));
+        if (task_count > (int)(sizeof(tasks) / sizeof(tasks[0])))
+            task_count = (int)(sizeof(tasks) / sizeof(tasks[0]));
+        int visible_rows = (height - 302) / 28;
+        if (visible_rows < 0) visible_rows = 0;
+        if (visible_rows > task_count) visible_rows = task_count;
+        const int first_row_y = 296;
+        if (y < first_row_y) return false;
+        int row = (y - first_row_y) / 28;
+        if (row < 0 || row >= visible_rows || y >= first_row_y + row * 28 + 25)
+            return false;
+        if (x >= width - 72 && x < width - 14) {
+            (void)cos_desktop::end_task(tasks[row].app);
+        } else {
+            cos_desktop::focus_task(tasks[row].app);
+        }
+        return true;
     }
     return false;
 }
@@ -937,19 +1334,64 @@ bool mouse_down(AppIconId app, int x, int y, int width, int height) {
 void key_event(AppIconId app, const key_event_t& event) {
     if (!event.pressed) return;
     if (app == ICON_TERMINAL) {
-        if (event.ascii == '\n' || event.ascii == '\r') {
-            run_terminal_command(g_term.input);
-            g_term.input_length = 0; g_term.input[0] = '\0';
+        if (event.ctrl && (event.ascii == 'l' || event.ascii == 'L')) {
+            g_term.output_length = 0;
+            g_term.output[0] = '\0';
             return;
         }
-        if (event.ascii == '\b' || event.key == KEY_DELETE) {
-            if (g_term.input_length) g_term.input[--g_term.input_length] = '\0';
+        if (event.ctrl && (event.ascii == 'c' || event.ascii == 'C')) {
+            g_term.input_length = 0;
+            g_term.input_cursor = 0;
+            g_term.input[0] = '\0';
+            return;
+        }
+        if (event.key == KEY_UP) { terminal_recall_history(-1); return; }
+        if (event.key == KEY_DOWN) { terminal_recall_history(1); return; }
+        if (event.key == KEY_HOME) { g_term.input_cursor = 0; return; }
+        if (event.key == KEY_END) { g_term.input_cursor = g_term.input_length; return; }
+        if (event.key == KEY_LEFT) {
+            if (g_term.input_cursor) --g_term.input_cursor;
+            return;
+        }
+        if (event.key == KEY_RIGHT) {
+            if (g_term.input_cursor < g_term.input_length) ++g_term.input_cursor;
+            return;
+        }
+        if (event.ascii == '\n' || event.ascii == '\r') {
+            terminal_remember_command();
+            run_terminal_command(g_term.input);
+            g_term.input_length = 0;
+            g_term.input_cursor = 0;
+            g_term.history_position = g_term.history_count;
+            g_term.input[0] = '\0';
+            return;
+        }
+        if (event.ascii == '\b') {
+            if (g_term.input_cursor) {
+                memmove(g_term.input + g_term.input_cursor - 1,
+                        g_term.input + g_term.input_cursor,
+                        g_term.input_length - g_term.input_cursor + 1);
+                --g_term.input_cursor;
+                --g_term.input_length;
+            }
+            return;
+        }
+        if (event.key == KEY_DELETE) {
+            if (g_term.input_cursor < g_term.input_length) {
+                memmove(g_term.input + g_term.input_cursor,
+                        g_term.input + g_term.input_cursor + 1,
+                        g_term.input_length - g_term.input_cursor);
+                --g_term.input_length;
+            }
             return;
         }
         if ((unsigned char)event.ascii >= 32 && (unsigned char)event.ascii < 127 &&
             g_term.input_length + 1 < sizeof(g_term.input)) {
-            g_term.input[g_term.input_length++] = event.ascii;
-            g_term.input[g_term.input_length] = '\0';
+            memmove(g_term.input + g_term.input_cursor + 1,
+                    g_term.input + g_term.input_cursor,
+                    g_term.input_length - g_term.input_cursor + 1);
+            g_term.input[g_term.input_cursor++] = event.ascii;
+            ++g_term.input_length;
         }
     } else if (app == ICON_EDITOR) {
         if (event.ctrl && (event.ascii == 's' || event.ascii == 'S')) { editor_save(); return; }

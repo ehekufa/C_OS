@@ -40,6 +40,7 @@ typedef enum user_action {
     USER_INVALID_OPCODE,
     USER_SYSENTER,
     USER_TIMEOUT,
+    USER_CANCEL,
     USER_RETURNED
 } user_action_t;
 
@@ -388,6 +389,12 @@ void arch_enter_user_mode(uint32_t entry_point, uint32_t user_stack) {
                 fake_eflags |= TEST_EFLAGS_IF;
             }
             break;
+        case USER_CANCEL:
+            assert(process_request_terminate());
+            fake_eflags &= ~TEST_EFLAGS_IF;
+            process_on_timer_tick();
+            fake_eflags |= TEST_EFLAGS_IF;
+            break;
         case USER_RETURNED:
             /* Deliberately violate the arch-entry no-return contract. */
             fake_eflags &= ~TEST_EFLAGS_IF;
@@ -495,6 +502,17 @@ static void test_tick_budget_and_unexpected_return(void) {
     assert(process_run_native(sample_image, 1, 0, &result));
     assert(result.reason == PROCESS_STOP_TIMED_OUT);
     assert(result.elapsed_ticks == PROCESS_EXECUTION_MAX_TICKS);
+    assert_clean_return(0x13572468U, 0x80010001U, TEST_CR4_RESTRICTED | 0x01U);
+
+    reset_fakes();
+    fake_user_action = USER_CANCEL;
+    assert(process_run_native(sample_image, 1, 0, &result));
+    assert(result.reason == PROCESS_STOP_CANCELLED);
+    assert(result.elapsed_ticks == 0);
+    process_result_t last;
+    process_get_last_result(&last);
+    assert(last.reason == PROCESS_STOP_CANCELLED);
+    assert(!process_request_terminate());
     assert_clean_return(0x13572468U, 0x80010001U, TEST_CR4_RESTRICTED | 0x01U);
 
     reset_fakes();

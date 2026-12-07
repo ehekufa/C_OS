@@ -19,6 +19,7 @@ typedef enum process_stop_reason {
     PROCESS_STOP_EXITED,
     PROCESS_STOP_FAULTED,
     PROCESS_STOP_TIMED_OUT,
+    PROCESS_STOP_CANCELLED,
     PROCESS_STOP_START_ERROR
 } process_stop_reason_t;
 
@@ -49,12 +50,16 @@ typedef struct process_result {
  * loader. The caller must have paging, GDT/TSS, IDT, PIT and IRQs initialized;
  * interrupts must currently be enabled. The image is copied into writable user
  * pages and must terminate via int 0x80 (EAX=PROCESS_SYSCALL_EXIT, EBX=code),
- * fault, or the PIT tick budget. Unknown calls return -PROCESS_SYSCALL_ENOSYS.
- * No syscall accepts user pointers. Returns false only if setup fails.
+ * fault, cancellation request, or the PIT tick budget. Unknown calls return
+ * -PROCESS_SYSCALL_ENOSYS. No syscall accepts user pointers. Returns false only if setup fails.
  */
 bool process_run_native(const void* image, uint32_t image_size, uint32_t entry_offset,
                         process_result_t* result);
 bool process_is_running(void);
+/* Safe from an IRQ: requests cancellation; process_on_timer_tick performs the unwind. */
+bool process_request_terminate(void);
+/* Snapshot of the last completed run; PROCESS_STOP_NOT_STARTED before the first run. */
+void process_get_last_result(process_result_t* result);
 
 /* Called by the IDT dispatcher only for traps originating at CPL3. */
 void process_handle_user_trap(registers_t* regs);

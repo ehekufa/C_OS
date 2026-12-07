@@ -20,7 +20,16 @@ namespace cos_desktop {
 
 void init(int scr_w, int scr_h);
 void run_loop();
+struct DesktopTaskInfo {
+    AppIconId app;
+    bool minimized;
+    bool active;
+};
+
 void open_or_focus_app(AppIconId app_id);
+int task_snapshot(DesktopTaskInfo* output, int capacity);
+void focus_task(AppIconId app_id);
+bool end_task(AppIconId app_id);
 void refresh_theme();
 void save_language_preference();
 

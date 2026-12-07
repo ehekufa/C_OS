@@ -1,4 +1,5 @@
 build/
+build-no-minipy/
 __pycache__/
 *.py[cod]
 *.o

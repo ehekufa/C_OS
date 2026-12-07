@@ -30,6 +30,7 @@ typedef struct key_event {
     bool     shift;
     bool     ctrl;
     bool     alt;
+    bool     super;
 } key_event_t;
 
 void keyboard_init(void);

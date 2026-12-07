@@ -48,6 +48,8 @@ typedef struct process_context {
 
 static process_context_t        active_process;
 static process_context_t* volatile current_process;
+static volatile bool            terminate_requested;
+static process_result_t         last_process_result;
 
 typedef struct user_entry_msrs {
     bool     sysenter_supported;
@@ -223,6 +225,7 @@ static bool fail_start(process_result_t* result, process_start_error_t error) {
     failure.reason = PROCESS_STOP_START_ERROR;
     failure.start_error = error;
     *result = failure;
+    last_process_result = failure;
     return false;
 }
 
@@ -253,6 +256,16 @@ static uint32_t read_cr2(void) {
 
 bool process_is_running(void) {
     return current_process && current_process->running;
+}
+
+bool process_request_terminate(void) {
+    if (!process_is_running()) return false;
+    terminate_requested = true;
+    return true;
+}
+
+void process_get_last_result(process_result_t* result) {
+    if (result) *result = last_process_result;
 }
 
 void process_handle_user_trap(registers_t* regs) {
@@ -292,6 +305,12 @@ void process_handle_unsupported_sysenter(void) {
 
 void process_on_timer_tick(void) {
     if (!process_is_running()) return;
+
+    if (terminate_requested) {
+        current_process->reason = PROCESS_STOP_CANCELLED;
+        current_process->running = false;
+        longjmp(current_process->recovery, 1);
+    }
 
     if (current_process->elapsed_ticks < PROCESS_EXECUTION_MAX_TICKS) {
         current_process->elapsed_ticks++;
@@ -383,6 +402,7 @@ bool process_run_native(const void* image, uint32_t image_size, uint32_t entry_o
     save_user_entry_msrs(&saved_entry_msrs);
     memset(&active_process, 0, sizeof(active_process));
     active_process.reason = PROCESS_STOP_NOT_STARTED;
+    terminate_requested = false;
 
     int resume_value = setjmp(active_process.recovery);
     if (resume_value == 0) {
@@ -438,11 +458,14 @@ bool process_run_native(const void* image, uint32_t image_size, uint32_t entry_o
 
     bool started = active_process.reason == PROCESS_STOP_EXITED ||
         active_process.reason == PROCESS_STOP_FAULTED ||
-        active_process.reason == PROCESS_STOP_TIMED_OUT;
+        active_process.reason == PROCESS_STOP_TIMED_OUT ||
+        active_process.reason == PROCESS_STOP_CANCELLED;
     paging_space_destroy(space);
     kfree_aligned(kernel_stack);
 
     *result = final_result;
+    last_process_result = final_result;
+    terminate_requested = false;
     restore_interrupt_state(previous_eflags);
     return started;
 }

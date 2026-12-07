@@ -1,6 +1,7 @@
 #include "keyboard.h"
 #include "idt.h"
 #include "io.h"
+#include "process.h"
 
 #define KBD_BUF_SIZE 64
 
@@ -11,6 +12,7 @@ static volatile uint8_t tail = 0;
 static volatile bool shift_down = false;
 static volatile bool ctrl_down  = false;
 static volatile bool alt_down   = false;
+static volatile bool super_down = false;
 static volatile bool caps_lock  = false;
 static volatile bool e0_prefix  = false;
 
@@ -39,6 +41,7 @@ static void push_event(uint16_t key, char ascii, bool pressed) {
     ring_buf[head].shift   = shift_down;
     ring_buf[head].ctrl    = ctrl_down;
     ring_buf[head].alt     = alt_down;
+    ring_buf[head].super   = super_down;
     head = next;
 }
 
@@ -76,6 +79,7 @@ static void keyboard_irq(registers_t* regs) {
             case 0x1D: ctrl_down = !released; return;
             case 0x38: alt_down  = !released; return;
         }
+        if (ext == KEY_SUPER) super_down = !released;
         if (ext != KEY_NONE) {
             push_event(ext, 0, !released);
         }
@@ -100,6 +104,12 @@ static void keyboard_irq(registers_t* regs) {
         case 0x3C: push_event(KEY_F2, 0, !released); return;
         case 0x3D: push_event(KEY_F3, 0, !released); return;
         case 0x3E: push_event(KEY_F4, 0, !released); return;
+    }
+
+    /* Hard-cancel the current CPL3 sandbox job even while the desktop is blocked in it. */
+    if (code == 0x25 && ctrl_down && alt_down) {
+        if (!released) (void)process_request_terminate();
+        return;
     }
 
     char ch = shift_down ? scancode_shift[code] : scancode_normal[code];
@@ -150,6 +160,7 @@ void keyboard_init(void) {
     shift_down = false;
     ctrl_down = false;
     alt_down = false;
+    super_down = false;
     caps_lock = false;
     irq_register_handler(1, keyboard_irq);
 

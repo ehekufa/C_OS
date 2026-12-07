@@ -7,7 +7,13 @@ LD      := ld
 OBJCOPY := objcopy
 
 ARCH ?= i386
-BUILD_DIR ?= $(if $(filter i386,$(ARCH)),build,build/$(ARCH))
+ENABLE_MINIPYTHON ?= 1
+ifneq ($(ENABLE_MINIPYTHON),0)
+ifneq ($(ENABLE_MINIPYTHON),1)
+$(error ENABLE_MINIPYTHON must be 0 or 1)
+endif
+endif
+BUILD_DIR ?= $(if $(filter i386,$(ARCH)),build,build/$(ARCH))$(if $(filter 0,$(ENABLE_MINIPYTHON)),-no-minipy,)
 ISO_STAGE := $(BUILD_DIR)/isodir
 KERNEL    := $(BUILD_DIR)/kernel.elf
 ISO       ?= $(if $(filter i386,$(ARCH)),c_os.iso,c_os-$(ARCH).iso)
@@ -109,6 +115,10 @@ MJS_CFLAGS   := $(GUI_FLAGS) -std=c11 -w -Ithird_party/mjs/src -Ithird_party/mjs
 WEBJS_CFLAGS := $(GUI_FLAGS) -std=c11 -w -Ithird_party/mjs/src -Ithird_party/mjs/src/common -DCS_PLATFORM=CS_P_CUSTOM -DCOS_MJS_SANDBOX=1 -DCS_ENABLE_STDIO=0 -DMJS_ENABLE_DEBUG=0 -DMJS_EXPOSE_PRIVATE -U__unix__ -U__unix -U__linux__ -U__linux -Ulinux
 GUI_CFLAGS   := $(GUI_FLAGS) -std=c11 -w
 GUI_CXXFLAGS := $(GUI_FLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics -Wall -Wextra -Wno-deprecated-declarations
+ifeq ($(ENABLE_MINIPYTHON),1)
+GUI_CFLAGS += -DCOS_ENABLE_MINIPYTHON
+GUI_CXXFLAGS += -DCOS_ENABLE_MINIPYTHON
+endif
 LODEPNG_DEFS := -DLODEPNG_NO_COMPILE_PNG -DLODEPNG_NO_COMPILE_ENCODER \
                 -DLODEPNG_NO_COMPILE_DISK -DLODEPNG_NO_COMPILE_ANCILLARY_CHUNKS \
                 -DLODEPNG_NO_COMPILE_ERROR_TEXT
@@ -123,6 +133,9 @@ endif
 KRN_C_SRCS   := $(ARCH_KRN_C_SRCS) third_party/lodepng/lodepng.c
 KRN_CPP_SRCS := $(wildcard kernel/core/*.cpp)
 GUI_C_SRCS   := $(wildcard gui/src/*.c)
+ifeq ($(ENABLE_MINIPYTHON),0)
+GUI_C_SRCS   := $(filter-out gui/src/mini_python.c,$(GUI_C_SRCS))
+endif
 GUI_CPP_SRCS := gui/src/light_renderer.cpp gui/src/web_page.cpp gui/src/native_browser.cpp \
                 gui/src/native_apps.cpp gui/src/installer.cpp gui/src/bootsplash.cpp \
                 gui/src/desktop.cpp
@@ -235,9 +248,9 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 
 -include $(OBJS:.o=.d)
 
-.PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-pe test-apk test-dex \
-        test-ata test-storage test-system-install test-install-image test-stdio-format \
-        test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
+.PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-mini-python \
+        test-window-layout test-pe test-apk test-dex test-ata test-storage test-system-install \
+        test-install-image test-stdio-format test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
         process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test install-media \
         system-install-boot-iso system-install-boot-test check-vectras-profile vectras-cvbi \
         test-ran-minesweeper
@@ -407,7 +420,7 @@ run: $(ISO) $(QEMU_DISK)
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-stdio-format test-vectras-cvbi test-ran-minesweeper
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-stdio-format test-vectras-cvbi test-ran-minesweeper
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -436,6 +449,19 @@ test-process:
 	@mkdir -p $(BUILD_DIR)/tests
 	$(CC) -std=c11 -O2 -Wall -Wextra -DPROCESS_TEST -Ikernel/include tests/process_test.c kernel/core/process.c -o $(BUILD_DIR)/tests/process_test
 	$(BUILD_DIR)/tests/process_test
+
+test-mini-python:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -DMINI_PYTHON_HOST_TEST \
+		-Ikernel/include -Igui/include tests/mini_python_test.c gui/src/mini_python.c \
+		-o $(BUILD_DIR)/tests/mini_python_test
+	$(BUILD_DIR)/tests/mini_python_test
+
+test-window-layout:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include -Igui/include \
+		tests/window_layout_test.c -o $(BUILD_DIR)/tests/window_layout_test
+	$(BUILD_DIR)/tests/window_layout_test
 
 test-pe:
 	@mkdir -p $(BUILD_DIR)/tests

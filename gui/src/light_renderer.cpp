@@ -199,6 +199,89 @@ static void put_pixel(int x, int y, uint32_t rgb, uint8_t opacity) {
     if (g_bpp == 32U) p[3] = 0;
 }
 
+/* sRGB code values decoded to linear-light Q16 for crisp glyph coverage blends. */
+static constexpr uint16_t SRGB_TO_LINEAR_Q16[256] = {
+    0U, 20U, 40U, 60U, 80U, 99U, 119U, 139U,
+    159U, 179U, 199U, 219U, 241U, 264U, 288U, 313U,
+    340U, 367U, 396U, 427U, 458U, 491U, 526U, 562U,
+    599U, 637U, 677U, 718U, 761U, 805U, 851U, 898U,
+    947U, 997U, 1048U, 1101U, 1156U, 1212U, 1270U, 1330U,
+    1391U, 1453U, 1517U, 1583U, 1651U, 1720U, 1790U, 1863U,
+    1937U, 2013U, 2090U, 2170U, 2250U, 2333U, 2418U, 2504U,
+    2592U, 2681U, 2773U, 2866U, 2961U, 3058U, 3157U, 3258U,
+    3360U, 3464U, 3570U, 3678U, 3788U, 3900U, 4014U, 4129U,
+    4247U, 4366U, 4488U, 4611U, 4736U, 4864U, 4993U, 5124U,
+    5257U, 5392U, 5530U, 5669U, 5810U, 5953U, 6099U, 6246U,
+    6395U, 6547U, 6700U, 6856U, 7014U, 7174U, 7335U, 7500U,
+    7666U, 7834U, 8004U, 8177U, 8352U, 8528U, 8708U, 8889U,
+    9072U, 9258U, 9445U, 9635U, 9828U, 10022U, 10219U, 10417U,
+    10619U, 10822U, 11028U, 11235U, 11446U, 11658U, 11873U, 12090U,
+    12309U, 12530U, 12754U, 12980U, 13209U, 13440U, 13673U, 13909U,
+    14146U, 14387U, 14629U, 14874U, 15122U, 15371U, 15623U, 15878U,
+    16135U, 16394U, 16656U, 16920U, 17187U, 17456U, 17727U, 18001U,
+    18277U, 18556U, 18837U, 19121U, 19407U, 19696U, 19987U, 20281U,
+    20577U, 20876U, 21177U, 21481U, 21787U, 22096U, 22407U, 22721U,
+    23038U, 23357U, 23678U, 24002U, 24329U, 24658U, 24990U, 25325U,
+    25662U, 26001U, 26344U, 26688U, 27036U, 27386U, 27739U, 28094U,
+    28452U, 28813U, 29176U, 29542U, 29911U, 30282U, 30656U, 31033U,
+    31412U, 31794U, 32179U, 32567U, 32957U, 33350U, 33745U, 34143U,
+    34544U, 34948U, 35355U, 35764U, 36176U, 36591U, 37008U, 37429U,
+    37852U, 38278U, 38706U, 39138U, 39572U, 40009U, 40449U, 40891U,
+    41337U, 41785U, 42236U, 42690U, 43147U, 43606U, 44069U, 44534U,
+    45002U, 45473U, 45947U, 46423U, 46903U, 47385U, 47871U, 48359U,
+    48850U, 49344U, 49841U, 50341U, 50844U, 51349U, 51858U, 52369U,
+    52884U, 53401U, 53921U, 54445U, 54971U, 55500U, 56032U, 56567U,
+    57105U, 57646U, 58190U, 58737U, 59287U, 59840U, 60396U, 60955U,
+    61517U, 62082U, 62650U, 63221U, 63795U, 64372U, 64952U, 65535U
+};
+
+static uint8_t linear_q16_to_srgb(uint32_t linear) {
+    uint32_t low = 0;
+    uint32_t high = 255;
+    while (low < high) {
+        uint32_t middle = (low + high) / 2U;
+        if (SRGB_TO_LINEAR_Q16[middle] < linear) low = middle + 1U;
+        else high = middle;
+    }
+    if (low == 0) return 0;
+    uint32_t upper = SRGB_TO_LINEAR_Q16[low];
+    uint32_t lower = SRGB_TO_LINEAR_Q16[low - 1U];
+    return (uint8_t)(linear - lower <= upper - linear ? low - 1U : low);
+}
+
+static uint8_t blend_srgb_coverage(uint8_t source, uint8_t destination,
+                                   uint8_t coverage) {
+    const uint32_t inverse = 255U - coverage;
+    const uint32_t linear =
+        ((uint32_t)SRGB_TO_LINEAR_Q16[source] * coverage +
+         (uint32_t)SRGB_TO_LINEAR_Q16[destination] * inverse + 127U) / 255U;
+    return linear_q16_to_srgb(linear);
+}
+
+static void put_text_pixel(int x, int y, uint32_t rgb, uint8_t coverage) {
+    if (coverage == 255U) {
+        put_pixel(x, y, rgb, 255U);
+        return;
+    }
+    if (!coverage || !pixel_allowed(x, y)) return;
+
+    uint8_t dr, dg, db;
+    read_pixel(x, y, &dr, &dg, &db);
+    const uint8_t sr = (uint8_t)(rgb >> 16);
+    const uint8_t sg = (uint8_t)(rgb >> 8);
+    const uint8_t sb = (uint8_t)rgb;
+    const uint8_t out_r = blend_srgb_coverage(sr, dr, coverage);
+    const uint8_t out_g = blend_srgb_coverage(sg, dg, coverage);
+    const uint8_t out_b = blend_srgb_coverage(sb, db, coverage);
+    uint8_t* pixel = g_fb + (uint32_t)y * g_pitch + (uint32_t)x * (g_bpp / 8U);
+    if (g_bgr) {
+        pixel[0] = out_b; pixel[1] = out_g; pixel[2] = out_r;
+    } else {
+        pixel[0] = out_r; pixel[1] = out_g; pixel[2] = out_b;
+    }
+    if (g_bpp == 32U) pixel[3] = 0;
+}
+
 static void raw_clear(uint32_t rgb) {
     uint8_t r = (uint8_t)(rgb >> 16);
     uint8_t g = (uint8_t)(rgb >> 8);
@@ -935,7 +1018,7 @@ void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, Fon
             for (int row = 0; row < glyph->height; ++row) {
                 for (int col = 0; col < glyph->width; ++col) {
                     uint8_t alpha = glyph->bitmap[row * glyph->width + col];
-                    if (alpha) put_pixel(gx + col, gy + row, rgb, alpha);
+                    if (alpha) put_text_pixel(gx + col, gy + row, rgb, alpha);
                 }
             }
         }
@@ -976,7 +1059,7 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
                     if (!alpha) continue;
                     int rotated_x = x + line_height - 1 - (glyph_y + row);
                     int rotated_y = y + glyph_x + col;
-                    put_pixel(rotated_x, rotated_y, rgb, alpha);
+                    put_text_pixel(rotated_x, rotated_y, rgb, alpha);
                 }
             }
         }

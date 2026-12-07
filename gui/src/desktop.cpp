@@ -1,5 +1,6 @@
 #include "desktop.hpp"
 #include "cos_gfx.hpp"
+#include "window_layout.h"
 #include "native_apps.hpp"
 #include "native_browser.hpp"
 #include "network.h"
@@ -62,7 +63,7 @@ struct WindowState {
     int saved_x, saved_y, saved_w, saved_h;
     bool open;
     bool minimized;
-    bool maximized;
+    cos_window_placement_t placement;
 };
 
 static WindowState g_windows[APP_COUNT];
@@ -78,6 +79,12 @@ static uint8_t g_previous_buttons;
 static int g_drag_app = -1;
 static int g_drag_dx;
 static int g_drag_dy;
+static bool g_drag_moved;
+static int g_last_title_click_app = -1;
+static int g_last_title_click_x;
+static int g_last_title_click_y;
+static uint32_t g_last_title_click_tick;
+static bool g_super_shortcut_used;
 static bool g_menu_open;
 static bool g_quick_open;
 static bool g_widgets_open;
@@ -235,7 +242,7 @@ static const char* app_title(AppIconId id) {
         case ICON_APPCENTER: return tr("Каталог приложений", "App Center");
         case ICON_SETTINGS: return tr("Настройки", "Settings");
         case ICON_TERMINAL: return tr("Терминал", "Terminal");
-        case ICON_SYSMON: return tr("Монитор системы", "System Monitor");
+        case ICON_SYSMON: return tr("Диспетчер задач", "Task Manager");
         default: return "Application";
     }
 }
@@ -250,7 +257,7 @@ static const char* app_title_english(AppIconId id) {
         case ICON_APPCENTER: return "App Center";
         case ICON_SETTINGS: return "Settings";
         case ICON_TERMINAL: return "Terminal";
-        case ICON_SYSMON: return "System Monitor";
+        case ICON_SYSMON: return "Task Manager";
         default: return "Application";
     }
 }
@@ -265,7 +272,7 @@ static const char* app_short_title(AppIconId id) {
         case ICON_APPCENTER: return tr("Каталог", "Store");
         case ICON_SETTINGS: return tr("Настройки", "Settings");
         case ICON_TERMINAL: return tr("Терминал", "Terminal");
-        case ICON_SYSMON: return tr("Ресурсы", "Resources");
+        case ICON_SYSMON: return tr("Задачи", "Tasks");
         default: return "App";
     }
 }
@@ -472,7 +479,7 @@ static void open_window(AppIconId app) {
         w.saved_x = w.x; w.saved_y = w.y; w.saved_w = w.w; w.saved_h = w.h;
         w.open = true;
         w.minimized = false;
-        w.maximized = false;
+        w.placement = COS_WINDOW_PLACE_NORMAL;
         if (app == ICON_BROWSER) cos_browser::activate();
     }
     bring_to_front(idx);
@@ -515,21 +522,51 @@ static void close_window(int idx) {
     invalidate_taskbar();
 }
 
-static void toggle_maximize(int idx) {
+static void save_normal_geometry(WindowState& window) {
+    window.saved_x = window.x;
+    window.saved_y = window.y;
+    window.saved_w = window.w;
+    window.saved_h = window.h;
+}
+
+static void restore_window_geometry(int idx) {
     if (idx < 0 || idx >= APP_COUNT) return;
-    WindowState& w = g_windows[idx];
-    const WindowState old = w;
-    if (!w.maximized) {
-        w.saved_x = w.x; w.saved_y = w.y; w.saved_w = w.w; w.saved_h = w.h;
-        w.x = 8; w.y = 8;
-        w.w = g_screen_w - 16; w.h = g_screen_h - PANEL_H - 16;
-        w.maximized = true;
-    } else {
-        w.x = w.saved_x; w.y = w.saved_y; w.w = w.saved_w; w.h = w.saved_h;
-        w.maximized = false;
-    }
+    WindowState& window = g_windows[idx];
+    if (window.placement == COS_WINDOW_PLACE_NORMAL) return;
+    window.x = window.saved_x;
+    window.y = window.saved_y;
+    window.w = window.saved_w;
+    window.h = window.saved_h;
+    window.placement = COS_WINDOW_PLACE_NORMAL;
+}
+
+static void apply_window_placement(int idx, cos_window_placement_t placement) {
+    if (idx < 0 || idx >= APP_COUNT || placement == COS_WINDOW_PLACE_NORMAL) return;
+    WindowState& window = g_windows[idx];
+    const WindowState old = window;
+    if (window.placement == COS_WINDOW_PLACE_NORMAL) save_normal_geometry(window);
+    const cos_window_rect_t rect = cos_window_placement_rect(
+        placement, g_screen_w, g_screen_h, PANEL_H, 8);
+    window.x = rect.x;
+    window.y = rect.y;
+    window.w = rect.w;
+    window.h = rect.h;
+    window.placement = placement;
     invalidate_window_at(old.x, old.y, old.w, old.h);
     invalidate_window(idx);
+}
+
+static void toggle_maximize(int idx) {
+    if (idx < 0 || idx >= APP_COUNT) return;
+    WindowState& window = g_windows[idx];
+    if (window.placement == COS_WINDOW_PLACE_MAXIMIZED) {
+        const WindowState old = window;
+        restore_window_geometry(idx);
+        invalidate_window_at(old.x, old.y, old.w, old.h);
+        invalidate_window(idx);
+    } else {
+        apply_window_placement(idx, COS_WINDOW_PLACE_MAXIMIZED);
+    }
 }
 
 static void draw_wallpaper() {
@@ -1770,10 +1807,46 @@ static bool handle_window_click(int x, int y) {
                 toggle_maximize(idx);
             } else if (point_in(x, y, min_x, w.y + 2, control_w, WINDOW_TITLE_H - 4)) {
                 minimize_window(idx);
-            } else if (!w.maximized) {
+            } else {
+                const uint32_t now = pit_get_ticks();
+                int click_dx = x - g_last_title_click_x;
+                int click_dy = y - g_last_title_click_y;
+                if (click_dx < 0) click_dx = -click_dx;
+                if (click_dy < 0) click_dy = -click_dy;
+                if (g_last_title_click_app == idx &&
+                    (uint32_t)(now - g_last_title_click_tick) <= 360U &&
+                    click_dx <= 8 && click_dy <= 8) {
+                    g_last_title_click_app = -1;
+                    toggle_maximize(idx);
+                    return true;
+                }
+                g_last_title_click_app = idx;
+                g_last_title_click_tick = now;
+                g_last_title_click_x = x;
+                g_last_title_click_y = y;
+
+                if (w.placement != COS_WINDOW_PLACE_NORMAL) {
+                    const int old_x = w.x;
+                    const int old_y = w.y;
+                    const int old_w = w.w > 0 ? w.w : 1;
+                    const int old_h = w.h;
+                    int relative_x = x - old_x;
+                    int relative_y = y - old_y;
+                    relative_x = relative_x * w.saved_w / old_w;
+                    restore_window_geometry(idx);
+                    if (relative_x < 8) relative_x = 8;
+                    if (relative_x > w.w - 8) relative_x = w.w - 8;
+                    if (relative_y > WINDOW_TITLE_H / 2) relative_y = WINDOW_TITLE_H / 2;
+                    g_drag_dx = relative_x;
+                    g_drag_dy = relative_y;
+                    invalidate_window_at(old_x, old_y, old_w, old_h);
+                    invalidate_window(idx);
+                } else {
+                    g_drag_dx = x - w.x;
+                    g_drag_dy = y - w.y;
+                }
                 g_drag_app = idx;
-                g_drag_dx = x - w.x;
-                g_drag_dy = y - w.y;
+                g_drag_moved = false;
             }
             return true;
         }
@@ -1896,6 +1969,7 @@ static void handle_mouse() {
             if (ny > g_screen_h - PANEL_H - 52) ny = g_screen_h - PANEL_H - 52;
             w.x = nx; w.y = ny;
             if (w.x != old_x || w.y != old_y) {
+                g_drag_moved = true;
                 invalidate_window_at(old_x, old_y, old_w, old_h);
                 invalidate_window_at(w.x, w.y, w.w, w.h);
             }
@@ -1923,7 +1997,16 @@ static void handle_mouse() {
         if (menu_search_was_focused != g_menu_search_focused) invalidate_menu_area();
         invalidate_overlay_transition(menu_was_open, quick_was_open, widgets_was_open);
     }
-    if (!down && was_down) g_drag_app = -1;
+    if (!down && was_down) {
+        if (g_drag_app >= 0 && g_drag_moved) {
+            const cos_window_placement_t target = cos_window_drag_snap_target(
+                state.x, state.y, g_screen_w, 16, 12);
+            if (target != COS_WINDOW_PLACE_NORMAL)
+                apply_window_placement(g_drag_app, target);
+        }
+        g_drag_app = -1;
+        g_drag_moved = false;
+    }
     g_previous_buttons = state.buttons;
 }
 
@@ -1988,14 +2071,43 @@ static void handle_key(const key_event_t& ev) {
     bool quick_was_open = g_quick_open;
     bool widgets_was_open = g_widgets_open;
 
-    if (ev.pressed && ev.ctrl && ev.alt &&
-        (ev.ascii == 't' || ev.ascii == 'T')) {
-        open_window(ICON_TERMINAL);
-    } else if (ev.pressed && ev.key == KEY_SUPER) {
-        g_menu_open = !g_menu_open;
+    if (ev.key == KEY_SUPER) {
+        if (ev.pressed) {
+            g_super_shortcut_used = false;
+        } else if (!g_super_shortcut_used) {
+            g_menu_open = !g_menu_open;
+            g_quick_open = false;
+            g_widgets_open = false;
+            g_menu_search_focused = false;
+        }
+    } else if (ev.pressed && ev.super &&
+               (ev.key == KEY_LEFT || ev.key == KEY_RIGHT ||
+                ev.key == KEY_UP || ev.key == KEY_DOWN)) {
+        g_super_shortcut_used = true;
+        if (g_active_app >= 0 && g_windows[g_active_app].open) {
+            if (ev.key == KEY_LEFT) {
+                apply_window_placement(g_active_app, COS_WINDOW_PLACE_LEFT);
+            } else if (ev.key == KEY_RIGHT) {
+                apply_window_placement(g_active_app, COS_WINDOW_PLACE_RIGHT);
+            } else if (ev.key == KEY_UP) {
+                if (g_windows[g_active_app].placement == COS_WINDOW_PLACE_MAXIMIZED)
+                    toggle_maximize(g_active_app);
+                else
+                    apply_window_placement(g_active_app, COS_WINDOW_PLACE_MAXIMIZED);
+            } else if (g_windows[g_active_app].placement != COS_WINDOW_PLACE_NORMAL) {
+                restore_window_geometry(g_active_app);
+                invalidate_window(g_active_app);
+            } else {
+                minimize_window(g_active_app);
+            }
+        }
+        g_menu_open = false;
         g_quick_open = false;
         g_widgets_open = false;
         g_menu_search_focused = false;
+    } else if (ev.pressed && ev.ctrl && ev.alt &&
+               (ev.ascii == 't' || ev.ascii == 'T')) {
+        open_window(ICON_TERMINAL);
     } else if (g_menu_open) {
         if (menu_key(ev)) invalidate_menu_area();
     } else if ((g_quick_open || g_widgets_open) && ev.pressed && ev.ascii == 27) {
@@ -2017,6 +2129,37 @@ static void handle_key(const key_event_t& ev) {
 
 void open_or_focus_app(AppIconId app_id) {
     open_window(app_id);
+}
+
+int task_snapshot(DesktopTaskInfo* output, int capacity) {
+    if (capacity < 0) capacity = 0;
+    int total = 0;
+    for (int z = g_zcount - 1; z >= 0; --z) {
+        int idx = g_zorder[z];
+        if (idx < 0 || idx >= APP_COUNT || !g_windows[idx].open) continue;
+        if (output && total < capacity) {
+            output[total].app = (AppIconId)idx;
+            output[total].minimized = g_windows[idx].minimized;
+            output[total].active = g_active_app == idx;
+        }
+        ++total;
+    }
+    return total;
+}
+
+void focus_task(AppIconId app_id) {
+    int idx = app_index(app_id);
+    if (idx < 0 || !g_windows[idx].open) return;
+    bring_to_front(idx);
+    invalidate_window(idx);
+    invalidate_taskbar();
+}
+
+bool end_task(AppIconId app_id) {
+    int idx = app_index(app_id);
+    if (idx < 0 || !g_windows[idx].open) return false;
+    close_window(idx);
+    return true;
 }
 
 void refresh_theme() {
@@ -2045,6 +2188,10 @@ void init(int scr_w, int scr_h) {
     g_active_app = -1;
     g_previous_buttons = 0;
     g_drag_app = -1;
+    g_drag_moved = false;
+    g_last_title_click_app = -1;
+    g_last_title_click_tick = 0;
+    g_super_shortcut_used = false;
     g_menu_open = false;
     g_quick_open = false;
     g_widgets_open = false;
