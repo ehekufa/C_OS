@@ -85,13 +85,15 @@ jobs:
             ls -lh build/kernel.elf c_os.iso
           else
             status=$?
-            diagnostics="$(tail -n 40 "$build_log" | tr -d '\r')"
+            diagnostics="$(grep -Ei 'fatal error:|error:|undefined reference|collect2:|terminated|killed|no space left|no such file|not found|make: \*\*\*|Error [0-9]+' "$build_log" | tail -n 30 | tr -d '\r' || true)"
+            if [[ -z "$diagnostics" ]]; then
+              diagnostics="$(tail -n 40 "$build_log" | tr -d '\r')"
+            fi
+            diagnostics="${diagnostics//%/%25}"
+            diagnostics="${diagnostics//$'\r'/%0D}"
+            diagnostics="${diagnostics//$'\n'/%0A}"
+            echo "::error title=C_OS build diagnostics::$diagnostics"
             echo "::error title=C_OS build failure::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS build diagnostic::$line"
-            done <<< "$diagnostics"
             exit "$status"
           fi
 
