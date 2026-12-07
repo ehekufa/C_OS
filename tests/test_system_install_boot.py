@@ -37,6 +37,8 @@ class SystemInstallBootHelpersTests(unittest.TestCase):
             image.write(pvd)
             image.seek(1024)
             image.write(b"set default=1\n")
+            image.seek(2048)
+            image.write(b"set default=1\n")
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
@@ -44,12 +46,25 @@ class SystemInstallBootHelpersTests(unittest.TestCase):
     def test_verifies_and_switches_bundled_kernel_default(self) -> None:
         x64_boot_area = verify_installed_image(self.disk, "x86_64")
         i386_boot_area = set_installed_default_architecture(self.disk, "i386")
-        value_offset = 1024 + len(ARCH_DEFAULT_PREFIX)
+        value_offsets = (
+            1024 + len(ARCH_DEFAULT_PREFIX),
+            2048 + len(ARCH_DEFAULT_PREFIX),
+        )
 
         self.assertEqual(len(x64_boot_area), BOOT_REGION_BYTES)
-        self.assertEqual(i386_boot_area[value_offset:value_offset + 1], b"0")
-        self.assertEqual(i386_boot_area[:value_offset], x64_boot_area[:value_offset])
-        self.assertEqual(i386_boot_area[value_offset + 1:], x64_boot_area[value_offset + 1:])
+        self.assertEqual(x64_boot_area.count(b"set default=1\n"), 2)
+        self.assertEqual(i386_boot_area.count(b"set default=0\n"), 2)
+        for value_offset in value_offsets:
+            self.assertEqual(i386_boot_area[value_offset:value_offset + 1], b"0")
+        self.assertEqual(i386_boot_area[:value_offsets[0]], x64_boot_area[:value_offsets[0]])
+        self.assertEqual(
+            i386_boot_area[value_offsets[0] + 1:value_offsets[1]],
+            x64_boot_area[value_offsets[0] + 1:value_offsets[1]],
+        )
+        self.assertEqual(
+            i386_boot_area[value_offsets[1] + 1:],
+            x64_boot_area[value_offsets[1] + 1:],
+        )
         self.assertEqual(verify_installed_image(self.disk, "i386"), i386_boot_area)
 
     def test_rejects_writes_in_reserved_c_osfs_region(self) -> None:
@@ -58,6 +73,14 @@ class SystemInstallBootHelpersTests(unittest.TestCase):
             image.write(b"\xA5")
 
         with self.assertRaisesRegex(RuntimeError, "reserved C_OSFS data region"):
+            verify_installed_image(self.disk, "x86_64")
+
+    def test_rejects_inconsistent_grub_default_copies(self) -> None:
+        with self.disk.open("r+b") as image:
+            image.seek(2048 + len(ARCH_DEFAULT_PREFIX))
+            image.write(b"0")
+
+        with self.assertRaisesRegex(RuntimeError, "do not consistently select x86_64"):
             verify_installed_image(self.disk, "x86_64")
 
     def test_run_phase_preserves_qemu_stderr_when_boot_fails(self) -> None:

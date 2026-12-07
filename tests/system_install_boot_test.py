@@ -124,8 +124,11 @@ def verify_installed_image(disk_path: Path, expected_arch: str) -> bytes:
         disk.seek(0)
         boot_area = disk.read(BOOT_REGION_BYTES)
     expected_default = b"set default=" + (b"0" if expected_arch == "i386" else b"1") + b"\n"
-    if boot_area.count(expected_default) != 1:
-        raise RuntimeError(f"installed GRUB config does not select {expected_arch} by default")
+    other_default = b"set default=" + (b"1" if expected_arch == "i386" else b"0") + b"\n"
+    if boot_area.count(expected_default) == 0 or boot_area.count(other_default) != 0:
+        raise RuntimeError(
+            f"installed GRUB configs do not consistently select {expected_arch} by default"
+        )
     if not _is_zero_region(disk_path, DATA_REGION_OFFSET, DATA_REGION_BYTES):
         raise RuntimeError("install image wrote into the reserved C_OSFS data region")
     return boot_area
@@ -135,17 +138,24 @@ def set_installed_default_architecture(disk_path: Path, arch: str) -> bytes:
     if arch not in ("i386", "x86_64"):
         raise ValueError(f"unsupported installed architecture: {arch}")
     current = b"set default=" + (b"1" if arch == "i386" else b"0") + b"\n"
+    new_value = b"0" if arch == "i386" else b"1"
+    new_default = ARCH_DEFAULT_PREFIX + new_value + b"\n"
     with disk_path.open("r+b") as disk:
         boot_area = disk.read(BOOT_REGION_BYTES)
-        if boot_area.count(current) != 1:
-            raise RuntimeError(f"cannot select {arch}: expected one GRUB default line")
-        value_offset = boot_area.index(current) + len(ARCH_DEFAULT_PREFIX)
-        new_value = b"0" if arch == "i386" else b"1"
-        disk.seek(value_offset)
-        disk.write(new_value)
+        if boot_area.count(current) == 0 or boot_area.count(new_default) != 0:
+            raise RuntimeError(f"cannot select {arch}: installed GRUB defaults are inconsistent")
+        updated_boot_area = bytearray(boot_area)
+        offset = 0
+        while True:
+            line_offset = boot_area.find(current, offset)
+            if line_offset < 0:
+                break
+            value_offset = line_offset + len(ARCH_DEFAULT_PREFIX)
+            updated_boot_area[value_offset] = new_value[0]
+            disk.seek(value_offset)
+            disk.write(new_value)
+            offset = line_offset + len(current)
         disk.flush()
-    updated_boot_area = bytearray(boot_area)
-    updated_boot_area[value_offset] = new_value[0]
     return bytes(updated_boot_area)
 
 

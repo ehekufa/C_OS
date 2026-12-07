@@ -7,9 +7,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#define TEST_IMAGE_SECTORS 68U
+#define TEST_IMAGE_SECTORS 270U
 #define TEST_IMAGE_BYTES (TEST_IMAGE_SECTORS * ATA_SECTOR_SIZE)
 #define TEST_DEFAULT_VALUE_OFFSET (1024U + sizeof("set default=") - 1U)
+#define TEST_SECOND_DEFAULT_VALUE_OFFSET (2048U + sizeof("set default=") - 1U)
+#define TEST_BOUNDARY_DEFAULT_VALUE_OFFSET (256U * ATA_SECTOR_SIZE)
 #define TEST_DISK_BYTES ((size_t)COS_INSTALL_MIN_DISK_SECTORS * ATA_SECTOR_SIZE)
 #define REQUIRE(condition, code) do { if (!(condition)) return (code); } while (0)
 
@@ -71,6 +73,9 @@ ata_status_t ata_write_sectors(int drive_index, uint32_t lba, uint32_t count,
 static void build_install_image(void) {
     memset(g_module_image, 0, sizeof(g_module_image));
     memcpy(g_module_image + 1024U, "set default=0\n", sizeof("set default=0\n") - 1U);
+    memcpy(g_module_image + 2048U, "set default=0\n", sizeof("set default=0\n") - 1U);
+    memcpy(g_module_image + TEST_BOUNDARY_DEFAULT_VALUE_OFFSET -
+           (sizeof("set default=") - 1U), "set default=0\n", sizeof("set default=0\n") - 1U);
     uint8_t* pvd = g_module_image + (size_t)COS_INSTALL_PVD_SECTOR * ATA_SECTOR_SIZE;
     pvd[0] = 1;
     memcpy(pvd + 1, "CD001", 5);
@@ -170,6 +175,8 @@ int main(void) {
     REQUIRE(system_install_get_progress() == 100U, 19);
     REQUIRE(g_last_write_lba == 0U, 20); /* The boot sector is the final write. */
     REQUIRE(g_disk[TEST_DEFAULT_VALUE_OFFSET] == '1', 21);
+    REQUIRE(g_disk[TEST_SECOND_DEFAULT_VALUE_OFFSET] == '1', 33);
+    REQUIRE(g_disk[TEST_BOUNDARY_DEFAULT_VALUE_OFFSET] == '1', 35);
     REQUIRE(memcmp(g_disk + (size_t)COS_INSTALL_PVD_SECTOR * ATA_SECTOR_SIZE +
                    COS_INSTALL_PVD_ID_OFFSET, COS_INSTALL_VOLUME_ID,
                    sizeof(COS_INSTALL_VOLUME_ID) - 1U) == 0, 22);
@@ -191,6 +198,8 @@ int main(void) {
     }
     REQUIRE(system_install_get_state() == SYSTEM_INSTALL_COMPLETE, 26);
     REQUIRE(g_disk[TEST_DEFAULT_VALUE_OFFSET] == '0', 27);
+    REQUIRE(g_disk[TEST_SECOND_DEFAULT_VALUE_OFFSET] == '0', 34);
+    REQUIRE(g_disk[TEST_BOUNDARY_DEFAULT_VALUE_OFFSET] == '0', 36);
 
     /* Small devices are rejected before any read or write begins. */
     g_write_count = 0;

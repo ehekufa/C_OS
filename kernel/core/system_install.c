@@ -53,15 +53,19 @@ static bool module_name_matches(const char* command_line) {
 static bool find_default_patch(const uint8_t* bytes, uint32_t size, uint32_t* offset) {
     static const char pattern[] = INSTALL_ARCH_DEFAULT_LINE;
     if (!bytes || !offset || size < sizeof(pattern) - 1U) return false;
+    /* grub-mkrescue may embed the config line in multiple boot-path copies. */
+    bool found = false;
     uint32_t match = 0;
-    uint32_t matches = 0;
     for (uint32_t i = 0; i <= size - (uint32_t)(sizeof(pattern) - 1U); ++i) {
-        if (memcmp(bytes + i, pattern, sizeof(pattern) - 1U) == 0) {
-            match = i + (uint32_t)INSTALL_ARCH_DEFAULT_VALUE_OFFSET;
-            if (++matches > 1U) return false;
+        if (bytes[i] == (uint8_t)pattern[0] &&
+            memcmp(bytes + i, pattern, sizeof(pattern) - 1U) == 0) {
+            if (!found) {
+                match = i + (uint32_t)INSTALL_ARCH_DEFAULT_VALUE_OFFSET;
+                found = true;
+            }
         }
     }
-    if (matches != 1U) return false;
+    if (!found) return false;
     *offset = match;
     return true;
 }
@@ -179,19 +183,64 @@ static void release_io_buffer(void) {
     }
 }
 
-static uint8_t expected_image_byte(uint32_t offset) {
-    if (offset == g_arch_default_offset) return g_target_arch ? '1' : '0';
-    return g_image[offset];
+/* Patch every GRUB config copy, including lines that cross a write-buffer boundary. */
+static void patch_architecture_defaults(uint32_t image_offset, uint32_t byte_count) {
+    static const char pattern[] = INSTALL_ARCH_DEFAULT_LINE;
+    const uint32_t line_bytes = (uint32_t)sizeof(pattern) - 1U;
+    const uint32_t value_offset = (uint32_t)INSTALL_ARCH_DEFAULT_VALUE_OFFSET;
+    const uint32_t image_end = image_offset + byte_count;
+    const uint32_t first_start = image_offset > value_offset
+        ? image_offset - value_offset : 0U;
+    uint32_t last_start = image_end - 1U;
+    const uint32_t max_start = g_image_size - line_bytes;
+    if (last_start > max_start) last_start = max_start;
+
+    for (uint32_t i = first_start; i <= last_start; ++i) {
+        if (g_image[i] == (uint8_t)pattern[0] &&
+            memcmp(g_image + i, pattern, line_bytes) == 0) {
+            const uint32_t patch_offset = i + value_offset;
+            if (patch_offset >= image_offset && patch_offset < image_end)
+                g_io_buffer[patch_offset - image_offset] = g_target_arch ? '1' : '0';
+        }
+    }
 }
 
 static bool verify_buffer(uint32_t image_offset, uint32_t byte_count,
                           const uint8_t* actual) {
+    static const char pattern[] = INSTALL_ARCH_DEFAULT_LINE;
+    const uint32_t line_bytes = (uint32_t)sizeof(pattern) - 1U;
+    const uint32_t value_offset = (uint32_t)INSTALL_ARCH_DEFAULT_VALUE_OFFSET;
     if (!actual || image_offset > g_image_size || byte_count > g_image_size - image_offset)
         return false;
-    for (uint32_t i = 0; i < byte_count; ++i) {
-        if (actual[i] != expected_image_byte(image_offset + i)) return false;
+
+    const uint32_t image_end = image_offset + byte_count;
+    const uint32_t first_start = image_offset > value_offset
+        ? image_offset - value_offset : 0U;
+    uint32_t last_start = image_end - 1U;
+    const uint32_t max_start = g_image_size - line_bytes;
+    if (last_start > max_start) last_start = max_start;
+
+    uint32_t verified_until = 0;
+    const uint8_t expected_default = g_target_arch ? '1' : '0';
+    for (uint32_t i = first_start; i <= last_start; ++i) {
+        if (g_image[i] != (uint8_t)pattern[0] ||
+            memcmp(g_image + i, pattern, line_bytes) != 0) {
+            continue;
+        }
+        const uint32_t patch_offset = i + value_offset;
+        if (patch_offset < image_offset || patch_offset >= image_end) continue;
+        const uint32_t relative_patch = patch_offset - image_offset;
+        if (relative_patch > verified_until &&
+            memcmp(actual + verified_until, g_image + image_offset + verified_until,
+                   relative_patch - verified_until) != 0) {
+            return false;
+        }
+        if (actual[relative_patch] != expected_default) return false;
+        verified_until = relative_patch + 1U;
     }
-    return true;
+    return verified_until == byte_count ||
+        memcmp(actual + verified_until, g_image + image_offset + verified_until,
+               byte_count - verified_until) == 0;
 }
 
 static void set_error(system_install_state_t state) {
@@ -338,7 +387,8 @@ static bool write_and_verify(uint32_t lba, uint32_t count, uint32_t image_offset
     for (uint32_t i = 0; i < bytes; ++i) {
         if (g_io_buffer[i] != 0) return false;
     }
-    for (uint32_t i = 0; i < bytes; ++i) g_io_buffer[i] = expected_image_byte(image_offset + i);
+    memcpy(g_io_buffer, g_image + image_offset, bytes);
+    patch_architecture_defaults(image_offset, bytes);
     if (ata_write_sectors(g_drive_index, lba, count, g_io_buffer) != ATA_STATUS_OK ||
         ata_read_sectors(g_drive_index, lba, count, g_io_buffer) != ATA_STATUS_OK) {
         return false;
