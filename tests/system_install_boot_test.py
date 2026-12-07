@@ -76,7 +76,7 @@ def wait_for_markers(process: subprocess.Popen[bytes], log: Path,
 def run_phase(command: list[str], log: Path, markers: tuple[str, ...],
               timeout: float, phase: str) -> str:
     stderr_path = log.with_suffix(".stderr")
-    with stderr_path.open("wb") as stderr:
+    with stderr_path.open("w+b") as stderr:
         process = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,

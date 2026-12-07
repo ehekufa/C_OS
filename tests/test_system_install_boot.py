@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
@@ -12,6 +13,7 @@ from system_install_boot_test import (
     PVD_ID_OFFSET,
     PVD_SECTOR,
     SECTOR_SIZE,
+    run_phase,
     set_installed_default_architecture,
     verify_installed_image,
 )
@@ -57,6 +59,20 @@ class SystemInstallBootHelpersTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "reserved C_OSFS data region"):
             verify_installed_image(self.disk, "x86_64")
+
+    def test_run_phase_preserves_qemu_stderr_when_boot_fails(self) -> None:
+        log = Path(self.temporary.name) / "qemu-serial.log"
+        command = [
+            sys.executable,
+            "-c",
+            "import sys; sys.stderr.write('simulated QEMU startup failure\\n'); sys.exit(7)",
+        ]
+
+        with self.assertRaises(RuntimeError) as failure:
+            run_phase(command, log, ("boot-ready",), 5, "mock boot")
+
+        self.assertIn("QEMU exited during mock boot", str(failure.exception))
+        self.assertIn("QEMU stderr:\nsimulated QEMU startup failure", str(failure.exception))
 
 
 if __name__ == "__main__":
