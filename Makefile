@@ -312,9 +312,12 @@ install-media:
 		PROCESS_BOOT_TEST=0 STORAGE_BOOT_TEST=0 VECTRAS_BOOT_TEST=0 SYSTEM_INSTALL_BOOT_TEST=0 kernel
 	@rm -rf $(INSTALL_IMAGE_STAGE)
 	@mkdir -p $(INSTALL_IMAGE_STAGE)/boot/grub
-	@cp $(INSTALL_KERNEL_I386) $(INSTALL_IMAGE_STAGE)/boot/kernel-i386.elf
-	@cp $(INSTALL_KERNEL_X86_64) $(INSTALL_IMAGE_STAGE)/boot/kernel-x86_64.elf
-	@cp iso/boot/grub/install-grub.cfg $(INSTALL_IMAGE_STAGE)/boot/grub/grub.cfg
+	@test -s "$(INSTALL_KERNEL_I386)" || { echo "error: missing i386 install kernel $(INSTALL_KERNEL_I386)"; exit 1; }
+	@test -s "$(INSTALL_KERNEL_X86_64)" || { echo "error: missing x86_64 install kernel $(INSTALL_KERNEL_X86_64)"; exit 1; }
+	@test -s "iso/boot/grub/install-grub.cfg" || { echo "error: missing install GRUB config"; exit 1; }
+	@cp -v "$(INSTALL_KERNEL_I386)" "$(INSTALL_IMAGE_STAGE)/boot/kernel-i386.elf"
+	@cp -v "$(INSTALL_KERNEL_X86_64)" "$(INSTALL_IMAGE_STAGE)/boot/kernel-x86_64.elf"
+	@install -v -D -m 0644 "$(CURDIR)/iso/boot/grub/install-grub.cfg" "$(CURDIR)/$(INSTALL_IMAGE_STAGE)/boot/grub/grub.cfg"
 	grub-mkrescue -o $(INSTALL_IMAGE_SOURCE) $(INSTALL_IMAGE_STAGE)
 	python3 tools/prepare_install_image.py --input $(INSTALL_IMAGE_SOURCE) --output $(INSTALL_IMAGE)
 
