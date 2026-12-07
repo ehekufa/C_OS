@@ -125,9 +125,13 @@ jobs:
             echo "Blank-disk install and BIOS/UEFI boot tests passed."
           else
             status=$?
-            diagnostics="$(grep -Ei 'fatal error:|error:|failed|failure|missing|not found|command not found|timeout|timed out|exception|traceback|qemu|install-serial|serial log|make: \*\*\*|Error [0-9]+' "$install_log" | tail -n 20 | tr -d '\r' || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(grep -Ev '^(gcc|g\+\+|ld) ' "$install_log" | tail -n 30 | tr -d '\r' || true)"
+            test_output="$(awk 'index($0, "python3 tests/system_install_boot_test.py") {capture=1; next} capture {print}' "$install_log" | tail -n 50 | tr -d '\r' || true)"
+            if [[ -n "$test_output" ]]; then
+              summary="$(printf '%s\n' "$test_output" | head -n 3)"
+              tail_output="$(printf '%s\n' "$test_output" | tail -n 8)"
+              diagnostics="$summary"$'\n[remaining test output omitted]\n'"$tail_output"
+            else
+              diagnostics="$(grep -Ev '^[[:space:]]*([^[:space:]]*/)?(gcc|g\+\+|ld)(-[0-9]+)? ' "$install_log" | tail -n 20 | tr -d '\r' || true)"
             fi
             diagnostics="${diagnostics: -3500}"
             diagnostics="${diagnostics//%/%25}"
