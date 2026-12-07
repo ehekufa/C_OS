@@ -42,8 +42,8 @@ def prepare(source: Path, destination: Path) -> None:
 
     if image[510:512] != b"\x55\xaa":
         raise ValueError("GRUB image is missing the hybrid MBR signature; it cannot be installed as a disk")
-    if image.count(ARCH_DEFAULT_LINE) != 1:
-        raise ValueError("installed GRUB config must contain exactly one 'set default=0' line")
+    if ARCH_DEFAULT_LINE not in image:
+        raise ValueError("installed GRUB config is missing the 'set default=0' line")
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(image)

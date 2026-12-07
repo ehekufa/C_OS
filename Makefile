@@ -319,6 +319,7 @@ $(KERNEL): $(OBJS) $(ARCH_LINKER)
 iso: $(ISO)
 
 install-media:
+	@test "$$(grep -Fxc 'set default=0' iso/boot/grub/install-grub.cfg || true)" = 1 || { echo "error: install GRUB config must contain exactly one 'set default=0' line"; exit 1; }
 	$(MAKE) ARCH=i386 BUILD_DIR=$(INSTALL_BUILD_ROOT)/kernels/i386 \
 		PROCESS_BOOT_TEST=0 STORAGE_BOOT_TEST=0 VECTRAS_BOOT_TEST=0 SYSTEM_INSTALL_BOOT_TEST=0 kernel
 	$(MAKE) ARCH=x86_64 BUILD_DIR=$(INSTALL_BUILD_ROOT)/kernels/x86_64 \

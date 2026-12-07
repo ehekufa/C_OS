@@ -69,7 +69,7 @@ class InstallImageTests(unittest.TestCase):
                 prepare(source, output)
             self.assertFalse(output.exists())
 
-    def test_rejects_invalid_pvd_and_ambiguous_architecture_default(self) -> None:
+    def test_rejects_invalid_pvd_and_missing_architecture_default(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "source.iso"
@@ -77,10 +77,21 @@ class InstallImageTests(unittest.TestCase):
             self.make_iso(source, valid_pvd=False)
             with self.assertRaisesRegex(ValueError, "primary volume descriptor"):
                 prepare(source, output)
-            self.make_iso(source, default_count=2)
-            with self.assertRaisesRegex(ValueError, "exactly one"):
+            self.make_iso(source, default_count=0)
+            with self.assertRaisesRegex(ValueError, "missing.*set default=0"):
                 prepare(source, output)
             self.assertFalse(output.exists())
+
+    def test_accepts_config_copy_embedded_multiple_times_by_grub(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.iso"
+            output = root / "install.img"
+            self.make_iso(source, default_count=2)
+
+            prepare(source, output)
+
+            self.assertEqual(output.read_bytes().count(ARCH_DEFAULT_LINE), 2)
 
 
 if __name__ == "__main__":
