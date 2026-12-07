@@ -125,7 +125,7 @@ jobs:
             echo "Blank-disk install and BIOS/UEFI boot tests passed."
           else
             status=$?
-            diagnostics="$(awk 'length($0) < 900 && $0 !~ /(gcc|g\+\+|ld) -m(32|64)/ { print }' "$install_log" | tail -n 20 | tr -d '\r' || true)"
+            diagnostics="$(grep -Ei 'system-install-(state-|ata-drive-|target-drive-|image-|preflight-failed|start-failed|failed|complete)|Timed out during|QEMU exited during|QEMU stderr:|make: \*\*\*' "$install_log" | awk 'length($0) < 900 { print }' | tail -n 8 | tr -d '\r' || true)"
             if [[ -z "$diagnostics" ]]; then
               log_lines="$(wc -l < "$install_log")"
               log_bytes="$(wc -c < "$install_log")"
