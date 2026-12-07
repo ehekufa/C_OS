@@ -20,8 +20,8 @@
 #include "vectras_boot_test.h"
 
 extern "C" {
-extern const uint16_t cos_gradient_wallpaper_rgb565_start[];
-extern const uint16_t cos_gradient_wallpaper_rgb565_end[];
+extern const uint16_t cos_wallpaper_rgb565_start[];
+extern const uint16_t cos_wallpaper_rgb565_end[];
 }
 
 SystemTheme g_theme = {
@@ -259,13 +259,21 @@ static const char* tr(const char* ru, const char* en) {
 }
 
 static uint32_t rgb(uint32_t c) { return c & 0x00FFFFFFU; }
-static uint32_t panel_bg() { return g_theme.dark_mode ? 0x171C26U : 0xE7EAF1U; }
+static uint32_t panel_bg() { return g_theme.dark_mode ? 0x1A2430U : 0xE9EDF3U; }
 static uint32_t text_primary() { return rgb(g_theme.text_color()); }
 static uint32_t text_secondary() { return rgb(g_theme.muted_text()); }
 static uint32_t accent() { return rgb(g_theme.accent_color()); }
 
 static bool point_in(int x, int y, int rx, int ry, int rw, int rh) {
     return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
+}
+
+static int window_control_x(const WindowState& window, int control) {
+    return window.x + 10 + control * 22;
+}
+
+static bool window_control_hit(const WindowState& window, int control, int x, int y) {
+    return point_in(x, y, window.x + 8 + control * 22, window.y + 3, 22, 38);
 }
 
 static const char* app_title(AppIconId id) {
@@ -660,22 +668,23 @@ static void toggle_maximize(int idx) {
 
 static void draw_wallpaper() {
     const int desktop_h = max_i(1, g_screen_h - PANEL_H);
-    const size_t wallpaper_pixels = (size_t)(cos_gradient_wallpaper_rgb565_end -
-                                              cos_gradient_wallpaper_rgb565_start);
+    const size_t wallpaper_pixels = (size_t)(cos_wallpaper_rgb565_end -
+                                              cos_wallpaper_rgb565_start);
     if (g_theme.wallpaper_idx == 0 && wallpaper_pixels == 1280U * 720U) {
-        cos_gfx::draw_rgb565(cos_gradient_wallpaper_rgb565_start, 1280, 720,
+        /* A softened Windows 11 wallpaper sprite, pre-tonemapped to RGB565. */
+        cos_gfx::draw_rgb565(cos_wallpaper_rgb565_start, 1280, 720,
                              0, 0, g_screen_w, desktop_h, true);
     } else {
         struct GradientPalette { uint32_t top, middle, bottom; };
         static const GradientPalette light_palettes[3] = {
-            {0xE18DCFU, 0x9D7EE1U, 0x4778C8U},
-            {0xB9A9E8U, 0x758DDBU, 0x3867B2U},
-            {0xC8DDF2U, 0x8BA8D9U, 0x3D5F9AU}
+            {0xB6A6B7U, 0x928EA8U, 0x657B98U},
+            {0xB6AEC9U, 0x969DB8U, 0x687F9DU},
+            {0xBAC8D6U, 0x91A5BAU, 0x637994U}
         };
         static const GradientPalette dark_palettes[3] = {
-            {0x41284EU, 0x302C67U, 0x173D6BU},
-            {0x392E59U, 0x283A69U, 0x173354U},
-            {0x26394EU, 0x243A65U, 0x172D4BU}
+            {0x3C3948U, 0x333A50U, 0x263B52U},
+            {0x393B4DU, 0x303D53U, 0x24374EU},
+            {0x2B3B4BU, 0x2B3F57U, 0x22354AU}
         };
         int palette_index = g_theme.wallpaper_idx - 1;
         if (palette_index < 0 || palette_index >= 3) palette_index = 0;
@@ -687,11 +696,11 @@ static void draw_wallpaper() {
                                         palette.bottom, half, true);
         const int bloom_x = g_screen_w * 3 / 4;
         const int bloom_y = desktop_h * 2 / 5;
-        cos_gfx::draw_circle(bloom_x, bloom_y, desktop_h / 2, 0x6678E9U, 22);
+        cos_gfx::draw_circle(bloom_x, bloom_y, desktop_h / 2, 0x7185A1U, 12);
         cos_gfx::draw_circle(bloom_x - desktop_h / 8, bloom_y + desktop_h / 12,
-                             desktop_h / 3, 0xC05BC9U, 20);
+                             desktop_h / 3, 0x9C8799U, 10);
         cos_gfx::draw_circle(bloom_x + desktop_h / 8, bloom_y - desktop_h / 12,
-                             desktop_h / 4, 0x39B9E8U, 24);
+                             desktop_h / 4, 0x78A6B0U, 12);
     }
 
     if (!g_theme.show_desktop_icons) return;
@@ -723,53 +732,38 @@ static void draw_window(int idx) {
     const bool active = idx == g_active_app;
     const uint32_t frame = rgb(g_theme.surface_color());
     const uint32_t title_bg = rgb(active ? g_theme.surface_raised() : g_theme.surface_high());
-    const uint32_t border = rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U);
+    const uint32_t border = rgb(g_theme.dark_mode ? 0xFF526074U : 0xFFCBD2DEU);
     const uint32_t title_fg = active ? text_primary() : text_secondary();
     const int radius = 12;
 
     cos_gfx::fill_round_rect({w.x + 3, w.y + 7, w.w, w.h}, radius,
-                             g_theme.dark_mode ? 0x05030AU : 0x17243AU, 70);
+                             g_theme.dark_mode ? 0x0A111BU : 0x23364AU, 64);
     cos_gfx::fill_round_rect({w.x, w.y, w.w, w.h}, radius, frame);
     cos_gfx::stroke_round_rect({w.x, w.y, w.w, w.h}, radius,
-                               active ? rgb(g_theme.dark_mode ? 0xFF777082U : 0xFFB8C0D0U) : border,
+                               active ? rgb(g_theme.dark_mode ? 0xFF71829AU : 0xFFAAB7C7U) : border,
                                1);
     cos_gfx::fill_round_rect({w.x + 1, w.y + 1, w.w - 2, WINDOW_TITLE_H + 4},
                              radius - 1, title_bg);
     cos_gfx::fill_rect({w.x + 1, w.y + WINDOW_TITLE_H - 7, w.w - 2, 12}, title_bg);
-    cos_gfx::draw_icon((cos_gfx::IconId)(idx + 1), w.x + 14, w.y + 10, 24);
-    cos_gfx::draw_text(w.x + 48, w.y + 13, app_title((AppIconId)idx), 14,
-                       title_fg, cos_gfx::FONT_MEDIUM);
 
-    const int control_w = 46;
-    const int close_x = w.x + w.w - control_w;
-    const int max_x = close_x - control_w;
-    const int min_x = max_x - control_w;
-    const int control_y = w.y + 2;
-    const int control_h = WINDOW_TITLE_H - 4;
-    const int center_y = control_y + control_h / 2;
-    const uint32_t glyph = title_fg;
-    const int control_x[3] = {min_x, max_x, close_x};
     for (int i = 0; i < 3; ++i) {
-        const bool hovered = point_in(g_mouse_x, g_mouse_y, control_x[i], control_y,
-                                      control_w, control_h);
-        if (hovered) {
-            const uint32_t hover_color = i == 2 ? 0xC42B1CU : rgb(g_theme.surface_highest());
-            cos_gfx::fill_round_rect({control_x[i] + 2, control_y + 2,
-                                      control_w - 4, control_h - 4}, 5,
-                                     hover_color, 255);
-        }
+        const bool hovered = window_control_hit(w, i, g_mouse_x, g_mouse_y);
+        const cos_gfx::SpriteId sprite = (cos_gfx::SpriteId)(
+            cos_gfx::SPRITE_WINDOW_CLOSE + i + (hovered ? 3 : 0));
+        cos_gfx::draw_sprite(sprite, window_control_x(w, i), w.y + 12, 20);
     }
-    const int min_cx = min_x + control_w / 2;
-    const int max_cx = max_x + control_w / 2;
-    const int close_cx = close_x + control_w / 2;
-    cos_gfx::draw_line(min_cx - 5, center_y + 4, min_cx + 5, center_y + 4, glyph, 1);
-    cos_gfx::stroke_round_rect({max_cx - 5, center_y - 5, 10, 10}, 1, glyph, 1);
-    const uint32_t close_glyph = point_in(g_mouse_x, g_mouse_y, close_x, control_y,
-                                          control_w, control_h) ? 0xFFFFFFU : glyph;
-    cos_gfx::draw_line(close_cx - 5, center_y - 5, close_cx + 5, center_y + 5,
-                       close_glyph, 1);
-    cos_gfx::draw_line(close_cx + 5, center_y - 5, close_cx - 5, center_y + 5,
-                       close_glyph, 1);
+
+    const int title_x = w.x + 114;
+    const int available_title_w = w.w - 126;
+    const char* title = app_title((AppIconId)idx);
+    int title_size = 14;
+    if (cos_gfx::text_width(title, title_size, cos_gfx::FONT_MEDIUM) > available_title_w) {
+        title = app_short_title((AppIconId)idx);
+        title_size = 12;
+    }
+    cos_gfx::draw_icon((cos_gfx::IconId)(idx + 1), w.x + 82, w.y + 10, 24);
+    cos_gfx::draw_text(title_x, w.y + 14, title, title_size,
+                       title_fg, cos_gfx::FONT_MEDIUM);
 
     int content_x = w.x + 1;
     int content_y = w.y + WINDOW_TITLE_H;
@@ -849,8 +843,8 @@ static void draw_menu() {
     int x, y, w, h;
     menu_bounds(&x, &y, &w, &h);
     const uint32_t surface = rgb(g_theme.surface_raised());
-    const uint32_t search_bg = rgb(g_theme.dark_mode ? 0xFF302D39U : 0xFFFFFFFFU);
-    const uint32_t outline = rgb(g_theme.dark_mode ? 0xFF514A5DU : 0xFFD7DBE4U);
+    const uint32_t search_bg = rgb(g_theme.surface_color());
+    const uint32_t outline = rgb(g_theme.outline());
     const uint32_t muted = text_secondary();
 
     cos_gfx::fill_round_rect({x + 4, y + 8, w, h}, MENU_RADIUS, 0x111725U, 84);
@@ -1094,9 +1088,9 @@ static const char* system_network_label() {
 }
 
 static uint32_t system_network_color() {
-    if (g_system_status.network_ready) return 0x32B981U;
-    if (g_system_status.network_available) return 0xD69B3CU;
-    return g_theme.dark_mode ? 0xFFAAA3B4U : 0xFF77727EU;
+    if (g_system_status.network_ready) return 0x5BA07AU;
+    if (g_system_status.network_available) return 0xB7965BU;
+    return rgb(g_theme.muted_text());
 }
 
 static const char* system_storage_label(storage_state_t state) {
@@ -1113,12 +1107,12 @@ static const char* system_storage_label(storage_state_t state) {
 }
 
 static uint32_t system_storage_color(storage_state_t state) {
-    if (state == STORAGE_STATE_MOUNTED) return 0x32B981U;
+    if (state == STORAGE_STATE_MOUNTED) return 0x5BA07AU;
     if (state == STORAGE_STATE_BLANK || state == STORAGE_STATE_UNSUPPORTED_DEVICE ||
-        state == STORAGE_STATE_UNRECOGNIZED) return 0xD69B3CU;
+        state == STORAGE_STATE_UNRECOGNIZED) return 0xB7965BU;
     if (state == STORAGE_STATE_IO_ERROR || state == STORAGE_STATE_NO_SPACE)
         return rgb(g_theme.error_color());
-    return g_theme.dark_mode ? 0xFFAAA3B4U : 0xFF77727EU;
+    return rgb(g_theme.muted_text());
 }
 
 static void format_uptime(uint32_t minutes, char* out, size_t out_size) {
@@ -1144,7 +1138,7 @@ static void draw_system_widget_card(int x, int y, int w, int h) {
     cos_gfx::fill_round_rect({x + 3, y + 5, w, h}, 14, 0x111725U, 56);
     cos_gfx::fill_round_rect({x, y, w, h}, 14, rgb(g_theme.surface_raised()), 242);
     cos_gfx::stroke_round_rect({x, y, w, h}, 14,
-                               rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U),
+                               rgb(g_theme.outline()),
                                1, 210);
     cos_gfx::fill_round_rect({x + pad, y + 12, 4, 14}, 2, accent());
     cos_gfx::draw_text(x + pad + 10, y + 13, tr("СИСТЕМА", "SYSTEM"), 10,
@@ -1225,7 +1219,7 @@ static void draw_quick_panel() {
     int x, y, w, h;
     quick_panel_bounds(&x, &y, &w, &h);
     const uint32_t panel = rgb(g_theme.surface_raised());
-    const uint32_t outline = rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U);
+    const uint32_t outline = rgb(g_theme.outline());
     cos_gfx::fill_round_rect({x + 4, y + 8, w, h}, 16, 0x111725U, 84);
     cos_gfx::fill_round_rect({x, y, w, h}, 16, panel, 248);
     cos_gfx::stroke_round_rect({x, y, w, h}, 16, outline, 1, 220);
@@ -1300,7 +1294,7 @@ static void draw_widgets_panel() {
     int x, y, w, h;
     widgets_panel_bounds(&x, &y, &w, &h);
     const uint32_t panel = rgb(g_theme.surface_raised());
-    const uint32_t outline = rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U);
+    const uint32_t outline = rgb(g_theme.outline());
     cos_gfx::fill_round_rect({x + 4, y + 8, w, h}, 16, 0x111725U, 84);
     cos_gfx::fill_round_rect({x, y, w, h}, 16, panel, 248);
     cos_gfx::stroke_round_rect({x, y, w, h}, 16, outline, 1, 220);
@@ -1379,7 +1373,7 @@ static void draw_desktop_widgets() {
             cos_gfx::fill_round_rect({x, y, w, h}, 14,
                                      rgb(g_theme.surface_raised()), 242);
             cos_gfx::stroke_round_rect({x, y, w, h}, 14,
-                                       rgb(g_theme.dark_mode ? 0xFF5D5968U : 0xFFD4D9E3U),
+                                       rgb(g_theme.outline()),
                                        1, 210);
             cos_gfx::fill_round_rect({x + 14, y + 11, 4, 13}, 2, accent());
             cos_gfx::draw_text(x + 24, y + 12,
@@ -1425,7 +1419,7 @@ static void draw_desktop_widgets() {
 static void draw_panel() {
     const int y = g_screen_h - PANEL_H;
     const uint32_t panel = panel_bg();
-    const uint32_t outline = rgb(g_theme.dark_mode ? 0xFF4C5363U : 0xFFD6DCE6U);
+    const uint32_t outline = rgb(g_theme.outline());
     const int btn_y = y + 11;
     cos_gfx::fill_rect({0, y, g_screen_w, PANEL_H}, panel, 224);
     cos_gfx::draw_line(0, y, g_screen_w, y, outline, 1, 180);
@@ -1449,7 +1443,7 @@ static void draw_panel() {
     const int search_w = taskbar_search_width();
     const bool search_hover = point_in(g_mouse_x, g_mouse_y, search_x, btn_y,
                                        search_w, 46);
-    const uint32_t search_bg = rgb(g_theme.dark_mode ? 0xFF303644U : 0xFFF3F4F8U);
+    const uint32_t search_bg = rgb(g_theme.surface_high());
     cos_gfx::fill_round_rect({search_x, btn_y + 3, search_w, 40}, 12,
                              search_bg, search_hover ? 255 : 232);
     cos_gfx::stroke_round_rect({search_x, btn_y + 3, search_w, 40}, 12,
@@ -1524,7 +1518,7 @@ static void draw_panel() {
         cos_gfx::fill_round_rect({tray_x, btn_y, tray_w, tray_h}, 11,
                                  rgb(g_theme.surface_high()), 190);
 
-    const uint32_t net_color = network_is_ready() ? 0x32D583U : 0xFF8B8BU;
+    const uint32_t net_color = network_is_ready() ? 0x5BA07AU : text_secondary();
     cos_gfx::draw_circle(tray_x + 16, btn_y + 23, 6, net_color);
     cos_gfx::draw_circle(tray_x + 16, btn_y + 23, 2, panel);
     cos_gfx::draw_text(tray_x + 31, btn_y + 16,
@@ -1653,7 +1647,7 @@ static void invalidate_clock() {
 }
 
 static void invalidate_pointer_at(int x, int y) {
-    cos_gfx::invalidate({x - 3, y - 3, 32, 34});
+    cos_gfx::invalidate({x - 2, y - 2, 28, 28});
 }
 
 static void invalidate_hover_at(int x, int y) {
@@ -2054,17 +2048,13 @@ static bool handle_window_click(int x, int y) {
         WindowState& w = g_windows[idx];
         if (!w.open || w.minimized || !point_in(x, y, w.x, w.y, w.w, w.h)) continue;
         if (g_active_app != idx) bring_to_front(idx);
-        const int control_w = 46;
-        int close_x = w.x + w.w - control_w;
-        int max_x = close_x - control_w;
-        int min_x = max_x - control_w;
         if (y < w.y + WINDOW_TITLE_H) {
-            if (point_in(x, y, close_x, w.y + 2, control_w, WINDOW_TITLE_H - 4)) {
+            if (window_control_hit(w, 0, x, y)) {
                 close_window(idx);
-            } else if (point_in(x, y, max_x, w.y + 2, control_w, WINDOW_TITLE_H - 4)) {
-                toggle_maximize(idx);
-            } else if (point_in(x, y, min_x, w.y + 2, control_w, WINDOW_TITLE_H - 4)) {
+            } else if (window_control_hit(w, 1, x, y)) {
                 minimize_window(idx);
+            } else if (window_control_hit(w, 2, x, y)) {
+                toggle_maximize(idx);
             } else {
                 const uint32_t now = pit_get_ticks();
                 int click_dx = x - g_last_title_click_x;
@@ -2202,10 +2192,38 @@ static void handle_mouse_press(int x, int y) {
     g_quick_open = false;
 }
 
+static void move_dragged_window_to(int x, int y) {
+    if (g_drag_app < 0 || g_drag_app >= APP_COUNT) return;
+    WindowState& window = g_windows[g_drag_app];
+    if (!window.open || window.minimized) return;
+
+    const int old_x = window.x;
+    const int old_y = window.y;
+    const int old_w = window.w;
+    const int old_h = window.h;
+    int next_x = x - g_drag_dx;
+    int next_y = y - g_drag_dy;
+    if (next_x < -window.w + 90) next_x = -window.w + 90;
+    if (next_x > g_screen_w - 90) next_x = g_screen_w - 90;
+    if (next_y < 4) next_y = 4;
+    if (next_y > g_screen_h - PANEL_H - 52)
+        next_y = g_screen_h - PANEL_H - 52;
+    window.x = next_x;
+    window.y = next_y;
+
+    if (window.x != old_x || window.y != old_y) {
+        g_drag_moved = true;
+        invalidate_window_at(old_x, old_y, old_w, old_h);
+        invalidate_window_at(window.x, window.y, window.w, window.h);
+    }
+}
+
 static void handle_mouse() {
     mouse_state_t state;
     mouse_get_state(&state);
-    bool moved = state.x != g_mouse_x || state.y != g_mouse_y;
+    const bool down = (state.buttons & MOUSE_LEFT) != 0;
+    const bool was_down = (g_previous_buttons & MOUSE_LEFT) != 0;
+    const bool moved = state.x != g_mouse_x || state.y != g_mouse_y;
     if (moved) {
         const int old_mouse_x = g_mouse_x;
         const int old_mouse_y = g_mouse_y;
@@ -2221,26 +2239,12 @@ static void handle_mouse() {
         }
         invalidate_hover_at(old_mouse_x, old_mouse_y);
         invalidate_hover_at(g_mouse_x, g_mouse_y);
-        if (g_drag_app >= 0 && (state.buttons & MOUSE_LEFT)) {
-            WindowState& w = g_windows[g_drag_app];
-            const int old_x = w.x;
-            const int old_y = w.y;
-            const int old_w = w.w;
-            const int old_h = w.h;
-            int nx = state.x - g_drag_dx;
-            int ny = state.y - g_drag_dy;
-            if (nx < -w.w + 90) nx = -w.w + 90;
-            if (nx > g_screen_w - 90) nx = g_screen_w - 90;
-            if (ny < 4) ny = 4;
-            if (ny > g_screen_h - PANEL_H - 52) ny = g_screen_h - PANEL_H - 52;
-            w.x = nx; w.y = ny;
-            if (w.x != old_x || w.y != old_y) {
-                g_drag_moved = true;
-                invalidate_window_at(old_x, old_y, old_w, old_h);
-                invalidate_window_at(w.x, w.y, w.w, w.h);
-            }
-        }
     }
+
+    /* Apply the final packet too: PS/2 may report the release and last delta together. */
+    if (g_drag_app >= 0 && (down || was_down))
+        move_dragged_window_to(state.x, state.y);
+
     if (state.scroll_delta && g_active_app >= 0) {
         WindowState& w = g_windows[g_active_app];
         if (!w.minimized && point_in(state.x, state.y, w.x + 1, w.y + WINDOW_TITLE_H,
@@ -2252,8 +2256,6 @@ static void handle_mouse() {
             invalidate_window(g_active_app);
         }
     }
-    bool down = (state.buttons & MOUSE_LEFT) != 0;
-    bool was_down = (g_previous_buttons & MOUSE_LEFT) != 0;
     if (down && !was_down) {
         bool menu_was_open = g_menu_open;
         bool quick_was_open = g_quick_open;

@@ -38,6 +38,21 @@ enum IconId : uint8_t {
     ICON_COUNT
 };
 
+/* Fixed 32x32 RGBA frames in gui/assets/runtime/cos_ui_sprites.rgba. */
+enum SpriteId : uint8_t {
+    SPRITE_CURSOR_ARROW = 0,
+    SPRITE_CURSOR_HAND,
+    SPRITE_CURSOR_WAIT_0,
+    SPRITE_CURSOR_WAIT_7 = SPRITE_CURSOR_WAIT_0 + 7,
+    SPRITE_WINDOW_CLOSE,
+    SPRITE_WINDOW_MINIMIZE,
+    SPRITE_WINDOW_MAXIMIZE,
+    SPRITE_WINDOW_CLOSE_HOVER,
+    SPRITE_WINDOW_MINIMIZE_HOVER,
+    SPRITE_WINDOW_MAXIMIZE_HOVER,
+    SPRITE_COUNT
+};
+
 /* Direct framebuffer rasterizer; callers own scene state and submit dirty areas. */
 bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
           uint32_t bits_per_pixel, bool bgr_layout);
@@ -67,6 +82,7 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
 int text_width(const char* utf8, int pixel_size, FontFace face = FONT_REGULAR);
 int font_line_height(int pixel_size, FontFace face = FONT_REGULAR);
 void draw_icon(IconId icon, int x, int y, int size);
+void draw_sprite(SpriteId sprite, int x, int y, int size);
 void draw_pointer(int x, int y, PointerShape shape = POINTER_ARROW,
                   uint32_t rgb = 0xFFFFFFU);
 

@@ -8,6 +8,10 @@
 extern "C" {
 extern const uint8_t cos_start_logo_32_start[];
 extern const uint8_t cos_start_logo_32_end[];
+extern const uint8_t cos_app_icons_rgba_start[];
+extern const uint8_t cos_app_icons_rgba_end[];
+extern const uint8_t cos_ui_sprites_rgba_start[];
+extern const uint8_t cos_ui_sprites_rgba_end[];
 extern const uint8_t font_ubuntu_regular_start[];
 extern const uint8_t font_ubuntu_regular_end[];
 extern const uint8_t font_ubuntu_medium_start[];
@@ -71,7 +75,9 @@ static FontFaceData g_fonts[3];
 static GlyphEntry g_glyphs[GLYPH_CACHE_MAX];
 static uint32_t g_glyph_stamp;
 static IconSurface g_icons[ICON_COUNT];
+static IconSurface g_ui_sprites[SPRITE_COUNT];
 static bool g_icons_ready;
+static bool g_ui_sprites_ready;
 static bool g_ready;
 
 static int max_i(int a, int b) { return a > b ? a : b; }
@@ -303,183 +309,51 @@ static void raw_clear(uint32_t rgb) {
     }
 }
 
-static uint32_t icon_rgba(uint32_t rgb, uint8_t alpha = 255) {
-    return ((uint32_t)alpha << 24) | (rgb & 0x00FFFFFFU);
-}
-
-static void icon_pixel(IconSurface* s, int x, int y, uint32_t color) {
-    if (x < 0 || y < 0 || x >= ICON_SIDE || y >= ICON_SIDE) return;
-    s->pixel[y * ICON_SIDE + x] = color;
-}
-
-static void icon_circle(IconSurface* s, int cx, int cy, int radius, uint32_t color) {
-    int rr = radius * radius;
-    for (int y = max_i(0, cy - radius); y <= min_i(ICON_SIDE - 1, cy + radius); ++y) {
-        for (int x = max_i(0, cx - radius); x <= min_i(ICON_SIDE - 1, cx + radius); ++x) {
-            int dx = x - cx, dy = y - cy;
-            if (dx * dx + dy * dy <= rr) icon_pixel(s, x, y, color);
-        }
+static bool load_rgba_surface(IconSurface* surface, const uint8_t* rgba) {
+    if (!surface || !rgba) return false;
+    for (int i = 0; i < ICON_SIDE * ICON_SIDE; ++i) {
+        const uint8_t* pixel = rgba + i * 4;
+        surface->pixel[i] = ((uint32_t)pixel[3] << 24) |
+                            ((uint32_t)pixel[0] << 16) |
+                            ((uint32_t)pixel[1] << 8) | pixel[2];
     }
-}
-
-static void icon_ring(IconSurface* s, int cx, int cy, int radius, int thickness, uint32_t color) {
-    int outer = radius * radius;
-    int inner_radius = radius - thickness;
-    int inner = inner_radius > 0 ? inner_radius * inner_radius : 0;
-    for (int y = max_i(0, cy - radius); y <= min_i(ICON_SIDE - 1, cy + radius); ++y) {
-        for (int x = max_i(0, cx - radius); x <= min_i(ICON_SIDE - 1, cx + radius); ++x) {
-            int dx = x - cx, dy = y - cy;
-            int d = dx * dx + dy * dy;
-            if (d <= outer && d >= inner) icon_pixel(s, x, y, color);
-        }
-    }
-}
-
-static void icon_line(IconSurface* s, int x0, int y0, int x1, int y1,
-                      uint32_t color, int thickness = 2) {
-    int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
-    int sx = x0 < x1 ? 1 : -1;
-    int dy = y1 >= y0 ? y0 - y1 : y1 - y0;
-    int sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-    while (true) {
-        icon_circle(s, x0, y0, thickness / 2, color);
-        if (x0 == x1 && y0 == y1) break;
-        int e2 = err * 2;
-        if (e2 >= dy) { err += dy; x0 += sx; }
-        if (e2 <= dx) { err += dx; y0 += sy; }
-    }
-}
-
-static void icon_round_box(IconSurface* s, int x, int y, int w, int h,
-                           int radius, uint32_t color) {
-    for (int py = max_i(0, y); py < min_i(ICON_SIDE, y + h); ++py) {
-        for (int px = max_i(0, x); px < min_i(ICON_SIDE, x + w); ++px) {
-            int cx = px < x + radius ? x + radius :
-                     (px >= x + w - radius ? x + w - radius - 1 : px);
-            int cy = py < y + radius ? y + radius :
-                     (py >= y + h - radius ? y + h - radius - 1 : py);
-            int dx = px - cx, dy = py - cy;
-            if ((px >= x + radius && px < x + w - radius) ||
-                (py >= y + radius && py < y + h - radius) ||
-                dx * dx + dy * dy <= radius * radius) {
-                icon_pixel(s, px, py, color);
-            }
-        }
-    }
+    return true;
 }
 
 static bool load_start_logo(IconSurface* surface) {
     if (!surface || (size_t)(cos_start_logo_32_end - cos_start_logo_32_start) !=
                     ICON_SIDE * ICON_SIDE * 4U) return false;
-    for (int i = 0; i < ICON_SIDE * ICON_SIDE; ++i) {
-        const uint8_t* px = cos_start_logo_32_start + i * 4;
-        surface->pixel[i] = ((uint32_t)px[3] << 24) | ((uint32_t)px[0] << 16) |
-                            ((uint32_t)px[1] << 8) | px[2];
+    return load_rgba_surface(surface, cos_start_logo_32_start);
+}
+
+static bool load_icon_cache() {
+    const size_t frame_bytes = ICON_SIDE * ICON_SIDE * 4U;
+    const size_t atlas_bytes = (size_t)(cos_app_icons_rgba_end -
+                                        cos_app_icons_rgba_start);
+    if (atlas_bytes != (size_t)(ICON_COUNT - 1) * frame_bytes ||
+        !load_start_logo(&g_icons[ICON_START])) return false;
+
+    for (int i = 1; i < ICON_COUNT; ++i) {
+        if (!load_rgba_surface(&g_icons[i],
+                               cos_app_icons_rgba_start + (size_t)(i - 1) * frame_bytes))
+            return false;
     }
+    g_icons_ready = true;
     return true;
 }
 
-static void build_icon_cache() {
-    static const uint32_t tile[ICON_COUNT] = {
-        0x38204DU, 0x643A8AU, 0x2F6FADU, 0x386AC2U, 0x63357DU,
-        0x8C376FU, 0x42579FU, 0x655481U, 0x29253EU, 0x3D66A5U
-    };
-    for (int i = 0; i < ICON_COUNT; ++i) {
-        IconSurface* s = &g_icons[i];
-        for (int p = 0; p < ICON_SIDE * ICON_SIDE; ++p) s->pixel[p] = 0;
-        if (i == ICON_START && load_start_logo(s)) continue;
-        /* Use a single flat vector family for application icons. */
-        icon_circle(s, 16, 16, 15, icon_rgba(tile[i]));
-        uint32_t white = icon_rgba(0xFFF7FFU);
-        uint32_t dark = icon_rgba(0x1B1830U);
-        switch ((IconId)i) {
-            case ICON_START:
-                /* C_OS orbit mark: a violet ring with cyan and rose satellites. */
-                icon_circle(s, 16, 16, 11, icon_rgba(0xD18CFFU));
-                icon_circle(s, 16, 16, 7, icon_rgba(tile[i]));
-                icon_round_box(s, 18, 9, 14, 15, 5, icon_rgba(tile[i]));
-                icon_circle(s, 22, 16, 3, icon_rgba(0x64D5F2U));
-                icon_circle(s, 13, 16, 2, white);
-                icon_circle(s, 10, 8, 2, icon_rgba(0xFF91D7U));
-                break;
-            case ICON_SHOWCASE:
-                icon_circle(s, 16, 16, 10, icon_rgba(0x75D7F0U));
-                icon_circle(s, 16, 16, 7, icon_rgba(tile[i]));
-                icon_ring(s, 16, 16, 5, 1, white);
-                icon_line(s, 16, 8, 16, 24, white, 2);
-                icon_circle(s, 23, 10, 2, icon_rgba(0xFF91D7U));
-                break;
-            case ICON_BROWSER:
-                icon_circle(s, 16, 16, 11, icon_rgba(0xEAF9FFU));
-                icon_ring(s, 16, 16, 9, 2, icon_rgba(0x3954AEU));
-                icon_line(s, 7, 16, 25, 16, icon_rgba(0x3954AEU), 2);
-                icon_line(s, 11, 8, 21, 24, icon_rgba(0xE46BC1U), 3);
-                break;
-            case ICON_FILES:
-                icon_round_box(s, 6, 11, 21, 15, 3, icon_rgba(0x9BE9FFU));
-                icon_round_box(s, 7, 8, 10, 6, 2, icon_rgba(0xD4F7FFU));
-                icon_line(s, 9, 17, 24, 17, icon_rgba(0x29528AU), 1);
-                break;
-            case ICON_MUSIC:
-                icon_line(s, 13, 7, 23, 5, white, 2);
-                icon_line(s, 23, 5, 23, 21, white, 2);
-                icon_line(s, 13, 9, 13, 24, white, 2);
-                icon_circle(s, 10, 24, 4, white);
-                icon_circle(s, 20, 21, 4, white);
-                icon_circle(s, 10, 24, 2, icon_rgba(0x6E4AA6U));
-                icon_circle(s, 20, 21, 2, icon_rgba(0x6E4AA6U));
-                break;
-            case ICON_EDITOR:
-                icon_round_box(s, 8, 5, 17, 22, 3, white);
-                icon_line(s, 11, 11, 21, 11, icon_rgba(0x7650B5U), 1);
-                icon_line(s, 11, 16, 21, 16, icon_rgba(0x7650B5U), 1);
-                icon_line(s, 11, 21, 19, 21, icon_rgba(0x7650B5U), 1);
-                break;
-            case ICON_STORE:
-                icon_round_box(s, 7, 12, 19, 15, 3, white);
-                icon_line(s, 11, 14, 11, 9, icon_rgba(0xA5E8F6U), 2);
-                icon_line(s, 22, 14, 22, 9, icon_rgba(0xA5E8F6U), 2);
-                icon_line(s, 11, 9, 22, 9, icon_rgba(0xA5E8F6U), 2);
-                break;
-            case ICON_SETTINGS:
-                icon_circle(s, 16, 16, 10, icon_rgba(0xDDD4F3U));
-                icon_circle(s, 16, 16, 4, icon_rgba(tile[i]));
-                for (int k = 0; k < 8; ++k) {
-                    int ax = 16, ay = 16;
-                    int bx = 16, by = 4;
-                    switch (k) {
-                        case 0: bx = 16; by = 3; break;
-                        case 1: bx = 25; by = 7; break;
-                        case 2: bx = 29; by = 16; break;
-                        case 3: bx = 25; by = 25; break;
-                        case 4: bx = 16; by = 29; break;
-                        case 5: bx = 7; by = 25; break;
-                        case 6: bx = 3; by = 16; break;
-                        default: bx = 7; by = 7; break;
-                    }
-                    icon_line(s, ax, ay, bx, by, white, 3);
-                }
-                icon_circle(s, 16, 16, 4, icon_rgba(tile[i]));
-                break;
-            case ICON_TERMINAL:
-                icon_round_box(s, 5, 7, 22, 18, 3, dark);
-                icon_line(s, 9, 12, 13, 16, white, 2);
-                icon_line(s, 13, 16, 9, 20, white, 2);
-                icon_line(s, 16, 20, 22, 20, icon_rgba(0x75D7F0U), 2);
-                break;
-            case ICON_MONITOR:
-                icon_round_box(s, 5, 6, 22, 16, 3, icon_rgba(0xEFF8FFU));
-                icon_line(s, 9, 18, 13, 14, icon_rgba(0x3477C7U), 2);
-                icon_line(s, 13, 14, 17, 17, icon_rgba(0x3477C7U), 2);
-                icon_line(s, 17, 17, 23, 10, icon_rgba(0x3477C7U), 2);
-                icon_line(s, 16, 22, 16, 27, white, 2);
-                icon_line(s, 10, 27, 22, 27, white, 2);
-                break;
-            default: break;
-        }
+static bool load_ui_sprite_cache() {
+    const size_t atlas_bytes = (size_t)(cos_ui_sprites_rgba_end -
+                                        cos_ui_sprites_rgba_start);
+    if (atlas_bytes != sizeof(g_ui_sprites)) return false;
+    for (int i = 0; i < SPRITE_COUNT; ++i) {
+        if (!load_rgba_surface(&g_ui_sprites[i],
+                               cos_ui_sprites_rgba_start +
+                               (size_t)i * ICON_SIDE * ICON_SIDE * 4U))
+            return false;
     }
-    g_icons_ready = true;
+    g_ui_sprites_ready = true;
+    return true;
 }
 
 static uint32_t utf8_next(const char*& p) {
@@ -588,21 +462,21 @@ static float kerning(FontFace face, int pixel_size, uint32_t left, uint32_t righ
     return scale * (float)stbtt_GetCodepointKernAdvance(&f->info, (int)left, (int)right);
 }
 
-static void draw_wallpaper_icon_pixel(int x, int y, uint32_t rgba) {
+static void draw_rgba_surface_pixel(int x, int y, uint32_t rgba) {
     uint8_t alpha = (uint8_t)(rgba >> 24);
     put_pixel(x, y, rgba & 0x00FFFFFFU, alpha);
 }
 
-static uint32_t icon_lerp_q16(uint32_t a, uint32_t b, uint32_t t) {
+static uint32_t surface_lerp_q16(uint32_t a, uint32_t b, uint32_t t) {
     const uint32_t inverse = 65536U - t;
     return (a * inverse + b * t + 32768U) >> 16;
 }
 
-static uint32_t icon_premultiply(uint32_t channel, uint32_t alpha) {
+static uint32_t surface_premultiply(uint32_t channel, uint32_t alpha) {
     return (channel * alpha + 127U) / 255U;
 }
 
-static uint32_t sample_icon_bilinear(const IconSurface* surface,
+static uint32_t sample_surface_bilinear(const IconSurface* surface,
                                      uint32_t x_q16, uint32_t y_q16) {
     const int x0 = (int)(x_q16 >> 16);
     const int y0 = (int)(y_q16 >> 16);
@@ -617,37 +491,56 @@ static uint32_t sample_icon_bilinear(const IconSurface* surface,
 
     const uint32_t a00 = p00 >> 24, a10 = p10 >> 24;
     const uint32_t a01 = p01 >> 24, a11 = p11 >> 24;
-    const uint32_t alpha_top = icon_lerp_q16(a00, a10, fx);
-    const uint32_t alpha_bottom = icon_lerp_q16(a01, a11, fx);
-    const uint32_t alpha = icon_lerp_q16(alpha_top, alpha_bottom, fy);
+    const uint32_t alpha_top = surface_lerp_q16(a00, a10, fx);
+    const uint32_t alpha_bottom = surface_lerp_q16(a01, a11, fx);
+    const uint32_t alpha = surface_lerp_q16(alpha_top, alpha_bottom, fy);
     if (!alpha) return 0;
 
-    const uint32_t r_top = icon_lerp_q16(
-        icon_premultiply((p00 >> 16) & 255U, a00),
-        icon_premultiply((p10 >> 16) & 255U, a10), fx);
-    const uint32_t r_bottom = icon_lerp_q16(
-        icon_premultiply((p01 >> 16) & 255U, a01),
-        icon_premultiply((p11 >> 16) & 255U, a11), fx);
-    const uint32_t g_top = icon_lerp_q16(
-        icon_premultiply((p00 >> 8) & 255U, a00),
-        icon_premultiply((p10 >> 8) & 255U, a10), fx);
-    const uint32_t g_bottom = icon_lerp_q16(
-        icon_premultiply((p01 >> 8) & 255U, a01),
-        icon_premultiply((p11 >> 8) & 255U, a11), fx);
-    const uint32_t b_top = icon_lerp_q16(
-        icon_premultiply(p00 & 255U, a00),
-        icon_premultiply(p10 & 255U, a10), fx);
-    const uint32_t b_bottom = icon_lerp_q16(
-        icon_premultiply(p01 & 255U, a01),
-        icon_premultiply(p11 & 255U, a11), fx);
+    const uint32_t r_top = surface_lerp_q16(
+        surface_premultiply((p00 >> 16) & 255U, a00),
+        surface_premultiply((p10 >> 16) & 255U, a10), fx);
+    const uint32_t r_bottom = surface_lerp_q16(
+        surface_premultiply((p01 >> 16) & 255U, a01),
+        surface_premultiply((p11 >> 16) & 255U, a11), fx);
+    const uint32_t g_top = surface_lerp_q16(
+        surface_premultiply((p00 >> 8) & 255U, a00),
+        surface_premultiply((p10 >> 8) & 255U, a10), fx);
+    const uint32_t g_bottom = surface_lerp_q16(
+        surface_premultiply((p01 >> 8) & 255U, a01),
+        surface_premultiply((p11 >> 8) & 255U, a11), fx);
+    const uint32_t b_top = surface_lerp_q16(
+        surface_premultiply(p00 & 255U, a00),
+        surface_premultiply(p10 & 255U, a10), fx);
+    const uint32_t b_bottom = surface_lerp_q16(
+        surface_premultiply(p01 & 255U, a01),
+        surface_premultiply(p11 & 255U, a11), fx);
 
-    const uint32_t red_premultiplied = icon_lerp_q16(r_top, r_bottom, fy);
-    const uint32_t green_premultiplied = icon_lerp_q16(g_top, g_bottom, fy);
-    const uint32_t blue_premultiplied = icon_lerp_q16(b_top, b_bottom, fy);
+    const uint32_t red_premultiplied = surface_lerp_q16(r_top, r_bottom, fy);
+    const uint32_t green_premultiplied = surface_lerp_q16(g_top, g_bottom, fy);
+    const uint32_t blue_premultiplied = surface_lerp_q16(b_top, b_bottom, fy);
     const uint32_t red = min_i(255, (int)((red_premultiplied * 255U + alpha / 2U) / alpha));
     const uint32_t green = min_i(255, (int)((green_premultiplied * 255U + alpha / 2U) / alpha));
     const uint32_t blue = min_i(255, (int)((blue_premultiplied * 255U + alpha / 2U) / alpha));
     return (alpha << 24) | (red << 16) | (green << 8) | blue;
+}
+
+static void draw_surface(const IconSurface* surface, int x, int y, int size) {
+    if (!surface || !g_fb || size <= 0) return;
+    const uint32_t source_max_q16 = (ICON_SIDE - 1U) << 16;
+    const uint32_t source_center_q16 = source_max_q16 / 2U;
+    const uint32_t step_q16 = size > 1
+        ? source_max_q16 / (uint32_t)(size - 1) : 0U;
+    for (int dy = 0; dy < size; ++dy) {
+        const uint32_t sy_q16 = size == 1 ? source_center_q16 :
+            (dy == size - 1 ? source_max_q16 : (uint32_t)dy * step_q16);
+        uint32_t sx_q16 = size == 1 ? source_center_q16 : 0U;
+        for (int dx = 0; dx < size; ++dx) {
+            if (size > 1 && dx == size - 1) sx_q16 = source_max_q16;
+            const uint32_t pixel = sample_surface_bilinear(surface, sx_q16, sy_q16);
+            if (pixel >> 24) draw_rgba_surface_pixel(x + dx, y + dy, pixel);
+            sx_q16 += step_q16;
+        }
+    }
 }
 
 } // namespace
@@ -680,6 +573,7 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
     memset(g_glyphs, 0, sizeof(g_glyphs));
     g_glyph_stamp = 0;
     g_icons_ready = false;
+    g_ui_sprites_ready = false;
 
     size_t regular_size = (size_t)(font_ubuntu_regular_end - font_ubuntu_regular_start);
     size_t medium_size = (size_t)(font_ubuntu_medium_end - font_ubuntu_medium_start);
@@ -687,9 +581,8 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
     bool fonts_ok = font_init(&g_fonts[FONT_REGULAR], font_ubuntu_regular_start, regular_size) &&
                     font_init(&g_fonts[FONT_MEDIUM], font_ubuntu_medium_start, medium_size) &&
                     font_init(&g_fonts[FONT_MONO], font_ubuntu_mono_start, mono_size);
-    if (!fonts_ok) return false;
+    if (!fonts_ok || !load_icon_cache() || !load_ui_sprite_cache()) return false;
 
-    build_icon_cache();
     raw_clear(0x08172BU);
     g_ready = true;
     invalidate_all();
@@ -1070,85 +963,24 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
 
 void draw_icon(IconId icon, int x, int y, int size) {
     if (!g_icons_ready || icon >= ICON_COUNT || size <= 0) return;
-    const IconSurface* surface = &g_icons[(int)icon];
-    const uint32_t source_max_q16 = (ICON_SIDE - 1U) << 16;
-    const uint32_t source_center_q16 = source_max_q16 / 2U;
-    const uint32_t step_q16 = size > 1
-        ? source_max_q16 / (uint32_t)(size - 1) : 0U;
-    for (int dy = 0; dy < size; ++dy) {
-        const uint32_t sy_q16 = size == 1 ? source_center_q16 :
-            (dy == size - 1 ? source_max_q16 : (uint32_t)dy * step_q16);
-        uint32_t sx_q16 = size == 1 ? source_center_q16 : 0U;
-        for (int dx = 0; dx < size; ++dx) {
-            if (size > 1 && dx == size - 1) sx_q16 = source_max_q16;
-            const uint32_t pixel = sample_icon_bilinear(surface, sx_q16, sy_q16);
-            if (pixel >> 24) draw_wallpaper_icon_pixel(x + dx, y + dy, pixel);
-            sx_q16 += step_q16;
-        }
-    }
+    draw_surface(&g_icons[(int)icon], x, y, size);
 }
 
-static bool hand_pixel(const uint16_t* rows, int row_count, int x, int y) {
-    return rows && x >= 0 && x < 16 && y >= 0 && y < row_count &&
-           (rows[y] & (1U << x)) != 0;
-}
-
-static void draw_arrow_pointer(int x, int y, uint32_t color) {
-    const int points[13][2] = {
-        {0,0},{0,17},{4,13},{8,21},{11,20},{7,12},{14,12},{0,0},
-        {1,2},{1,14},{4,10},{7,18},{9,17}
-    };
-    for (int i = 0; i < 7; ++i) draw_line(x + points[i][0], y + points[i][1],
-                                          x + points[i + 1][0], y + points[i + 1][1],
-                                          0x0B1522U, 3, 255);
-    for (int i = 8; i < 12; ++i) draw_line(x + points[i][0], y + points[i][1],
-                                           x + points[i + 1][0], y + points[i + 1][1],
-                                           color, 2, 255);
-    draw_line(x + 0, y + 0, x + 0, y + 17, color, 1, 255);
-    draw_line(x + 0, y + 17, x + 4, y + 13, color, 1, 255);
-}
-
-static void draw_hand_pointer(int x, int y, uint32_t color) {
-    static const uint16_t hand_rows[22] = {
-        0x01C0, 0x01C0, 0x01C0, 0x01C0, 0x01C0, 0x01C0,
-        0x01C0, 0x01C0, 0x01C0, 0x01C0, 0x03E0, 0x07F0,
-        0x0FFE, 0x0FFF, 0x1FFF, 0x1FFF, 0x1FFE, 0x0FFC,
-        0x07F8, 0x03F0, 0x01E0, 0x00C0
-    };
-    for (int row = 0; row < 22; ++row) {
-        for (int col = 0; col < 16; ++col) {
-            if (!hand_pixel(hand_rows, 22, col, row)) continue;
-            bool edge = !hand_pixel(hand_rows, 22, col - 1, row) ||
-                        !hand_pixel(hand_rows, 22, col + 1, row) ||
-                        !hand_pixel(hand_rows, 22, col, row - 1) ||
-                        !hand_pixel(hand_rows, 22, col, row + 1);
-            fill_rect({x + col, y + row, 1, 1}, edge ? 0x11101AU : color);
-        }
-    }
-}
-
-static void draw_wait_pointer(int x, int y, uint32_t color) {
-    static const int dx[8] = {0, 6, 9, 6, 0, -6, -9, -6};
-    static const int dy[8] = {-9, -6, 0, 6, 9, 6, 0, -6};
-    const int phase = (int)((pit_get_ticks() / 80U) & 7U);
-    for (int i = 0; i < 8; ++i) {
-        int age = (i - phase + 8) & 7;
-        uint8_t opacity = (uint8_t)(64 + age * 27);
-        int cx = x + 10 + dx[i];
-        int cy = y + 10 + dy[i];
-        draw_circle(cx, cy, 3, 0x14111CU, opacity);
-        draw_circle(cx, cy, 2, color, opacity);
-    }
+void draw_sprite(SpriteId sprite, int x, int y, int size) {
+    if (!g_ui_sprites_ready || sprite >= SPRITE_COUNT || size <= 0) return;
+    draw_surface(&g_ui_sprites[(int)sprite], x, y, size);
 }
 
 void draw_pointer(int x, int y, PointerShape shape, uint32_t color) {
     if (x < 0 || y < 0) return;
-    switch (shape) {
-        case POINTER_HAND: draw_hand_pointer(x, y, color); break;
-        case POINTER_WAIT: draw_wait_pointer(x, y, color); break;
-        case POINTER_ARROW:
-        default: draw_arrow_pointer(x, y, color); break;
+    (void)color; /* Cursor colors are baked into the RGBA pointer sprites. */
+    SpriteId sprite = SPRITE_CURSOR_ARROW;
+    if (shape == POINTER_HAND) {
+        sprite = SPRITE_CURSOR_HAND;
+    } else if (shape == POINTER_WAIT) {
+        sprite = (SpriteId)(SPRITE_CURSOR_WAIT_0 + ((pit_get_ticks() / 80U) & 7U));
     }
+    draw_sprite(sprite, x, y, 24);
 }
 
 } // namespace cos_gfx
