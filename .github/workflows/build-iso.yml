@@ -141,7 +141,7 @@ jobs:
               line="${line//%/%25}"
               line="${line//$'\r'/%0D}"
               echo "::error title=C_OS system install diagnostic::$line"
-            done < <(printf '%s\n' "$diagnostics" | tail -n 8)
+            done < <(printf '%s\n' "$diagnostics" | tail -n 20)
             exit "$status"
           fi
 

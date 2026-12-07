@@ -999,6 +999,25 @@ static void handle_key(const key_event_t& ev) {
     }
 }
 
+#ifdef SYSTEM_INSTALL_BOOT_TEST
+static const char* system_install_test_state_marker(system_install_state_t state) {
+    switch (state) {
+        case SYSTEM_INSTALL_MEDIA_UNAVAILABLE: return "system-install-state-media-unavailable";
+        case SYSTEM_INSTALL_IDLE: return "system-install-state-idle";
+        case SYSTEM_INSTALL_SCANNING: return "system-install-state-scanning";
+        case SYSTEM_INSTALL_READY: return "system-install-state-ready";
+        case SYSTEM_INSTALL_NOT_BLANK: return "system-install-state-not-blank";
+        case SYSTEM_INSTALL_TOO_SMALL: return "system-install-state-too-small";
+        case SYSTEM_INSTALL_UNSUPPORTED_SIZE: return "system-install-state-unsupported-size";
+        case SYSTEM_INSTALL_IO_ERROR: return "system-install-state-io-error";
+        case SYSTEM_INSTALL_WRITING: return "system-install-state-writing";
+        case SYSTEM_INSTALL_COMPLETE: return "system-install-state-complete";
+        case SYSTEM_INSTALL_FAILED: return "system-install-state-failed";
+    }
+    return "system-install-state-unknown";
+}
+#endif
+
 static void pump(bool installer) {
     const vbe_mode_t* mode = vbe_get_mode();
     if (!mode || !mode->fb_ptr) return;
@@ -1093,6 +1112,16 @@ static void pump(bool installer) {
                         state == SYSTEM_INSTALL_UNSUPPORTED_SIZE ||
                         state == SYSTEM_INSTALL_IO_ERROR ||
                         state == SYSTEM_INSTALL_FAILED)) {
+                vectras_boot_test_report(system_install_test_state_marker(state));
+                vectras_boot_test_report(ata_get_drive_count() > 0
+                    ? "system-install-ata-drive-detected"
+                    : "system-install-ata-drive-missing");
+                vectras_boot_test_report(system_install_get_drive_index() >= 0
+                    ? "system-install-target-drive-selected"
+                    : "system-install-target-drive-not-selected");
+                vectras_boot_test_report(system_install_media_available()
+                    ? "system-install-image-available"
+                    : "system-install-image-unavailable");
                 vectras_boot_test_report("system-install-preflight-failed");
                 test_system_install_reported = true;
                 g_done = true;
