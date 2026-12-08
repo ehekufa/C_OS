@@ -82,23 +82,36 @@ inline void fill_vertical_gradient(cos_gfx::Rect rect, uint32_t top_rgb,
     }
 }
 
+/* Enlarge UI typography by 25%; keep drawing and layout measurements in sync. */
+static constexpr int TEXT_SCALE_NUMERATOR = 5;
+static constexpr int TEXT_SCALE_DENOMINATOR = 4;
+
+inline int scaled_text_size(int size) {
+    if (size <= 0) return size;
+    return (size * TEXT_SCALE_NUMERATOR + TEXT_SCALE_DENOMINATOR / 2) /
+           TEXT_SCALE_DENOMINATOR;
+}
+
 inline void draw_text(int x, int y, const char* text, int size, uint32_t rgb,
                       cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
     if (!text || size <= 0) return;
-    DrawTextEx(font(face), text, {(float)x, (float)y}, (float)size, 0.0f,
+    const int render_size = scaled_text_size(size);
+    DrawTextEx(font(face), text, {(float)x, (float)y}, (float)render_size, 0.0f,
                color(rgb));
 }
 
 inline int text_width(const char* text, int size,
                       cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
     if (!text || size <= 0) return 0;
-    return (int)(MeasureTextEx(font(face), text, (float)size, 0.0f).x + 0.5f);
+    const int render_size = scaled_text_size(size);
+    return (int)(MeasureTextEx(font(face), text, (float)render_size, 0.0f).x + 0.5f);
 }
 
 inline int font_line_height(int size,
                             cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
     if (size <= 0) return 0;
-    return (int)(MeasureTextEx(font(face), "Ag", (float)size, 0.0f).y + 0.5f);
+    const int render_size = scaled_text_size(size);
+    return (int)(MeasureTextEx(font(face), "Ag", (float)render_size, 0.0f).y + 0.5f);
 }
 
 /* C_OS damage tracking around Raylib calls; it does not rasterize UI content. */
@@ -112,6 +125,8 @@ void draw_icon(cos_gfx::IconId icon, int x, int y, int size, Color tint = WHITE)
 void draw_sprite(cos_gfx::SpriteId sprite, int x, int y, int size, Color tint = WHITE);
 void draw_pointer(int x, int y, cos_gfx::PointerShape shape = cos_gfx::POINTER_ARROW,
                   uint32_t rgb = 0xFFFFFFU);
+void draw_pointer(int x, int y, cos_gfx::PointerShape shape,
+                  uint32_t rgb, int size);
 
 } // namespace cos_raylib_ui
 

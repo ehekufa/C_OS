@@ -857,7 +857,11 @@ void draw_sprite(cos_gfx::SpriteId sprite, int x, int y, int size, Color tint) {
 }
 
 void draw_pointer(int x, int y, cos_gfx::PointerShape shape, uint32_t rgb) {
-    if (x < 0 || y < 0) return;
+    draw_pointer(x, y, shape, rgb, 24);
+}
+
+void draw_pointer(int x, int y, cos_gfx::PointerShape shape, uint32_t rgb, int size) {
+    if (x < 0 || y < 0 || size <= 0) return;
     cos_gfx::SpriteId sprite = cos_gfx::SPRITE_CURSOR_ARROW;
     if (shape == cos_gfx::POINTER_HAND) {
         sprite = cos_gfx::SPRITE_CURSOR_HAND;
@@ -865,7 +869,9 @@ void draw_pointer(int x, int y, cos_gfx::PointerShape shape, uint32_t rgb) {
         sprite = (cos_gfx::SpriteId)(cos_gfx::SPRITE_CURSOR_WAIT_0 +
                                      ((pit_get_ticks() / 80U) & 7U));
     }
-    draw_sprite(sprite, x, y, 24, color(rgb));
+    if (shape != cos_gfx::POINTER_WAIT)
+        draw_sprite(sprite, x + 1, y + 2, size, color(0x17121FU, 132));
+    draw_sprite(sprite, x, y, size, color(rgb));
 }
 
 } // namespace cos_raylib_ui

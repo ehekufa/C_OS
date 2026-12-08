@@ -1,6 +1,7 @@
 #include "bootsplash.hpp"
 #include "cos_raylib_port.h"
 #include "cos_gfx.hpp"
+#include "cos_raylib_ui.hpp"
 #include "theme.hpp"
 #include "network.h"
 #include "vbe.h"
@@ -56,11 +57,14 @@ void run(int scr_w, int scr_h) {
     draw_mark(scr_w / 2, scr_h / 2 - 116, 78);
     const char* title = "C_OS";
     const int title_size = 34;
-    DrawText(title, scr_w / 2 - MeasureText(title, title_size) / 2,
-             scr_h / 2 - 40, title_size, ui_color(0xFFF7FFU));
+    const int title_width = cos_raylib_ui::text_width(title, title_size);
+    cos_raylib_ui::draw_text(scr_w / 2 - title_width / 2,
+                             scr_h / 2 - 40, title, title_size, 0xFFF7FFU);
     const char* subtitle = g_theme.russian_ui ? "Запуск C_OS" : "Starting C_OS";
-    DrawText(subtitle, scr_w / 2 - MeasureText(subtitle, 15) / 2,
-             scr_h / 2 + 8, 15, ui_color(0xCBB9DCU));
+    const int subtitle_size = 15;
+    const int subtitle_width = cos_raylib_ui::text_width(subtitle, subtitle_size);
+    cos_raylib_ui::draw_text(scr_w / 2 - subtitle_width / 2,
+                             scr_h / 2 + 8, subtitle, subtitle_size, 0xCBB9DCU);
     EndDrawing();
 
     const int bar_w = 260;
@@ -83,13 +87,14 @@ void run(int scr_w, int scr_h) {
         const int fill = bar_w * percent / 100;
         const char* stage = g_theme.russian_ui ? stages_ru[(percent * 4) / 101]
                                                : stages_en[(percent * 4) / 101];
-        const int stage_w = MeasureText(stage, 12);
+        const int stage_size = 12;
+        const int stage_w = cos_raylib_ui::text_width(stage, stage_size);
 
         BeginDrawing();
         draw_progress_bar(bar_x, bar_y, bar_w, fill);
         DrawRectangle(scr_w / 2 - 260, bar_y + 20, 520, 24, ui_color(0x171324U));
-        DrawText(stage, scr_w / 2 - stage_w / 2, bar_y + 24, 12,
-                 ui_color(0xB8A8C9U));
+        cos_raylib_ui::draw_text(scr_w / 2 - stage_w / 2, bar_y + 24, stage,
+                                 stage_size, 0xB8A8C9U);
         EndDrawing();
 
         network_poll();
