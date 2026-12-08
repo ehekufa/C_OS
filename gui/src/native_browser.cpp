@@ -1,3 +1,4 @@
+#include "cos_raylib_ui.hpp"
 #include "native_browser.hpp"
 #include "cos_gfx.hpp"
 #include "theme.hpp"
@@ -202,7 +203,7 @@ static void wrap_document_text(const char* text, int max_width, int font_size) {
         if (copy > LINE_MAX - c - 1) copy = LINE_MAX - c - 1;
         memcpy(candidate + c, word, copy);
         candidate[c + copy] = '\0';
-        if (line_used && cos_gfx::text_width(candidate, font_size) > max_width) {
+        if (line_used && cos_raylib_ui::text_width(candidate, font_size) > max_width) {
             flush_line();
             copy = word_used;
             if (copy >= LINE_MAX) copy = LINE_MAX - 1;
@@ -249,7 +250,7 @@ static void wrap_document_text(const char* text, int max_width, int font_size) {
 static void draw_wrapped_document(const char* text, int x, int y, int width,
                                  int height, int scroll) {
     const int size = 14;
-    const int line_h = cos_gfx::font_line_height(size);
+    const int line_h = cos_raylib_ui::font_line_height(size);
     wrap_document_text(text, width, size);
     int visible = height / line_h;
     if (visible < 1) return;
@@ -257,7 +258,7 @@ static void draw_wrapped_document(const char* text, int x, int y, int width,
     if (scroll > max_scroll) scroll = max_scroll;
     if (scroll < 0) scroll = 0;
     for (int i = 0; i < visible && scroll + i < g_line_count; ++i)
-        cos_gfx::draw_text(x, y + i * line_h, g_lines[scroll + i], size,
+        cos_raylib_ui::draw_text(x, y + i * line_h, g_lines[scroll + i], size,
                            rgb(g_theme.text_color()));
 }
 
@@ -266,30 +267,30 @@ static void draw_button(int x, int y, int width, int height, const char* label,
     uint32_t bg = active ? rgb(g_theme.accent_tint()) : rgb(g_theme.surface_high());
     if (disabled) bg = rgb(g_theme.surface_raised());
     const int radius = 5;
-    cos_gfx::fill_round_rect({x, y, width, height}, radius, bg);
-    cos_gfx::stroke_round_rect({x, y, width, height}, radius, rgb(g_theme.outline_soft()), 1);
-    int tw = cos_gfx::text_width(label, 13);
-    int th = cos_gfx::font_line_height(13);
-    cos_gfx::draw_text(x + (width - tw) / 2, y + (height - th) / 2,
+    cos_raylib_ui::fill_round_rect({x, y, width, height}, radius, bg);
+    cos_raylib_ui::stroke_round_rect({x, y, width, height}, radius, rgb(g_theme.outline_soft()), 1);
+    int tw = cos_raylib_ui::text_width(label, 13);
+    int th = cos_raylib_ui::font_line_height(13);
+    cos_raylib_ui::draw_text(x + (width - tw) / 2, y + (height - th) / 2,
                        label, 13, disabled ? rgb(g_theme.muted_text()) : rgb(g_theme.text_color()),
                        cos_gfx::FONT_MEDIUM);
 }
 
 static void draw_home(int x, int y, int width, int height) {
-    cos_gfx::draw_text(x, y, "Welcome to C_OS Browser", 24,
+    cos_raylib_ui::draw_text(x, y, "Welcome to C_OS Browser", 24,
                        rgb(g_theme.text_color()), cos_gfx::FONT_MEDIUM);
-    cos_gfx::draw_text(x, y + 40, "A lightweight native browser for the C_OS live session.",
+    cos_raylib_ui::draw_text(x, y + 40, "A lightweight native browser for the C_OS live session.",
                        14, rgb(g_theme.muted_text()));
-    cos_gfx::draw_text(x, y + 84, "Type an HTTP or HTTPS address above, or enter a search phrase.",
+    cos_raylib_ui::draw_text(x, y + 84, "Type an HTTP or HTTPS address above, or enter a search phrase.",
                        14, rgb(g_theme.text_color()));
-    cos_gfx::draw_text(x, y + 132, "Examples", 15, rgb(g_theme.text_color()), cos_gfx::FONT_MEDIUM);
-    cos_gfx::fill_round_rect({x, y + 160, min_i(width - 4, 430), 40}, 4,
+    cos_raylib_ui::draw_text(x, y + 132, "Examples", 15, rgb(g_theme.text_color()), cos_gfx::FONT_MEDIUM);
+    cos_raylib_ui::fill_round_rect({x, y + 160, min_i(width - 4, 430), 40}, 4,
                               rgb(g_theme.surface_high()));
-    cos_gfx::draw_text(x + 12, y + 171, "http://example.com", 14, rgb(g_theme.accent_color()));
-    cos_gfx::fill_round_rect({x, y + 211, min_i(width - 4, 430), 40}, 4,
+    cos_raylib_ui::draw_text(x + 12, y + 171, "http://example.com", 14, rgb(g_theme.accent_color()));
+    cos_raylib_ui::fill_round_rect({x, y + 211, min_i(width - 4, 430), 40}, 4,
                               rgb(g_theme.surface_high()));
-    cos_gfx::draw_text(x + 12, y + 222, "http://neverssl.com", 14, rgb(g_theme.accent_color()));
-    cos_gfx::draw_text(x, y + 278, "Note: network access depends on the Vectras/QEMU network device.",
+    cos_raylib_ui::draw_text(x + 12, y + 222, "http://neverssl.com", 14, rgb(g_theme.accent_color()));
+    cos_raylib_ui::draw_text(x, y + 278, "Note: network access depends on the Vectras/QEMU network device.",
                        13, rgb(g_theme.muted_text()));
     (void)height;
 }
@@ -372,7 +373,7 @@ void draw(int x, int y, int width, int height) {
     uint32_t surface = g_theme.surface_color();
     uint32_t ink = g_theme.text_color();
     uint32_t muted = g_theme.muted_text();
-    cos_gfx::fill_rect({x, y, width, height}, rgb(surface));
+    cos_raylib_ui::fill_rect({x, y, width, height}, rgb(surface));
 
     const int pad = 10;
     const int row_y = y + 8;
@@ -387,18 +388,18 @@ void draw(int x, int y, int width, int height) {
 
     const int address_x = x + pad + 180;
     const int address_w = max_i(80, width - (pad * 2 + 180 + 54));
-    cos_gfx::fill_round_rect({address_x, row_y, address_w, button_h}, 5,
+    cos_raylib_ui::fill_round_rect({address_x, row_y, address_w, button_h}, 5,
                               g_browser.address_focused ? rgb(g_theme.accent_tint())
                                                        : rgb(g_theme.surface_high()));
-    cos_gfx::stroke_round_rect({address_x, row_y, address_w, button_h}, 5,
+    cos_raylib_ui::stroke_round_rect({address_x, row_y, address_w, button_h}, 5,
                                 g_browser.address_focused ? rgb(g_theme.accent_color())
                                                          : rgb(g_theme.outline_soft()), 1);
     const char* address = g_browser.address[0] ? g_browser.address : "Search or enter an address";
-    cos_gfx::draw_text(address_x + 12, row_y + 10, address, 13,
+    cos_raylib_ui::draw_text(address_x + 12, row_y + 10, address, 13,
                        g_browser.address[0] ? rgb(ink) : rgb(muted));
     if (g_browser.address_focused && (pit_get_ticks() / 500U) % 2U == 0) {
-        int caret_x = address_x + 12 + cos_gfx::text_width(g_browser.address, 13);
-        cos_gfx::fill_rect({caret_x, row_y + 8, 1, 19}, rgb(g_theme.accent_color()));
+        int caret_x = address_x + 12 + cos_raylib_ui::text_width(g_browser.address, 13);
+        cos_raylib_ui::fill_rect({caret_x, row_y + 8, 1, 19}, rgb(g_theme.accent_color()));
     }
     draw_button(x + width - pad - 42, row_y, 42, button_h, "Go", true);
 
@@ -409,15 +410,15 @@ void draw(int x, int y, int width, int height) {
     } else {
         snprintf(status, sizeof(status), "%s  ·  %s", http_client_state_text(), cos_web::status_text());
     }
-    cos_gfx::draw_text(x + pad + 2, status_y, status, 12, rgb(muted));
+    cos_raylib_ui::draw_text(x + pad + 2, status_y, status, 12, rgb(muted));
 
     const int card_y = y + 76;
     const int card_h = height - 86;
     const int card_x = x + pad;
     const int card_w = width - pad * 2;
-    cos_gfx::fill_round_rect({card_x, card_y, card_w, card_h}, 6,
+    cos_raylib_ui::fill_round_rect({card_x, card_y, card_w, card_h}, 6,
                               rgb(g_theme.surface_raised()));
-    cos_gfx::stroke_round_rect({card_x, card_y, card_w, card_h}, 6,
+    cos_raylib_ui::stroke_round_rect({card_x, card_y, card_w, card_h}, 6,
                                 rgb(g_theme.outline_soft()), 1);
     int inner_x = card_x + 18;
     int inner_y = card_y + 16;
@@ -426,7 +427,7 @@ void draw(int x, int y, int width, int height) {
     if (g_browser.home_page) {
         draw_home(inner_x, inner_y, inner_w, card_h - 32);
     } else if (cos_web::has_document()) {
-        cos_gfx::draw_text(inner_x, inner_y, cos_web::title(), 18, rgb(ink), cos_gfx::FONT_MEDIUM);
+        cos_raylib_ui::draw_text(inner_x, inner_y, cos_web::title(), 18, rgb(ink), cos_gfx::FONT_MEDIUM);
         int text_y = inner_y + 32;
         int links_h = min_i(120, cos_web::link_count() * 25 + 2);
         int text_h = card_h - 70 - links_h;
@@ -436,22 +437,22 @@ void draw(int x, int y, int width, int height) {
         int link_y = text_y + text_h + 10;
         for (int i = 0; i < cos_web::link_count() && i < 4; ++i) {
             bool selected = i == g_browser.selected_link;
-            cos_gfx::fill_round_rect({inner_x, link_y + i * 25, inner_w, 22}, 4,
+            cos_raylib_ui::fill_round_rect({inner_x, link_y + i * 25, inner_w, 22}, 4,
                                       selected ? rgb(g_theme.accent_tint())
                                                : rgb(g_theme.surface_high()));
             char link_line[128];
             snprintf(link_line, sizeof(link_line), "%u. %s", (unsigned)(i + 1), cos_web::link_text(i));
-            cos_gfx::draw_text(inner_x + 8, link_y + i * 25 + 4, link_line, 12,
+            cos_raylib_ui::draw_text(inner_x + 8, link_y + i * 25 + 4, link_line, 12,
                                selected ? rgb(g_theme.on_accent_tint())
                                         : rgb(g_theme.accent_color()));
         }
     } else {
-        cos_gfx::draw_text(inner_x, inner_y, "No page loaded", 18, rgb(ink), cos_gfx::FONT_MEDIUM);
+        cos_raylib_ui::draw_text(inner_x, inner_y, "No page loaded", 18, rgb(ink), cos_gfx::FONT_MEDIUM);
         const char* status_text = http_client_state_text();
         draw_wrapped_document(status_text, inner_x, inner_y + 36, inner_w,
                               card_h - 90, 0);
         if (http_client_is_secure()) {
-            cos_gfx::draw_text(inner_x, inner_y + 90,
+            cos_raylib_ui::draw_text(inner_x, inner_y + 90,
                                "HTTPS requires the TLS/network profile to be available in this VM.",
                                12, rgb(g_theme.error_color()));
         }

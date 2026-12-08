@@ -1,4 +1,5 @@
 #include "cos_gfx.hpp"
+#include "cos_raylib_ui.hpp"
 #include "vbe.h"
 #include "pmm.h"
 #include "string.h"
@@ -26,11 +27,11 @@ extern const uint8_t font_ubuntu_mono_end[];
 #define STBTT_assert(expr) ((void)0)
 #include "stb_truetype.h"
 
-namespace cos_gfx {
+namespace cos_fb {
+using namespace cos_gfx;
 namespace {
 
 static constexpr int DIRTY_MAX = 24;
-static constexpr int ICON_SIDE = 32;
 static constexpr int GLYPH_CACHE_MAX = 256;
 
 struct FontFaceData {
@@ -57,10 +58,6 @@ struct GlyphEntry {
     unsigned char* bitmap;
 };
 
-struct IconSurface {
-    uint32_t pixel[ICON_SIDE * ICON_SIDE];
-};
-
 static uint8_t* g_fb;
 static int g_width;
 static int g_height;
@@ -74,65 +71,10 @@ static bool g_clip_enabled;
 static FontFaceData g_fonts[3];
 static GlyphEntry g_glyphs[GLYPH_CACHE_MAX];
 static uint32_t g_glyph_stamp;
-static IconSurface g_icons[ICON_COUNT];
-static IconSurface g_ui_sprites[SPRITE_COUNT];
-static bool g_icons_ready;
-static bool g_ui_sprites_ready;
 static bool g_ready;
 
 static int max_i(int a, int b) { return a > b ? a : b; }
 static int min_i(int a, int b) { return a < b ? a : b; }
-
-static constexpr uint8_t BAYER_8X8[8][8] = {
-    { 0, 48, 12, 60,  3, 51, 15, 63},
-    {32, 16, 44, 28, 35, 19, 47, 31},
-    { 8, 56,  4, 52, 11, 59,  7, 55},
-    {40, 24, 36, 20, 43, 27, 39, 23},
-    { 2, 50, 14, 62,  1, 49, 13, 61},
-    {34, 18, 46, 30, 33, 17, 45, 29},
-    {10, 58,  6, 54,  9, 57,  5, 53},
-    {42, 26, 38, 22, 41, 25, 37, 21}
-};
-
-static uint8_t bayer_threshold(int x, int y, int phase_x = 0, int phase_y = 0) {
-    return BAYER_8X8[(y + phase_y) & 7][(x + phase_x) & 7];
-}
-
-static int ordered_dither_offset(uint8_t threshold, int quantization_step) {
-    return (int)(((uint32_t)threshold * (uint32_t)quantization_step + 32U) / 64U) -
-           quantization_step / 2;
-}
-
-static uint8_t clamp_u8(int value) {
-    if (value < 0) return 0;
-    if (value > 255) return 255;
-    return (uint8_t)value;
-}
-
-struct RampChannel {
-    uint32_t base;
-    uint64_t remainder;
-    uint32_t span;
-};
-
-static RampChannel make_ramp_channel(uint32_t from, uint32_t to,
-                                     uint32_t position, uint32_t span) {
-    if (span == 0) return {to, 0, 0};
-    if (position > span) position = span;
-    const uint64_t weighted = (uint64_t)from * (span - position) +
-                              (uint64_t)to * position;
-    return {(uint32_t)(weighted / span), weighted % span, span};
-}
-
-static uint32_t apply_ramp_channel(const RampChannel& channel,
-                                   uint8_t threshold, bool dither) {
-    uint32_t value = channel.base;
-    if (dither && channel.span && value < 255U &&
-        channel.remainder * 64U > (uint64_t)threshold * channel.span) {
-        ++value;
-    }
-    return value;
-}
 
 static Rect intersect(Rect a, Rect b) {
     int x1 = max_i(a.x, b.x);
@@ -309,53 +251,6 @@ static void raw_clear(uint32_t rgb) {
     }
 }
 
-static bool load_rgba_surface(IconSurface* surface, const uint8_t* rgba) {
-    if (!surface || !rgba) return false;
-    for (int i = 0; i < ICON_SIDE * ICON_SIDE; ++i) {
-        const uint8_t* pixel = rgba + i * 4;
-        surface->pixel[i] = ((uint32_t)pixel[3] << 24) |
-                            ((uint32_t)pixel[0] << 16) |
-                            ((uint32_t)pixel[1] << 8) | pixel[2];
-    }
-    return true;
-}
-
-static bool load_start_logo(IconSurface* surface) {
-    if (!surface || (size_t)(cos_start_logo_32_end - cos_start_logo_32_start) !=
-                    ICON_SIDE * ICON_SIDE * 4U) return false;
-    return load_rgba_surface(surface, cos_start_logo_32_start);
-}
-
-static bool load_icon_cache() {
-    const size_t frame_bytes = ICON_SIDE * ICON_SIDE * 4U;
-    const size_t atlas_bytes = (size_t)(cos_app_icons_rgba_end -
-                                        cos_app_icons_rgba_start);
-    if (atlas_bytes != (size_t)(ICON_COUNT - 1) * frame_bytes ||
-        !load_start_logo(&g_icons[ICON_START])) return false;
-
-    for (int i = 1; i < ICON_COUNT; ++i) {
-        if (!load_rgba_surface(&g_icons[i],
-                               cos_app_icons_rgba_start + (size_t)(i - 1) * frame_bytes))
-            return false;
-    }
-    g_icons_ready = true;
-    return true;
-}
-
-static bool load_ui_sprite_cache() {
-    const size_t atlas_bytes = (size_t)(cos_ui_sprites_rgba_end -
-                                        cos_ui_sprites_rgba_start);
-    if (atlas_bytes != sizeof(g_ui_sprites)) return false;
-    for (int i = 0; i < SPRITE_COUNT; ++i) {
-        if (!load_rgba_surface(&g_ui_sprites[i],
-                               cos_ui_sprites_rgba_start +
-                               (size_t)i * ICON_SIDE * ICON_SIDE * 4U))
-            return false;
-    }
-    g_ui_sprites_ready = true;
-    return true;
-}
-
 static uint32_t utf8_next(const char*& p) {
     const uint8_t* s = (const uint8_t*)p;
     if (*s < 0x80U) { ++p; return *s; }
@@ -462,87 +357,6 @@ static float kerning(FontFace face, int pixel_size, uint32_t left, uint32_t righ
     return scale * (float)stbtt_GetCodepointKernAdvance(&f->info, (int)left, (int)right);
 }
 
-static void draw_rgba_surface_pixel(int x, int y, uint32_t rgba) {
-    uint8_t alpha = (uint8_t)(rgba >> 24);
-    put_pixel(x, y, rgba & 0x00FFFFFFU, alpha);
-}
-
-static uint32_t surface_lerp_q16(uint32_t a, uint32_t b, uint32_t t) {
-    const uint32_t inverse = 65536U - t;
-    return (a * inverse + b * t + 32768U) >> 16;
-}
-
-static uint32_t surface_premultiply(uint32_t channel, uint32_t alpha) {
-    return (channel * alpha + 127U) / 255U;
-}
-
-static uint32_t sample_surface_bilinear(const IconSurface* surface,
-                                     uint32_t x_q16, uint32_t y_q16) {
-    const int x0 = (int)(x_q16 >> 16);
-    const int y0 = (int)(y_q16 >> 16);
-    const int x1 = min_i(ICON_SIDE - 1, x0 + 1);
-    const int y1 = min_i(ICON_SIDE - 1, y0 + 1);
-    const uint32_t fx = x_q16 & 0xFFFFU;
-    const uint32_t fy = y_q16 & 0xFFFFU;
-    const uint32_t p00 = surface->pixel[y0 * ICON_SIDE + x0];
-    const uint32_t p10 = surface->pixel[y0 * ICON_SIDE + x1];
-    const uint32_t p01 = surface->pixel[y1 * ICON_SIDE + x0];
-    const uint32_t p11 = surface->pixel[y1 * ICON_SIDE + x1];
-
-    const uint32_t a00 = p00 >> 24, a10 = p10 >> 24;
-    const uint32_t a01 = p01 >> 24, a11 = p11 >> 24;
-    const uint32_t alpha_top = surface_lerp_q16(a00, a10, fx);
-    const uint32_t alpha_bottom = surface_lerp_q16(a01, a11, fx);
-    const uint32_t alpha = surface_lerp_q16(alpha_top, alpha_bottom, fy);
-    if (!alpha) return 0;
-
-    const uint32_t r_top = surface_lerp_q16(
-        surface_premultiply((p00 >> 16) & 255U, a00),
-        surface_premultiply((p10 >> 16) & 255U, a10), fx);
-    const uint32_t r_bottom = surface_lerp_q16(
-        surface_premultiply((p01 >> 16) & 255U, a01),
-        surface_premultiply((p11 >> 16) & 255U, a11), fx);
-    const uint32_t g_top = surface_lerp_q16(
-        surface_premultiply((p00 >> 8) & 255U, a00),
-        surface_premultiply((p10 >> 8) & 255U, a10), fx);
-    const uint32_t g_bottom = surface_lerp_q16(
-        surface_premultiply((p01 >> 8) & 255U, a01),
-        surface_premultiply((p11 >> 8) & 255U, a11), fx);
-    const uint32_t b_top = surface_lerp_q16(
-        surface_premultiply(p00 & 255U, a00),
-        surface_premultiply(p10 & 255U, a10), fx);
-    const uint32_t b_bottom = surface_lerp_q16(
-        surface_premultiply(p01 & 255U, a01),
-        surface_premultiply(p11 & 255U, a11), fx);
-
-    const uint32_t red_premultiplied = surface_lerp_q16(r_top, r_bottom, fy);
-    const uint32_t green_premultiplied = surface_lerp_q16(g_top, g_bottom, fy);
-    const uint32_t blue_premultiplied = surface_lerp_q16(b_top, b_bottom, fy);
-    const uint32_t red = min_i(255, (int)((red_premultiplied * 255U + alpha / 2U) / alpha));
-    const uint32_t green = min_i(255, (int)((green_premultiplied * 255U + alpha / 2U) / alpha));
-    const uint32_t blue = min_i(255, (int)((blue_premultiplied * 255U + alpha / 2U) / alpha));
-    return (alpha << 24) | (red << 16) | (green << 8) | blue;
-}
-
-static void draw_surface(const IconSurface* surface, int x, int y, int size) {
-    if (!surface || !g_fb || size <= 0) return;
-    const uint32_t source_max_q16 = (ICON_SIDE - 1U) << 16;
-    const uint32_t source_center_q16 = source_max_q16 / 2U;
-    const uint32_t step_q16 = size > 1
-        ? source_max_q16 / (uint32_t)(size - 1) : 0U;
-    for (int dy = 0; dy < size; ++dy) {
-        const uint32_t sy_q16 = size == 1 ? source_center_q16 :
-            (dy == size - 1 ? source_max_q16 : (uint32_t)dy * step_q16);
-        uint32_t sx_q16 = size == 1 ? source_center_q16 : 0U;
-        for (int dx = 0; dx < size; ++dx) {
-            if (size > 1 && dx == size - 1) sx_q16 = source_max_q16;
-            const uint32_t pixel = sample_surface_bilinear(surface, sx_q16, sy_q16);
-            if (pixel >> 24) draw_rgba_surface_pixel(x + dx, y + dy, pixel);
-            sx_q16 += step_q16;
-        }
-    }
-}
-
 } // namespace
 
 bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
@@ -572,8 +386,6 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
     memset(g_fonts, 0, sizeof(g_fonts));
     memset(g_glyphs, 0, sizeof(g_glyphs));
     g_glyph_stamp = 0;
-    g_icons_ready = false;
-    g_ui_sprites_ready = false;
 
     size_t regular_size = (size_t)(font_ubuntu_regular_end - font_ubuntu_regular_start);
     size_t medium_size = (size_t)(font_ubuntu_medium_end - font_ubuntu_medium_start);
@@ -581,7 +393,7 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
     bool fonts_ok = font_init(&g_fonts[FONT_REGULAR], font_ubuntu_regular_start, regular_size) &&
                     font_init(&g_fonts[FONT_MEDIUM], font_ubuntu_medium_start, medium_size) &&
                     font_init(&g_fonts[FONT_MONO], font_ubuntu_mono_start, mono_size);
-    if (!fonts_ok || !load_icon_cache() || !load_ui_sprite_cache()) return false;
+    if (!fonts_ok) return false;
 
     raw_clear(0x08172BU);
     g_ready = true;
@@ -645,15 +457,6 @@ void paint_dirty(void (*draw_scene)(void*), void* userdata) {
     g_clip_enabled = false;
 }
 
-void clear(uint32_t rgb) {
-    if (!g_fb) return;
-    if (g_clip_enabled) {
-        fill_rect({0, 0, g_width, g_height}, rgb);
-        return;
-    }
-    raw_clear(rgb);
-}
-
 void fill_rect(Rect rect, uint32_t rgb, uint8_t opacity) {
     if (!g_fb || rect.w <= 0 || rect.h <= 0 || opacity == 0) return;
     Rect screen = {0, 0, g_width, g_height};
@@ -673,78 +476,6 @@ void fill_rect(Rect rect, uint32_t rgb, uint8_t opacity) {
             put_pixel(x, y, rgb, opacity);
 }
 
-void fill_round_rect(Rect rect, int radius, uint32_t rgb, uint8_t opacity) {
-    if (!g_fb || rect.w <= 0 || rect.h <= 0 || opacity == 0) return;
-    int max_radius = min_i(rect.w, rect.h) / 2;
-    if (radius < 0) radius = 0;
-    if (radius > max_radius) radius = max_radius;
-    Rect area = intersect(rect, {0, 0, g_width, g_height});
-    if (g_clip_enabled) area = intersect(area, g_clip);
-    if (area.w <= 0 || area.h <= 0) return;
-    if (radius == 0) { fill_rect(area, rgb, opacity); return; }
-    int rr = radius * radius;
-
-    for (int y = area.y; y < area.y + area.h; ++y) {
-        int cy = y < rect.y + radius ? rect.y + radius :
-                 (y >= rect.y + rect.h - radius ? rect.y + rect.h - radius - 1 : y);
-        for (int x = area.x; x < area.x + area.w; ++x) {
-            int cx = x < rect.x + radius ? rect.x + radius :
-                     (x >= rect.x + rect.w - radius ? rect.x + rect.w - radius - 1 : x);
-            int dx = x - cx, dy = y - cy;
-            if ((x >= rect.x + radius && x < rect.x + rect.w - radius) ||
-                (y >= rect.y + radius && y < rect.y + rect.h - radius) ||
-                dx * dx + dy * dy <= rr) {
-                put_pixel(x, y, rgb, opacity);
-            }
-        }
-    }
-}
-
-void stroke_round_rect(Rect rect, int radius, uint32_t rgb, int thickness, uint8_t opacity) {
-    if (!g_fb || rect.w <= 0 || rect.h <= 0 || thickness <= 0 || opacity == 0) return;
-    int max_radius = min_i(rect.w, rect.h) / 2;
-    if (radius < 0) radius = 0;
-    if (radius > max_radius) radius = max_radius;
-    if (thickness * 2 >= min_i(rect.w, rect.h)) {
-        fill_round_rect(rect, radius, rgb, opacity);
-        return;
-    }
-
-    Rect area = intersect(rect, {0, 0, g_width, g_height});
-    if (g_clip_enabled) area = intersect(area, g_clip);
-    Rect inner = {rect.x + thickness, rect.y + thickness,
-                  rect.w - thickness * 2, rect.h - thickness * 2};
-    int inner_radius = max_i(0, radius - thickness);
-    int ro = radius * radius;
-    int ri = inner_radius * inner_radius;
-    for (int y = area.y; y < area.y + area.h; ++y) {
-        int oc_y = y < rect.y + radius ? rect.y + radius :
-                   (y >= rect.y + rect.h - radius ? rect.y + rect.h - radius - 1 : y);
-        int ic_y = y < inner.y + inner_radius ? inner.y + inner_radius :
-                   (y >= inner.y + inner.h - inner_radius ? inner.y + inner.h - inner_radius - 1 : y);
-        for (int x = area.x; x < area.x + area.w; ++x) {
-            bool outer_ok = true;
-            if (radius && (x < rect.x + radius || x >= rect.x + rect.w - radius) &&
-                (y < rect.y + radius || y >= rect.y + rect.h - radius)) {
-                int oc_x = x < rect.x + radius ? rect.x + radius : rect.x + rect.w - radius - 1;
-                int dx = x - oc_x, dy = y - oc_y;
-                outer_ok = dx * dx + dy * dy <= ro;
-            }
-            if (!outer_ok) continue;
-            bool inner_ok = x >= inner.x && y >= inner.y &&
-                            x < inner.x + inner.w && y < inner.y + inner.h;
-            if (inner_ok && inner_radius &&
-                (x < inner.x + inner_radius || x >= inner.x + inner.w - inner_radius) &&
-                (y < inner.y + inner_radius || y >= inner.y + inner.h - inner_radius)) {
-                int ic_x = x < inner.x + inner_radius ? inner.x + inner_radius : inner.x + inner.w - inner_radius - 1;
-                int dx = x - ic_x, dy = y - ic_y;
-                inner_ok = dx * dx + dy * dy <= ri;
-            }
-            if (!inner_ok) put_pixel(x, y, rgb, opacity);
-        }
-    }
-}
-
 void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb, int thickness, uint8_t opacity) {
     if (thickness < 1) thickness = 1;
     int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
@@ -762,94 +493,186 @@ void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb, int thickness, uint
     }
 }
 
-void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity) {
-    if (radius < 0) return;
-    Rect area = {cx - radius, cy - radius, radius * 2 + 1, radius * 2 + 1};
+static int floor_pixel(float value) {
+    int result = (int)value;
+    return (float)result > value ? result - 1 : result;
+}
+
+static int ceil_pixel(float value) {
+    int result = (int)value;
+    return (float)result < value ? result + 1 : result;
+}
+
+static uint8_t interpolate_channel(uint8_t c0, uint8_t c1, uint8_t c2,
+                                   float w0, float w1, float w2) {
+    float value = (float)c0 * w0 + (float)c1 * w1 + (float)c2 * w2;
+    if (value < 0.0f) value = 0.0f;
+    if (value > 255.0f) value = 255.0f;
+    return (uint8_t)(value + 0.5f);
+}
+
+void fill_triangle(float x0, float y0, uint32_t rgb0, uint8_t alpha0,
+                   float x1, float y1, uint32_t rgb1, uint8_t alpha1,
+                   float x2, float y2, uint32_t rgb2, uint8_t alpha2) {
+    if (!g_fb) return;
+    const float min_xf = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2);
+    const float max_xf = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
+    const float min_yf = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
+    const float max_yf = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
+    if (min_xf < -1000000.0f || max_xf > 1000000.0f ||
+        min_yf < -1000000.0f || max_yf > 1000000.0f) return;
+
+    Rect area = {floor_pixel(min_xf), floor_pixel(min_yf),
+                 ceil_pixel(max_xf) - floor_pixel(min_xf),
+                 ceil_pixel(max_yf) - floor_pixel(min_yf)};
     area = intersect(area, {0, 0, g_width, g_height});
     if (g_clip_enabled) area = intersect(area, g_clip);
-    int rr = radius * radius;
+    if (area.w <= 0 || area.h <= 0) return;
+
+    const float signed_area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (signed_area == 0.0f) return;
+    const uint8_t r0 = (uint8_t)(rgb0 >> 16), g0 = (uint8_t)(rgb0 >> 8), b0 = (uint8_t)rgb0;
+    const uint8_t r1 = (uint8_t)(rgb1 >> 16), g1 = (uint8_t)(rgb1 >> 8), b1 = (uint8_t)rgb1;
+    const uint8_t r2 = (uint8_t)(rgb2 >> 16), g2 = (uint8_t)(rgb2 >> 8), b2 = (uint8_t)rgb2;
+
     for (int y = area.y; y < area.y + area.h; ++y) {
-        int dy = y - cy;
+        const float py = (float)y + 0.5f;
         for (int x = area.x; x < area.x + area.w; ++x) {
-            int dx = x - cx;
-            if (dx * dx + dy * dy <= rr) put_pixel(x, y, rgb, opacity);
-        }
-    }
-}
-
-void draw_rgb565(const uint16_t* pixels, int source_width, int source_height,
-                 int x, int y, int width, int height, bool dither) {
-    if (!g_fb || !pixels || source_width <= 0 || source_height <= 0 ||
-        width <= 0 || height <= 0) return;
-    Rect area = intersect({x, y, width, height}, {0, 0, g_width, g_height});
-    if (g_clip_enabled) area = intersect(area, g_clip);
-    if (area.w <= 0 || area.h <= 0) return;
-
-    for (int py = area.y; py < area.y + area.h; ++py) {
-        uint32_t sy = (uint32_t)(((uint64_t)(py - y) * (uint32_t)source_height) /
-                                 (uint32_t)height);
-        const uint16_t* source_row = pixels + (size_t)sy * (size_t)source_width;
-        for (int px = area.x; px < area.x + area.w; ++px) {
-            uint32_t sx = (uint32_t)(((uint64_t)(px - x) * (uint32_t)source_width) /
-                                     (uint32_t)width);
-            const uint16_t pixel = source_row[sx];
-            int red = (int)(((uint32_t)((pixel >> 11) & 0x1FU) * 255U + 15U) / 31U);
-            int green = (int)(((uint32_t)((pixel >> 5) & 0x3FU) * 255U + 31U) / 63U);
-            int blue = (int)(((uint32_t)(pixel & 0x1FU) * 255U + 15U) / 31U);
-            if (dither) {
-                red += ordered_dither_offset(bayer_threshold(px, py), 8);
-                green += ordered_dither_offset(bayer_threshold(px, py, 5, 3), 4);
-                blue += ordered_dither_offset(bayer_threshold(px, py, 2, 5), 8);
-            }
-            const uint32_t color = ((uint32_t)clamp_u8(red) << 16) |
-                                   ((uint32_t)clamp_u8(green) << 8) |
-                                   (uint32_t)clamp_u8(blue);
-            put_pixel(px, py, color, 255);
-        }
-    }
-}
-
-void fill_vertical_gradient(Rect rect, uint32_t top_rgb, uint32_t middle_rgb,
-                            uint32_t bottom_rgb, int middle_y, bool dither) {
-    if (!g_fb || rect.w <= 0 || rect.h <= 0) return;
-    Rect area = intersect(rect, {0, 0, g_width, g_height});
-    if (g_clip_enabled) area = intersect(area, g_clip);
-    if (area.w <= 0 || area.h <= 0) return;
-
-    if (middle_y < 0) middle_y = 0;
-    if (middle_y >= rect.h) middle_y = rect.h - 1;
-    const uint32_t top_span = middle_y > 0 ? (uint32_t)middle_y : 1U;
-    const uint32_t bottom_span = rect.h - 1 > middle_y
-        ? (uint32_t)(rect.h - 1 - middle_y) : 1U;
-
-    for (int py = area.y; py < area.y + area.h; ++py) {
-        const int local_y = py - rect.y;
-        uint32_t from, to, position, span;
-        if (local_y < middle_y) {
-            from = top_rgb;
-            to = middle_rgb;
-            position = (uint32_t)local_y;
-            span = top_span;
-        } else {
-            from = middle_rgb;
-            to = bottom_rgb;
-            position = (uint32_t)(local_y - middle_y);
-            span = bottom_span;
-        }
-        const RampChannel red = make_ramp_channel((from >> 16) & 255U,
-                                                   (to >> 16) & 255U,
-                                                   position, span);
-        const RampChannel green = make_ramp_channel((from >> 8) & 255U,
-                                                     (to >> 8) & 255U,
-                                                     position, span);
-        const RampChannel blue = make_ramp_channel(from & 255U, to & 255U,
-                                                    position, span);
-        for (int px = area.x; px < area.x + area.w; ++px) {
+            const float px = (float)x + 0.5f;
+            const float w0 = ((x1 - px) * (y2 - py) - (y1 - py) * (x2 - px)) / signed_area;
+            const float w1 = ((x2 - px) * (y0 - py) - (y2 - py) * (x0 - px)) / signed_area;
+            const float w2 = 1.0f - w0 - w1;
+            if (w0 < -0.0001f || w1 < -0.0001f || w2 < -0.0001f) continue;
             const uint32_t color =
-                (apply_ramp_channel(red, bayer_threshold(px, py), dither) << 16) |
-                (apply_ramp_channel(green, bayer_threshold(px, py, 5, 3), dither) << 8) |
-                apply_ramp_channel(blue, bayer_threshold(px, py, 2, 5), dither);
-            put_pixel(px, py, color, 255);
+                ((uint32_t)interpolate_channel(r0, r1, r2, w0, w1, w2) << 16) |
+                ((uint32_t)interpolate_channel(g0, g1, g2, w0, w1, w2) << 8) |
+                (uint32_t)interpolate_channel(b0, b1, b2, w0, w1, w2);
+            const uint8_t alpha = interpolate_channel(alpha0, alpha1, alpha2,
+                                                       w0, w1, w2);
+            put_pixel(x, y, color, alpha);
+        }
+    }
+}
+
+static bool read_texture_pixel(const uint8_t* pixels, int width, int height,
+                               int pixel_format, int x, int y,
+                               uint8_t* red, uint8_t* green,
+                               uint8_t* blue, uint8_t* alpha) {
+    if (!pixels || width <= 0 || height <= 0 || x < 0 || y < 0 ||
+        x >= width || y >= height) return false;
+    const size_t index = (size_t)y * (size_t)width + (size_t)x;
+    if (pixel_format == 1) { /* Raylib grayscale */
+        const uint8_t value = pixels[index];
+        *red = value; *green = value; *blue = value; *alpha = 255;
+        return true;
+    }
+    if (pixel_format == 2) { /* Raylib gray + alpha */
+        const uint8_t* sample = pixels + index * 2U;
+        *red = sample[0]; *green = sample[0]; *blue = sample[0]; *alpha = sample[1];
+        return true;
+    }
+    if (pixel_format == 3) { /* Raylib PIXELFORMAT_UNCOMPRESSED_R5G6B5 */
+        const uint8_t* sample = pixels + index * 2U;
+        const uint16_t value = (uint16_t)sample[0] | ((uint16_t)sample[1] << 8);
+        *red = (uint8_t)(((uint32_t)((value >> 11) & 0x1FU) * 255U + 15U) / 31U);
+        *green = (uint8_t)(((uint32_t)((value >> 5) & 0x3FU) * 255U + 31U) / 63U);
+        *blue = (uint8_t)(((uint32_t)(value & 0x1FU) * 255U + 15U) / 31U);
+        *alpha = 255;
+        return true;
+    }
+    if (pixel_format == 4) { /* Raylib PIXELFORMAT_UNCOMPRESSED_R8G8B8 */
+        const uint8_t* sample = pixels + index * 3U;
+        *red = sample[0]; *green = sample[1]; *blue = sample[2]; *alpha = 255;
+        return true;
+    }
+    if (pixel_format == 5) { /* Raylib PIXELFORMAT_UNCOMPRESSED_R5G5B5A1 */
+        const uint8_t* sample = pixels + index * 2U;
+        const uint16_t value = (uint16_t)sample[0] | ((uint16_t)sample[1] << 8);
+        *red = (uint8_t)(((uint32_t)((value >> 11) & 0x1FU) * 255U + 15U) / 31U);
+        *green = (uint8_t)(((uint32_t)((value >> 6) & 0x1FU) * 255U + 15U) / 31U);
+        *blue = (uint8_t)(((uint32_t)((value >> 1) & 0x1FU) * 255U + 15U) / 31U);
+        *alpha = (value & 1U) ? 255U : 0U;
+        return true;
+    }
+    if (pixel_format == 6) { /* Raylib PIXELFORMAT_UNCOMPRESSED_R4G4B4A4 */
+        const uint8_t* sample = pixels + index * 2U;
+        const uint16_t value = (uint16_t)sample[0] | ((uint16_t)sample[1] << 8);
+        *red = (uint8_t)(((value >> 12) & 0x0FU) * 17U);
+        *green = (uint8_t)(((value >> 8) & 0x0FU) * 17U);
+        *blue = (uint8_t)(((value >> 4) & 0x0FU) * 17U);
+        *alpha = (uint8_t)((value & 0x0FU) * 17U);
+        return true;
+    }
+    if (pixel_format == 7) { /* Raylib PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 */
+        const uint8_t* sample = pixels + index * 4U;
+        *red = sample[0]; *green = sample[1]; *blue = sample[2]; *alpha = sample[3];
+        return true;
+    }
+    return false;
+}
+
+void fill_textured_triangle(const void* texture_pixels,
+                            int texture_width, int texture_height,
+                            int pixel_format,
+                            float x0, float y0, float u0, float v0,
+                            uint32_t tint0, uint8_t alpha0,
+                            float x1, float y1, float u1, float v1,
+                            uint32_t tint1, uint8_t alpha1,
+                            float x2, float y2, float u2, float v2,
+                            uint32_t tint2, uint8_t alpha2) {
+    const uint8_t* pixels = (const uint8_t*)texture_pixels;
+    if (!g_fb || !pixels || texture_width <= 0 || texture_height <= 0) return;
+    const float min_xf = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2);
+    const float max_xf = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
+    const float min_yf = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
+    const float max_yf = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
+    if (min_xf < -1000000.0f || max_xf > 1000000.0f ||
+        min_yf < -1000000.0f || max_yf > 1000000.0f) return;
+
+    const int left = floor_pixel(min_xf);
+    const int top = floor_pixel(min_yf);
+    Rect area = {left, top, ceil_pixel(max_xf) - left, ceil_pixel(max_yf) - top};
+    area = intersect(area, {0, 0, g_width, g_height});
+    if (g_clip_enabled) area = intersect(area, g_clip);
+    if (area.w <= 0 || area.h <= 0) return;
+
+    const float signed_area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (signed_area == 0.0f) return;
+    const uint8_t tint0_r = (uint8_t)(tint0 >> 16), tint0_g = (uint8_t)(tint0 >> 8), tint0_b = (uint8_t)tint0;
+    const uint8_t tint1_r = (uint8_t)(tint1 >> 16), tint1_g = (uint8_t)(tint1 >> 8), tint1_b = (uint8_t)tint1;
+    const uint8_t tint2_r = (uint8_t)(tint2 >> 16), tint2_g = (uint8_t)(tint2 >> 8), tint2_b = (uint8_t)tint2;
+
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        const float py = (float)y + 0.5f;
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            const float px = (float)x + 0.5f;
+            const float w0 = ((x1 - px) * (y2 - py) - (y1 - py) * (x2 - px)) / signed_area;
+            const float w1 = ((x2 - px) * (y0 - py) - (y2 - py) * (x0 - px)) / signed_area;
+            const float w2 = 1.0f - w0 - w1;
+            if (w0 < -0.0001f || w1 < -0.0001f || w2 < -0.0001f) continue;
+
+            float u = u0 * w0 + u1 * w1 + u2 * w2;
+            float v = v0 * w0 + v1 * w1 + v2 * w2;
+            int sx = (int)(u * (float)texture_width);
+            int sy = (int)(v * (float)texture_height);
+            if (sx < 0) sx = 0;
+            else if (sx >= texture_width) sx = texture_width - 1;
+            if (sy < 0) sy = 0;
+            else if (sy >= texture_height) sy = texture_height - 1;
+
+            uint8_t tex_r, tex_g, tex_b, tex_a;
+            if (!read_texture_pixel(pixels, texture_width, texture_height,
+                                    pixel_format, sx, sy,
+                                    &tex_r, &tex_g, &tex_b, &tex_a)) return;
+            const uint8_t tint_r = interpolate_channel(tint0_r, tint1_r, tint2_r, w0, w1, w2);
+            const uint8_t tint_g = interpolate_channel(tint0_g, tint1_g, tint2_g, w0, w1, w2);
+            const uint8_t tint_b = interpolate_channel(tint0_b, tint1_b, tint2_b, w0, w1, w2);
+            const uint8_t tint_a = interpolate_channel(alpha0, alpha1, alpha2, w0, w1, w2);
+            const uint32_t color = ((uint32_t)(tex_r * tint_r / 255U) << 16) |
+                                   ((uint32_t)(tex_g * tint_g / 255U) << 8) |
+                                   (uint32_t)(tex_b * tint_b / 255U);
+            const uint8_t opacity = (uint8_t)(tex_a * tint_a / 255U);
+            put_pixel(x, y, color, opacity);
         }
     }
 }
@@ -890,7 +713,7 @@ void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, Fon
     if (!f->ready) return;
     float scale = stbtt_ScaleForPixelHeight(&f->info, (float)pixel_size);
     int baseline = y + (int)(scale * f->ascent + 0.5f);
-    int line_height = font_line_height(pixel_size, face);
+    int line_height = cos_fb::font_line_height(pixel_size, face);
     float pen = (float)x;
     uint32_t previous = 0;
     const char* p = utf8;
@@ -929,7 +752,7 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
     if (!f->ready) return;
     float scale = stbtt_ScaleForPixelHeight(&f->info, (float)pixel_size);
     int baseline_offset = (int)(scale * f->ascent + 0.5f);
-    int line_height = font_line_height(pixel_size, face);
+    int line_height = cos_fb::font_line_height(pixel_size, face);
     float pen = 0.0f;
     uint32_t previous = 0;
     const char* p = utf8;
@@ -961,26 +784,88 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
     }
 }
 
-void draw_icon(IconId icon, int x, int y, int size) {
-    if (!g_icons_ready || icon >= ICON_COUNT || size <= 0) return;
-    draw_surface(&g_icons[(int)icon], x, y, size);
+} // namespace cos_fb
+
+namespace cos_raylib_ui {
+namespace {
+
+static Texture2D g_icon_textures[cos_gfx::ICON_COUNT];
+static Texture2D g_sprite_textures[cos_gfx::SPRITE_COUNT];
+static const size_t RGBA_FRAME_BYTES = 32U * 32U * 4U;
+
+static Texture2D load_rgba_texture(const uint8_t* pixels) {
+    if (!pixels) return {};
+    Image image = {const_cast<uint8_t*>(pixels), 32, 32, 1,
+                   PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    return LoadTextureFromImage(image);
 }
 
-void draw_sprite(SpriteId sprite, int x, int y, int size) {
-    if (!g_ui_sprites_ready || sprite >= SPRITE_COUNT || size <= 0) return;
-    draw_surface(&g_ui_sprites[(int)sprite], x, y, size);
-}
+} // namespace
 
-void draw_pointer(int x, int y, PointerShape shape, uint32_t color) {
-    if (x < 0 || y < 0) return;
-    (void)color; /* Cursor colors are baked into the RGBA pointer sprites. */
-    SpriteId sprite = SPRITE_CURSOR_ARROW;
-    if (shape == POINTER_HAND) {
-        sprite = SPRITE_CURSOR_HAND;
-    } else if (shape == POINTER_WAIT) {
-        sprite = (SpriteId)(SPRITE_CURSOR_WAIT_0 + ((pit_get_ticks() / 80U) & 7U));
+Texture2D icon_texture(cos_gfx::IconId icon) {
+    if (icon >= cos_gfx::ICON_COUNT) return {};
+    Texture2D& texture = g_icon_textures[(int)icon];
+    if (texture.id) return texture;
+
+    const uint8_t* pixels = nullptr;
+    if (icon == cos_gfx::ICON_START) {
+        if ((size_t)(cos_start_logo_32_end - cos_start_logo_32_start) != RGBA_FRAME_BYTES)
+            return {};
+        pixels = cos_start_logo_32_start;
+    } else {
+        const size_t atlas_bytes = (size_t)(cos_app_icons_rgba_end -
+                                             cos_app_icons_rgba_start);
+        if (atlas_bytes != (size_t)(cos_gfx::ICON_COUNT - 1) * RGBA_FRAME_BYTES)
+            return {};
+        pixels = cos_app_icons_rgba_start +
+                 ((size_t)icon - 1U) * RGBA_FRAME_BYTES;
     }
-    draw_sprite(sprite, x, y, 24);
+    texture = load_rgba_texture(pixels);
+    return texture;
 }
 
-} // namespace cos_gfx
+Texture2D sprite_texture(cos_gfx::SpriteId sprite) {
+    if (sprite >= cos_gfx::SPRITE_COUNT) return {};
+    Texture2D& texture = g_sprite_textures[(int)sprite];
+    if (texture.id) return texture;
+    const size_t atlas_bytes = (size_t)(cos_ui_sprites_rgba_end -
+                                        cos_ui_sprites_rgba_start);
+    if (atlas_bytes != (size_t)cos_gfx::SPRITE_COUNT * RGBA_FRAME_BYTES) return {};
+    texture = load_rgba_texture(cos_ui_sprites_rgba_start +
+                                (size_t)sprite * RGBA_FRAME_BYTES);
+    return texture;
+}
+
+void draw_icon(cos_gfx::IconId icon, int x, int y, int size, Color tint) {
+    if (size <= 0) return;
+    Texture2D texture = icon_texture(icon);
+    if (!IsTextureValid(texture)) return;
+    DrawTexturePro(texture, {0.0f, 0.0f, (float)texture.width,
+                             (float)texture.height},
+                   {(float)x, (float)y, (float)size, (float)size},
+                   {0.0f, 0.0f}, 0.0f, tint);
+}
+
+void draw_sprite(cos_gfx::SpriteId sprite, int x, int y, int size, Color tint) {
+    if (size <= 0) return;
+    Texture2D texture = sprite_texture(sprite);
+    if (!IsTextureValid(texture)) return;
+    DrawTexturePro(texture, {0.0f, 0.0f, (float)texture.width,
+                             (float)texture.height},
+                   {(float)x, (float)y, (float)size, (float)size},
+                   {0.0f, 0.0f}, 0.0f, tint);
+}
+
+void draw_pointer(int x, int y, cos_gfx::PointerShape shape, uint32_t rgb) {
+    if (x < 0 || y < 0) return;
+    cos_gfx::SpriteId sprite = cos_gfx::SPRITE_CURSOR_ARROW;
+    if (shape == cos_gfx::POINTER_HAND) {
+        sprite = cos_gfx::SPRITE_CURSOR_HAND;
+    } else if (shape == cos_gfx::POINTER_WAIT) {
+        sprite = (cos_gfx::SpriteId)(cos_gfx::SPRITE_CURSOR_WAIT_0 +
+                                     ((pit_get_ticks() / 80U) & 7U));
+    }
+    draw_sprite(sprite, x, y, 24, color(rgb));
+}
+
+} // namespace cos_raylib_ui

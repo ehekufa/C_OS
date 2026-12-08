@@ -53,7 +53,7 @@ enum SpriteId : uint8_t {
     SPRITE_COUNT
 };
 
-/* Direct framebuffer rasterizer; callers own scene state and submit dirty areas. */
+/* Legacy C_OS compatibility API; active GUI screens submit drawing through Raylib. */
 bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
           uint32_t bits_per_pixel, bool bgr_layout);
 int screen_width();

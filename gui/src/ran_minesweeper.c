@@ -9,7 +9,7 @@
 static void rn_bootstrap_release_slot(rn_i64_array **slot) { rn_array_free_owned(*slot); *slot = NULL; }
 #define r_alloc_array(n) rn_array_alloc(n)
 #define r_free(a) rn_bootstrap_release_slot(&(a))
-#define r_array_len(a) _Generic((a), rn_frozen_i64: rn_frozen_len, rn_owned_buffer *: rn_buffer_len, const rn_owned_buffer *: rn_buffer_len, default: rn_array_len)(a)
+#define r_array_len(a) _Generic((a), rn_frozen_i64: rn_frozen_len, default: rn_array_len)(a)
 #define r_unicode_class(c) rn_unicode_class(c)
 #define r_text_byte_len(s) rn_text_byte_len(s)
 #define r_text_copy_bytes(a,i,s) rn_text_copy_bytes(a,i,s,0)

@@ -98,7 +98,8 @@ BASE_INC := -nostdinc -isystem $(GCC_INC) \
             -Ikernel/include -Ikernel/include/libc -Igui/include \
             -Ithird_party/stb -Ithird_party/lodepng -Ithird_party/lwip/src/include \
             -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library \
-            -Ithird_party/mjs/src -Ithird_party/mjs/src/common -Ithird_party/mjs/src/frozen
+            -Ithird_party/mjs/src -Ithird_party/mjs/src/common -Ithird_party/mjs/src/frozen \
+            -Ithird_party/raylib/include
 
 MBEDTLS_CONFIG := -DMBEDTLS_CONFIG_FILE='"mbedtls_config.h"'
 BASE_FLAGS := $(ARCH_FLAGS) -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -O2 $(MBEDTLS_CONFIG)
@@ -151,11 +152,12 @@ ASM_SRCS += tests/process_smoke.S
 endif
 KRN_C_SRCS   := $(ARCH_KRN_C_SRCS) third_party/lodepng/lodepng.c
 KRN_CPP_SRCS := $(wildcard kernel/core/*.cpp)
-GUI_C_SRCS   := $(wildcard gui/src/*.c)
+GUI_C_SRCS   := $(wildcard gui/src/*.c) third_party/raylib/src/rshapes.c
 ifeq ($(ENABLE_MINIPYTHON),0)
 GUI_C_SRCS   := $(filter-out gui/src/mini_python.c,$(GUI_C_SRCS))
 endif
-GUI_CPP_SRCS := gui/src/light_renderer.cpp gui/src/web_page.cpp gui/src/native_browser.cpp \
+GUI_CPP_SRCS := gui/src/light_renderer.cpp gui/src/raylib_c_os.cpp \
+                gui/src/raylib_rlgl_fb.cpp gui/src/web_page.cpp gui/src/native_browser.cpp \
                 gui/src/native_apps.cpp gui/src/installer.cpp gui/src/bootsplash.cpp \
                 gui/src/desktop.cpp
 LWIP_SRCS    := \
@@ -268,11 +270,11 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 -include $(OBJS:.o=.d)
 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-mini-python \
-        test-window-layout test-pe test-apk test-dex test-ata test-storage test-system-install \
+        test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install \
         test-install-image test-stdio-format test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
         process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test install-media \
         system-install-boot-iso system-install-boot-test check-vectras-profile vectras-cvbi \
-        test-ran-minesweeper
+        test-ran-minesweeper test-ran-ui-logic
 
 all: kernel
 
@@ -312,6 +314,11 @@ $(BUILD_DIR)/gui/%.o: gui/%.c
 $(BUILD_DIR)/gui/%.o: gui/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(GUI_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/third_party/raylib/src/rshapes.o: third_party/raylib/src/rshapes.c
+	@mkdir -p $(dir $@)
+	$(CC) $(GUI_CFLAGS) -DEXTERNAL_CONFIG_FLAGS -DSUPPORT_MODULE_RSHAPES \
+		$(DEPFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/third_party/lodepng/lodepng.o: third_party/lodepng/lodepng.c
 	@mkdir -p $(dir $@)
@@ -442,7 +449,7 @@ run: $(ISO) $(QEMU_DISK)
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-stdio-format test-vectras-cvbi test-ran-minesweeper
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-stdio-format test-vectras-cvbi test-ran-minesweeper test-ran-ui-logic
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -484,6 +491,19 @@ test-window-layout:
 	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/include -Igui/include \
 		tests/window_layout_test.c -o $(BUILD_DIR)/tests/window_layout_test
 	$(BUILD_DIR)/tests/window_layout_test
+
+test-raylib-port:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -w -DEXTERNAL_CONFIG_FLAGS -DSUPPORT_MODULE_RSHAPES \
+		-Ithird_party/raylib/include -Ikernel/include -Igui/include \
+		-c third_party/raylib/src/rshapes.c -o $(BUILD_DIR)/tests/rshapes.o
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror \
+		-Ithird_party/raylib/include -Ikernel/include -Igui/include \
+		tests/raylib_port_test.cpp gui/src/raylib_c_os.cpp \
+		gui/src/raylib_rlgl_fb.cpp $(BUILD_DIR)/tests/rshapes.o \
+		-o $(BUILD_DIR)/tests/raylib_port_test
+	$(BUILD_DIR)/tests/raylib_port_test
+	@echo "Raylib framebuffer port tests passed"
 
 test-pe:
 	@mkdir -p $(BUILD_DIR)/tests
@@ -542,6 +562,14 @@ test-ran-minesweeper:
 		tests/ran_minesweeper_test.c gui/src/ran_minesweeper.c \
 		kernel/core/ran_runtime.c -o $(BUILD_DIR)/tests/ran_minesweeper_test
 	$(BUILD_DIR)/tests/ran_minesweeper_test
+
+test-ran-ui-logic:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wno-unused-function \
+		-Igui/include -Ikernel/include tests/ran_ui_logic_test.c \
+		gui/src/ran_ui_logic.c kernel/core/ran_runtime.c \
+		-o $(BUILD_DIR)/tests/ran_ui_logic_test
+	$(BUILD_DIR)/tests/ran_ui_logic_test
 
 test-vectras-cvbi:
 	python3 -m unittest discover -s tests -p 'test_vectras_cvbi.py' -v

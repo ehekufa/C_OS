@@ -1,5 +1,8 @@
 #include "installer.hpp"
 #include "cos_gfx.hpp"
+#include "cos_raylib_port.h"
+#include "cos_raylib_ui.hpp"
+#include "ran_ui_logic.h"
 #include "theme.hpp"
 #include "network.h"
 #include "vbe.h"
@@ -131,13 +134,13 @@ static void load_preferences() {
 
 static void draw_center_text(int x, int y, int w, int h, const char* text,
                              int size, uint32_t color, cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
-    int tw = cos_gfx::text_width(text, size, face);
-    int th = cos_gfx::font_line_height(size, face);
-    cos_gfx::draw_text(x + (w - tw) / 2, y + (h - th) / 2, text, size, color, face);
+    int tw = cos_raylib_ui::text_width(text, size, face);
+    int th = cos_raylib_ui::font_line_height(size, face);
+    cos_raylib_ui::draw_text(x + (w - tw) / 2, y + (h - th) / 2, text, size, color, face);
 }
 
 static bool hit(int x, int y, int rx, int ry, int rw, int rh) {
-    return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
+    return cos_ran_ui_point_in_rect(x, y, rx, ry, rw, rh) != 0;
 }
 
 static cos_gfx::Rect setup_card_rect() {
@@ -174,26 +177,26 @@ static cos_gfx::Rect install_action_button_rect() {
 }
 
 static cos_gfx::Rect setup_pointer_rect(int x, int y) {
-    return {x - 2, y - 2, 20, 26};
+    return {x - 2, y - 2, 28, 28};
 }
 
 static bool pointer_visible_in_setup(int x, int y) {
     const cos_gfx::Rect card = setup_card_rect();
-    /* Keep the pointer's full damage rectangle inside the card for clipped redraws. */
+    /* Keep the cursor damage region inside the card while clipping redraws. */
     return x - 2 >= card.x && y - 2 >= card.y &&
-           x + 18 <= card.x + card.w && y + 24 <= card.y + card.h;
+           x + 26 <= card.x + card.w && y + 26 <= card.y + card.h;
 }
 
 static void draw_button(int x, int y, int w, int h, const char* label, bool primary) {
     uint32_t bg = primary ? 0x7138C8U : 0xFFFFFFU;
     uint32_t fg = primary ? 0xFFFFFFU : 0x111015U;
-    cos_gfx::fill_round_rect({x, y, w, h}, 5, bg);
-    if (!primary) cos_gfx::stroke_round_rect({x, y, w, h}, 5, 0xB4A7C4U, 1);
+    cos_raylib_ui::fill_round_rect({x, y, w, h}, 5, bg);
+    if (!primary) cos_raylib_ui::stroke_round_rect({x, y, w, h}, 5, 0xB4A7C4U, 1);
     draw_center_text(x, y, w, h, label, 14, fg, cos_gfx::FONT_MEDIUM);
 }
 
 static void draw_disabled_button(const cos_gfx::Rect& rect, const char* label) {
-    cos_gfx::fill_round_rect(rect, 5, 0xD4C7E5U);
+    cos_raylib_ui::fill_round_rect(rect, 5, 0xD4C7E5U);
     draw_center_text(rect.x, rect.y, rect.w, rect.h, label, 12, 0x80778CU,
                      cos_gfx::FONT_MEDIUM);
 }
@@ -201,7 +204,7 @@ static void draw_disabled_button(const cos_gfx::Rect& rect, const char* label) {
 static void draw_paragraph(const char* text, int x, int y, int width, int max_lines,
                            int size, uint32_t color) {
     if (!text || width <= 0 || max_lines <= 0) return;
-    int line_h = cos_gfx::font_line_height(size);
+    int line_h = cos_raylib_ui::font_line_height(size);
     char line[256];
     size_t used = 0;
     const char* p = text;
@@ -210,7 +213,7 @@ static void draw_paragraph(const char* text, int x, int y, int width, int max_li
         if (*p == '\r') { ++p; continue; }
         if (*p == '\n') {
             line[used] = '\0';
-            cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+            cos_raylib_ui::draw_text(x, y + drawn * line_h, line, size, color);
             ++drawn; used = 0; ++p; continue;
         }
         if (*p == ' ' || *p == '\t') {
@@ -225,7 +228,7 @@ static void draw_paragraph(const char* text, int x, int y, int width, int max_li
         /* Keep both scratch strings bounded even for a single oversized word. */
         if (used >= sizeof(line) - 2) {
             line[used] = '\0';
-            cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+            cos_raylib_ui::draw_text(x, y + drawn * line_h, line, size, color);
             ++drawn; used = 0;
             if (drawn >= max_lines) break;
         }
@@ -236,9 +239,9 @@ static void draw_paragraph(const char* text, int x, int y, int width, int max_li
         if (n > test_copy) n = test_copy;
         memcpy(test + test_len, start, n);
         test[test_len + n] = '\0';
-        if (used && cos_gfx::text_width(test, size) > width) {
+        if (used && cos_raylib_ui::text_width(test, size) > width) {
             line[used] = '\0';
-            cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+            cos_raylib_ui::draw_text(x, y + drawn * line_h, line, size, color);
             ++drawn; used = 0;
             if (drawn >= max_lines) break;
         }
@@ -250,7 +253,7 @@ static void draw_paragraph(const char* text, int x, int y, int width, int max_li
     }
     if (used && drawn < max_lines) {
         line[used] = '\0';
-        cos_gfx::draw_text(x, y + drawn * line_h, line, size, color);
+        cos_raylib_ui::draw_text(x, y + drawn * line_h, line, size, color);
     }
 }
 
@@ -344,14 +347,14 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     const vbe_mode_t* mode = vbe_get_mode();
     if (!mode || !mode->fb_ptr) return;
     if (draw_background) {
-        cos_gfx::clear(0xF1EAF8U);
+        cos_raylib_ui::clear(0xF1EAF8U);
         for (int y = 0; y < g_screen_h; y += 5) {
             uint8_t blend = (uint8_t)(y * 42 / (g_screen_h ? g_screen_h : 1));
             uint32_t color = ((0xF5U - blend / 3U) << 16) |
                              ((0xEDU - blend / 4U) << 8) | (0xE2U - blend / 5U);
-            cos_gfx::fill_rect({0, y, g_screen_w, min_i(5, g_screen_h - y)}, color);
+            cos_raylib_ui::fill_rect({0, y, g_screen_w, min_i(5, g_screen_h - y)}, color);
         }
-        cos_gfx::draw_circle(g_screen_w - 50, 80, 240, 0xA86AE0U, 40);
+        cos_raylib_ui::draw_circle(g_screen_w - 50, 80, 240, 0xA86AE0U, 40);
     }
 
     const int card_w = min_i(940, g_screen_w - 36);
@@ -359,13 +362,13 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     const int card_x = (g_screen_w - card_w) / 2;
     const int card_y = (g_screen_h - card_h) / 2;
     if (draw_background)
-        cos_gfx::fill_round_rect({card_x + 3, card_y + 5, card_w, card_h}, 8, 0x26000000U, 60);
-    cos_gfx::fill_round_rect({card_x, card_y, card_w, card_h}, 8, 0xFFFFFFU);
-    cos_gfx::stroke_round_rect({card_x, card_y, card_w, card_h}, 8, 0xD4C7E5U, 1);
+        cos_raylib_ui::fill_round_rect({card_x + 3, card_y + 5, card_w, card_h}, 8, 0x26000000U, 60);
+    cos_raylib_ui::fill_round_rect({card_x, card_y, card_w, card_h}, 8, 0xFFFFFFU);
+    cos_raylib_ui::stroke_round_rect({card_x, card_y, card_w, card_h}, 8, 0xD4C7E5U, 1);
 
-    cos_gfx::draw_icon(cos_gfx::ICON_START, card_x + 32, card_y + 28, 42);
-    cos_gfx::draw_text(card_x + 92, card_y + 27, "C_OS Setup", 23, 0x211B2FU, cos_gfx::FONT_MEDIUM);
-    cos_gfx::draw_text(card_x + 92, card_y + 58,
+    cos_raylib_ui::draw_icon(cos_gfx::ICON_START, card_x + 32, card_y + 28, 42);
+    cos_raylib_ui::draw_text(card_x + 92, card_y + 27, "C_OS Setup", 23, 0x211B2FU, cos_gfx::FONT_MEDIUM);
+    cos_raylib_ui::draw_text(card_x + 92, card_y + 58,
                        g_flow == INSTALL_FLOW ? tr("Предварительная Live-сборка", "Preview live build")
                                               : tr("Первоначальная настройка", "First-run setup"),
                        12, 0x625B6EU);
@@ -392,9 +395,9 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         const bool complete = i < g_page;
         const uint32_t bg = active ? 0x7138C8U : (complete ? 0xE7D7F7U : 0xF5F2FAU);
         const uint32_t fg = active ? 0xFFFFFFU : (complete ? 0x5C3A90U : 0x80778CU);
-        cos_gfx::fill_round_rect({step_x + i * step_w, step_y, step_w - 10, 36}, 4, bg);
+        cos_raylib_ui::fill_round_rect({step_x + i * step_w, step_y, step_w - 10, 36}, 4, bg);
         char step[64]; snprintf(step, sizeof(step), "%u. %s", (unsigned)(i + 1), steps[i]);
-        cos_gfx::draw_text(step_x + i * step_w + step_text_inset,
+        cos_raylib_ui::draw_text(step_x + i * step_w + step_text_inset,
                            step_y + 11, step, step_font, fg,
                            active ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
     }
@@ -403,7 +406,7 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     const int content_y = card_y + 158;
     const int content_w = card_w - 80;
     if (g_flow == INSTALL_FLOW && g_page == 0) {
-        cos_gfx::draw_text(content_x, content_y, tr("Выберите язык интерфейса", "Choose your interface language"),
+        cos_raylib_ui::draw_text(content_x, content_y, tr("Выберите язык интерфейса", "Choose your interface language"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         draw_paragraph(tr("Язык можно изменить позже в параметрах рабочего стола. Ввод с клавиатуры пока использует раскладку US.",
                           "You can change the interface language later in Settings. Keyboard input currently uses the US layout."),
@@ -413,9 +416,9 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         for (int i = 0; i < 2; ++i) {
             bool selected = (i == 0) == g_language_russian;
             int xx = content_x + i * (choice_w + 16);
-            cos_gfx::fill_round_rect({xx, choice_y, choice_w, 94}, 6,
+            cos_raylib_ui::fill_round_rect({xx, choice_y, choice_w, 94}, 6,
                                      selected ? 0xE9D9FFU : 0xFBFAFFU);
-            cos_gfx::stroke_round_rect({xx, choice_y, choice_w, 94}, 6,
+            cos_raylib_ui::stroke_round_rect({xx, choice_y, choice_w, 94}, 6,
                                        selected ? 0x7138C8U : 0xD4C7E5U, selected ? 2 : 1);
             draw_center_text(xx, choice_y + 10, choice_w, 44,
                              i == 0 ? "Русский" : "English", 18, 0x211B2FU,
@@ -424,10 +427,10 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                              i == 0 ? "RU" : "US", 12, 0x655D70U);
         }
     } else if (g_flow == INSTALL_FLOW && g_page == 1) {
-        cos_gfx::draw_text(content_x, content_y, tr("Условия предварительной сборки", "Preview build terms"),
+        cos_raylib_ui::draw_text(content_x, content_y, tr("Условия предварительной сборки", "Preview build terms"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
-        cos_gfx::fill_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xF1EAF8U);
-        cos_gfx::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xD4C7E5U, 1);
+        cos_raylib_ui::fill_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xF1EAF8U);
+        cos_raylib_ui::stroke_round_rect({content_x, content_y + 48, content_w, 190}, 6, 0xD4C7E5U, 1);
         const char* terms_lines[8];
         const int terms_line_count = 8;
         if (g_language_russian) {
@@ -450,23 +453,23 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
             terms_lines[7] = "image area.";
         }
         for (int i = 0; i < terms_line_count; ++i) {
-            cos_gfx::draw_text(content_x + 16, content_y + 64 + i * 20,
+            cos_raylib_ui::draw_text(content_x + 16, content_y + 64 + i * 20,
                                terms_lines[i], 12, 0x5A5662U);
         }
-        cos_gfx::fill_round_rect({content_x, content_y + 256, 26, 26}, 6,
+        cos_raylib_ui::fill_round_rect({content_x, content_y + 256, 26, 26}, 6,
                                   g_license_accepted ? 0x7138C8U : 0xFFFFFFU);
-        cos_gfx::stroke_round_rect({content_x, content_y + 256, 26, 26}, 6, 0x7138C8U, 1);
+        cos_raylib_ui::stroke_round_rect({content_x, content_y + 256, 26, 26}, 6, 0x7138C8U, 1);
         if (g_license_accepted) {
-            cos_gfx::draw_line(content_x + 6, content_y + 269, content_x + 11, content_y + 274, 0xFFFFFFU, 2);
-            cos_gfx::draw_line(content_x + 11, content_y + 274, content_x + 21, content_y + 261, 0xFFFFFFU, 2);
+            cos_raylib_ui::draw_line(content_x + 6, content_y + 269, content_x + 11, content_y + 274, 0xFFFFFFU, 2);
+            cos_raylib_ui::draw_line(content_x + 11, content_y + 274, content_x + 21, content_y + 261, 0xFFFFFFU, 2);
         }
-        cos_gfx::draw_text(content_x + 40, content_y + 262,
+        cos_raylib_ui::draw_text(content_x + 40, content_y + 262,
             tr("Я понимаю: на диск будет записан загрузочный образ C_OS",
                "I understand a bootable C_OS image will be written to disk"),
             13, 0x2D2934U);
     } else if (g_flow == INSTALL_FLOW && g_page == 2) {
         const int title_size = content_w < 420 ? 17 : 22;
-        cos_gfx::draw_text(content_x, content_y,
+        cos_raylib_ui::draw_text(content_x, content_y,
                            tr("Выберите целевую систему", "Choose target system"),
                            title_size, 0x211B2FU, cos_gfx::FONT_MEDIUM);
 #if defined(__x86_64__)
@@ -495,8 +498,8 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                 : selected ? 0xE9D9FFU : 0xFBFAFFU;
             const uint32_t border = enabled && selected ? 0x7138C8U : 0xD4C7E5U;
             const uint32_t foreground = enabled ? 0x211B2FU : 0x80778CU;
-            cos_gfx::fill_round_rect({xx, choice_y, choice_w, choice_h}, 6, background);
-            cos_gfx::stroke_round_rect({xx, choice_y, choice_w, choice_h}, 6,
+            cos_raylib_ui::fill_round_rect({xx, choice_y, choice_w, choice_h}, 6, background);
+            cos_raylib_ui::stroke_round_rect({xx, choice_y, choice_w, choice_h}, 6,
                                        border, enabled && selected ? 2 : 1);
             draw_center_text(xx, choice_y + 10, choice_w, 48,
                              i == 0 ? "32-bit" : "64-bit", 21,
@@ -510,9 +513,9 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         draw_paragraph(live_mode, content_x, content_y + 230, content_w,
                        4, 12, 0x645B70U);
     } else if (g_flow == INSTALL_FLOW && g_page == 3) {
-        cos_gfx::draw_text(content_x, content_y, tr("Установка C_OS", "Install C_OS"),
+        cos_raylib_ui::draw_text(content_x, content_y, tr("Установка C_OS", "Install C_OS"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
-        cos_gfx::draw_text(content_x, content_y + 32,
+        cos_raylib_ui::draw_text(content_x, content_y + 32,
                            g_target_x64
                                ? tr("Целевая система: 64-bit (x86_64)", "Target system: 64-bit (x86_64)")
                                : tr("Целевая система: 32-bit (i386)", "Target system: 32-bit (i386)"),
@@ -520,8 +523,8 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
 
         const int drive_count = ata_get_drive_count();
         if (drive_count == 0) {
-            cos_gfx::fill_round_rect({content_x, content_y + 58, content_w, 42}, 5, 0xF0EDF7U);
-            cos_gfx::draw_text(content_x + 12, content_y + 72,
+            cos_raylib_ui::fill_round_rect({content_x, content_y + 58, content_w, 42}, 5, 0xF0EDF7U);
+            cos_raylib_ui::draw_text(content_x + 12, content_y + 72,
                                tr("ATA-диск не обнаружен", "No ATA disk detected"),
                                12, 0x645B70U);
         }
@@ -530,17 +533,17 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
             if (!drive) continue;
             const cos_gfx::Rect r = install_drive_rect(i);
             const bool selected = i == g_install_drive_index;
-            cos_gfx::fill_round_rect(r, 5, selected ? 0xE9D9FFU : 0xFBFAFFU);
-            cos_gfx::stroke_round_rect(r, 5, selected ? 0x7138C8U : 0xD4C7E5U,
+            cos_raylib_ui::fill_round_rect(r, 5, selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_raylib_ui::stroke_round_rect(r, 5, selected ? 0x7138C8U : 0xD4C7E5U,
                                        selected ? 2 : 1);
             char model[64];
             snprintf(model, sizeof(model), "%s", drive->model[0] ? drive->model : "ATA device");
-            cos_gfx::draw_text(r.x + 10, r.y + 5, model, 11, 0x211B2FU,
+            cos_raylib_ui::draw_text(r.x + 10, r.y + 5, model, 11, 0x211B2FU,
                                selected ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
             char details[64];
             snprintf(details, sizeof(details), "Drive %d  ·  %u MiB",
                      i + 1, drive->sector_count / 2048U);
-            cos_gfx::draw_text(r.x + 10, r.y + 23, details, 10, 0x645B70U);
+            cos_raylib_ui::draw_text(r.x + 10, r.y + 23, details, 10, 0x645B70U);
         }
 
         char status_text[160];
@@ -551,15 +554,15 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                install_state == SYSTEM_INSTALL_UNSUPPORTED_SIZE ||
                install_state == SYSTEM_INSTALL_IO_ERROR ||
                install_state == SYSTEM_INSTALL_FAILED ? 0x9B3030U : 0x645B70U);
-        cos_gfx::fill_round_rect({content_x, content_y + 158, content_w, 28}, 4, 0xF0EDF7U);
-        cos_gfx::draw_text(content_x + 10, content_y + 166,
+        cos_raylib_ui::fill_round_rect({content_x, content_y + 158, content_w, 28}, 4, 0xF0EDF7U);
+        cos_raylib_ui::draw_text(content_x + 10, content_y + 166,
                            install_status_text(status_text, sizeof(status_text)),
                            11, status_color, cos_gfx::FONT_MEDIUM);
-        cos_gfx::fill_round_rect({content_x, content_y + 191, content_w, 7}, 3, 0xE1D9EBU);
+        cos_raylib_ui::fill_round_rect({content_x, content_y + 191, content_w, 7}, 3, 0xE1D9EBU);
         const uint32_t progress = system_install_get_progress();
         const int progress_width = (int)((uint64_t)content_w * progress / 100U);
         if (progress_width > 0)
-            cos_gfx::fill_round_rect({content_x, content_y + 191, progress_width, 7},
+            cos_raylib_ui::fill_round_rect({content_x, content_y + 191, progress_width, 7},
                                      3, 0x7138C8U);
         draw_paragraph(tr("Будет записан весь образ на выбранный диск. Проверяются все сектора; при любых данных установка отменяется.",
                           "The whole image is written to the selected disk. Every sector is scanned; any existing data aborts installation."),
@@ -568,18 +571,18 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                        content_w, 2, 10, 0x80778CU);
 
         const cos_gfx::Rect ack = install_ack_rect();
-        cos_gfx::fill_round_rect(ack, 5, g_install_acknowledged ? 0x7138C8U : 0xFFFFFFU);
-        cos_gfx::stroke_round_rect(ack, 5, 0x7138C8U, 1);
+        cos_raylib_ui::fill_round_rect(ack, 5, g_install_acknowledged ? 0x7138C8U : 0xFFFFFFU);
+        cos_raylib_ui::stroke_round_rect(ack, 5, 0x7138C8U, 1);
         if (g_install_acknowledged) {
-            cos_gfx::draw_line(ack.x + 6, ack.y + 13, ack.x + 11, ack.y + 18, 0xFFFFFFU, 2);
-            cos_gfx::draw_line(ack.x + 11, ack.y + 18, ack.x + 21, ack.y + 5, 0xFFFFFFU, 2);
+            cos_raylib_ui::draw_line(ack.x + 6, ack.y + 13, ack.x + 11, ack.y + 18, 0xFFFFFFU, 2);
+            cos_raylib_ui::draw_line(ack.x + 11, ack.y + 18, ack.x + 21, ack.y + 5, 0xFFFFFFU, 2);
         }
-        cos_gfx::draw_text(ack.x + 38, ack.y + 7,
+        cos_raylib_ui::draw_text(ack.x + 38, ack.y + 7,
                            tr("Подтверждаю запись на выбранный пустой диск",
                               "Confirm writing to the selected blank disk"),
                            11, 0x2D2934U);
     } else if (g_flow == OOBE_FLOW && g_page == 0) {
-        cos_gfx::draw_text(content_x, content_y, tr("Страна или регион", "Country or region"),
+        cos_raylib_ui::draw_text(content_x, content_y, tr("Страна или регион", "Country or region"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         int cols = content_w > 600 ? 2 : 1;
         int cell_w = (content_w - 14) / cols;
@@ -587,22 +590,22 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
             int xx = content_x + (i % cols) * (cell_w + 14);
             int yy = content_y + 52 + (i / cols) * 58;
             bool selected = i == g_region;
-            cos_gfx::fill_round_rect({xx, yy, cell_w, 46}, 5, selected ? 0xE9D9FFU : 0xFBFAFFU);
-            cos_gfx::stroke_round_rect({xx, yy, cell_w, 46}, 5,
+            cos_raylib_ui::fill_round_rect({xx, yy, cell_w, 46}, 5, selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_raylib_ui::stroke_round_rect({xx, yy, cell_w, 46}, 5,
                                        selected ? 0x7138C8U : 0xD4C7E5U, selected ? 2 : 1);
-            cos_gfx::draw_text(xx + 14, yy + 15, region_name(i), 14, 0x211B2FU,
+            cos_raylib_ui::draw_text(xx + 14, yy + 15, region_name(i), 14, 0x211B2FU,
                                selected ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
         }
     } else if (g_flow == OOBE_FLOW && g_page == 1) {
-        cos_gfx::draw_text(content_x, content_y, tr("Предпочитаемая раскладка", "Preferred keyboard layout"),
+        cos_raylib_ui::draw_text(content_x, content_y, tr("Предпочитаемая раскладка", "Preferred keyboard layout"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         int card_w = (content_w - 18) / 2;
         for (int i = 0; i < 2; ++i) {
             int xx = content_x + i * (card_w + 18);
             bool selected = i == g_keyboard;
-            cos_gfx::fill_round_rect({xx, content_y + 58, card_w, 112}, 6,
+            cos_raylib_ui::fill_round_rect({xx, content_y + 58, card_w, 112}, 6,
                                      selected ? 0xE9D9FFU : 0xFBFAFFU);
-            cos_gfx::stroke_round_rect({xx, content_y + 58, card_w, 112}, 6,
+            cos_raylib_ui::stroke_round_rect({xx, content_y + 58, card_w, 112}, 6,
                                        selected ? 0x7138C8U : 0xD4C7E5U, selected ? 2 : 1);
             draw_center_text(xx, content_y + 69, card_w, 46, keyboard_name(i), 16,
                              0x211B2FU, cos_gfx::FONT_MEDIUM);
@@ -613,25 +616,25 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                           "The preference is saved to your profile; live keyboard layout switching is not implemented yet."),
                        content_x, content_y + 194, content_w, 3, 13, 0x645B70U);
     } else {
-        cos_gfx::draw_text(content_x, content_y, tr("Имя профиля", "Profile name"),
+        cos_raylib_ui::draw_text(content_x, content_y, tr("Имя профиля", "Profile name"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
         int field_y = content_y + 58;
-        cos_gfx::fill_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 5,
+        cos_raylib_ui::fill_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 5,
                                   g_name_focus ? 0xF9FBFFU : 0xFFFFFFU);
-        cos_gfx::stroke_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 5,
+        cos_raylib_ui::stroke_round_rect({content_x, field_y, min_i(content_w, 580), 52}, 5,
                                    g_name_focus ? 0x7138C8U : 0xB4A7C4U, g_name_focus ? 2 : 1);
-        cos_gfx::draw_text(content_x + 16, field_y + 17,
+        cos_raylib_ui::draw_text(content_x + 16, field_y + 17,
                            g_profile[0] ? g_profile : tr("Введите имя", "Enter a name"),
                            15, g_profile[0] ? 0x111015U : 0x80778CU);
         if (g_name_focus && (pit_get_ticks() / 500U) % 2U == 0) {
-            int cx = content_x + 16 + cos_gfx::text_width(g_profile, 15);
-            cos_gfx::fill_rect({cx, field_y + 14, 1, 22}, 0x7138C8U);
+            int cx = content_x + 16 + cos_raylib_ui::text_width(g_profile, 15);
+            cos_raylib_ui::fill_rect({cx, field_y + 14, 1, 22}, 0x7138C8U);
         }
         draw_paragraph(tr("Введите имя физической клавиатурой. Оно будет сохранено вместе с настройками, если C_OSFS доступен.",
                           "Type a name with the physical keyboard. It is saved with your preferences when C_OSFS is available."),
                        content_x, field_y + 78, content_w - 16, 3, 13, 0x645B70U);
         if (g_saved_profile) {
-            cos_gfx::draw_text(content_x, field_y + 146, tr("Найден сохраненный профиль; можно оставить его без изменений.",
+            cos_raylib_ui::draw_text(content_x, field_y + 146, tr("Найден сохраненный профиль; можно оставить его без изменений.",
                                                            "A saved profile was found; you can keep it unchanged."),
                                12, 0x645B70U);
         }
@@ -647,7 +650,7 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                     tr("Назад", "Back"), false);
     }
     if (g_flow == INSTALL_FLOW && g_page == 1 && !g_license_accepted) {
-        cos_gfx::fill_round_rect({card_x + card_w - 198, footer_y, 168, 42}, 5, 0xD4C7E5U);
+        cos_raylib_ui::fill_round_rect({card_x + card_w - 198, footer_y, 168, 42}, 5, 0xD4C7E5U);
         draw_center_text(card_x + card_w - 198, footer_y, 168, 42,
                          tr("Примите условия", "Accept terms"), 12, 0x655D70U);
     } else if (g_flow == INSTALL_FLOW && g_page == 3) {
@@ -681,9 +684,9 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
         draw_button(card_x + card_w - 174, footer_y, 144, 42, next, true);
     }
     const char* hint = tr("Enter — продолжить · Esc — назад", "Enter — continue · Esc — back");
-    cos_gfx::draw_text(card_x + 30, card_y + card_h - 27, hint, 10, 0x6C6476U);
+    cos_raylib_ui::draw_text(card_x + 30, card_y + card_h - 27, hint, 10, 0x6C6476U);
     if (pointer_visible_in_setup(mouse_x, mouse_y))
-        cos_gfx::draw_pointer(mouse_x, mouse_y);
+        cos_raylib_ui::draw_pointer(mouse_x, mouse_y);
     (void)mode;
 }
 
@@ -1023,8 +1026,9 @@ static void pump(bool installer) {
     if (!mode || !mode->fb_ptr) return;
     g_screen_w = (int)mode->width;
     g_screen_h = (int)mode->height;
-    if (!cos_gfx::init(mode->fb_ptr, g_screen_w, g_screen_h,
-                       mode->pitch, mode->bpp, mode->is_bgr)) return;
+    InitWindow(g_screen_w, g_screen_h, installer ? "C_OS Installer" : "C_OS Welcome");
+    if (!IsWindowReady()) return;
+    SetTargetFPS(60);
     g_flow = installer ? INSTALL_FLOW : OOBE_FLOW;
     g_page = 0;
     g_done = false;
@@ -1065,9 +1069,17 @@ static void pump(bool installer) {
     while (!g_done) {
         network_poll();
         key_event_t key;
-        while (keyboard_poll(&key)) handle_key(key);
+        while (keyboard_poll(&key)) {
+            cos_raylib_post_key_event(key.key, (unsigned char)key.ascii,
+                                      key.pressed, key.super);
+            handle_key(key);
+        }
+        cos_raylib_sync_modifiers(keyboard_is_shift(), keyboard_is_ctrl(),
+                                  keyboard_is_alt());
         mouse_state_t mouse;
         mouse_get_state(&mouse);
+        cos_raylib_post_mouse_state(mouse.x, mouse.y, mouse.buttons,
+                                    mouse.scroll_delta);
         int previous_mouse_x = last_mouse_x;
         int previous_mouse_y = last_mouse_y;
         bool mouse_moved = mouse.x != previous_mouse_x || mouse.y != previous_mouse_y;
@@ -1164,12 +1176,13 @@ static void pump(bool installer) {
         uint32_t now = pit_get_ticks();
         bool cursor_refresh_due = g_flow == OOBE_FLOW && g_page == 2 && g_name_focus &&
                                   now - g_last_draw >= 250U;
+        BeginDrawing();
         if (g_dirty || cursor_refresh_due) {
-            bool draw_background = !background_drawn;
-            if (draw_background) cos_gfx::invalidate_all();
-            else cos_gfx::invalidate(setup_card_rect());
+            const bool draw_background = !background_drawn;
+            if (draw_background) cos_raylib_ui::invalidate_all();
+            else cos_raylib_ui::invalidate(setup_card_rect());
             SetupDrawContext context = {draw_background, mouse.x, mouse.y};
-            cos_gfx::paint_dirty(paint_setup, &context);
+            cos_raylib_ui::paint_dirty(paint_setup, &context);
             background_drawn = true;
 #ifdef VECTRAS_BOOT_TEST
             if (g_page != test_last_reported_page) {
@@ -1194,12 +1207,13 @@ static void pump(bool installer) {
                    (pointer_visible_in_setup(previous_mouse_x, previous_mouse_y) ||
                     pointer_visible_in_setup(mouse.x, mouse.y))) {
             if (pointer_visible_in_setup(previous_mouse_x, previous_mouse_y))
-                cos_gfx::invalidate(setup_pointer_rect(previous_mouse_x, previous_mouse_y));
+                cos_raylib_ui::invalidate(setup_pointer_rect(previous_mouse_x, previous_mouse_y));
             if (pointer_visible_in_setup(mouse.x, mouse.y))
-                cos_gfx::invalidate(setup_pointer_rect(mouse.x, mouse.y));
+                cos_raylib_ui::invalidate(setup_pointer_rect(mouse.x, mouse.y));
             SetupDrawContext context = {false, mouse.x, mouse.y};
-            cos_gfx::paint_dirty(paint_setup, &context);
+            cos_raylib_ui::paint_dirty(paint_setup, &context);
         }
+        EndDrawing();
 #ifdef VECTRAS_BOOT_TEST
         /* Hold each screen idle, select Russian through the UI hit-test, and
            verify Next stays disabled until the terms checkbox is selected. */
