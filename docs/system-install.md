@@ -38,7 +38,15 @@ This writes `build/c_os-hdd.raw`, a 128 MiB raw disk with the prepared hybrid C_
 qemu-system-x86_64 -drive file=build/c_os-hdd.raw,format=raw,if=ide,index=0 -m 512M -vga std
 ```
 
-The image uses the same prepared boot media written by the graphical installer. The ISO build is still available with `make iso`; it embeds this prepared install image as a Multiboot module in the live ISO. In the graphical setup, choose i386 or x86_64 (the x86_64 choice is disabled if CPUID reports no long-mode support), select a disk, wait for the full blank-sector scan, check the confirmation box, and choose **Install now**. **Continue Live** exits without writing the disk. The installer shows scan/write progress and the reason for any refusal.
+The image uses the same prepared boot media written by the graphical installer. The ISO build is still available with `make iso`; it embeds this prepared install image as a Multiboot module in the live ISO.
+
+Some browser-based v86 frontends require a conventional MBR partition table and inspect the first partition's boot-sector signature instead of booting the hybrid image directly. For those frontends, build the compatibility image with:
+
+```sh
+make hdd-image-v86
+```
+
+This writes `build/c_os-hdd-v86.raw`, with an active boot-region entry, a C_OSFS data-region entry, and a signed partition boot sector. Use that file when the emulator reports that a partition lacks the `0x55AA` signature; keep using `c_os-hdd.raw` for normal QEMU/BIOS/UEFI use. In the graphical setup, choose i386 or x86_64 (the x86_64 choice is disabled if CPUID reports no long-mode support), select a disk, wait for the full blank-sector scan, check the confirmation box, and choose **Install now**. **Continue Live** exits without writing the disk. The installer shows scan/write progress and the reason for any refusal.
 
 The hosted system-install safety tests run with:
 

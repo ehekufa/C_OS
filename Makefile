@@ -25,6 +25,7 @@ SYSTEM_INSTALL_BOOT_TEST ?= 0
 QEMU_DISK ?= $(BUILD_DIR)/c_os-data.raw
 QEMU_DISK_SIZE ?= 64M
 HDD_IMAGE ?= $(BUILD_DIR)/c_os-hdd.raw
+HDD_IMAGE_V86 ?= $(BUILD_DIR)/c_os-hdd-v86.raw
 STORAGE_BOOT_DIR := $(BUILD_DIR)/storage-boot
 STORAGE_BOOT_ISO := $(STORAGE_BOOT_DIR)/storage-boot.iso
 STORAGE_BOOT_DISK := $(STORAGE_BOOT_DIR)/storage-test.raw
@@ -273,8 +274,9 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-mini-python \
         test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install \
         test-install-image test-hdd-image test-stdio-format test-paging-x86_64 test-vectras-cvbi \
-        disk-image hdd-image storage-boot-test process-boot-iso process-boot-test \
-        vectras-boot-iso vectras-boot-test install-media system-install-boot-iso \
+        disk-image hdd-image hdd-image-v86 hdd-image-v86-boot-test \
+        storage-boot-test process-boot-iso process-boot-test vectras-boot-iso \
+        vectras-boot-test install-media system-install-boot-iso \
         system-install-boot-test check-vectras-profile vectras-cvbi \
         test-ran-minesweeper test-ran-ui-logic
 
@@ -452,6 +454,15 @@ hdd-image: $(HDD_IMAGE)
 
 $(HDD_IMAGE): install-media tools/package_hdd_image.py tools/prepare_install_image.py
 	python3 -m tools.package_hdd_image --boot-image "$(INSTALL_IMAGE)" --output "$@"
+
+hdd-image-v86: $(HDD_IMAGE_V86)
+
+$(HDD_IMAGE_V86): install-media tools/package_hdd_image.py tools/prepare_install_image.py
+	python3 -m tools.package_hdd_image --boot-image "$(INSTALL_IMAGE)" --output "$@" --v86-compat
+
+hdd-image-v86-boot-test: hdd-image-v86
+	@command -v qemu-system-x86_64 >/dev/null 2>&1 || { echo "Missing dependency: qemu-system-x86_64"; exit 1; }
+	python3 tests/hdd_image_boot_test.py --disk "$(HDD_IMAGE_V86)"
 
 run: $(ISO) $(QEMU_DISK)
 	$(ARCH_QEMU) -cdrom $(ISO) -m 256M -vga std -serial stdio \
