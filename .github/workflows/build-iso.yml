@@ -256,6 +256,19 @@ jobs:
             exit "$status"
           fi
 
+      - name: Build bootable 128 MiB HDD image
+        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
+        run: make hdd-image && ls -lh build/c_os-hdd.raw
+
+      - name: Upload bootable HDD RAW artifact
+        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: c_os-bootable-hdd-raw
+          path: build/c_os-hdd.raw
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Package Vectras Community ROM (.cvbi)
         if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
         run: make vectras-cvbi && ls -lh build/c_os-vectras.cvbi

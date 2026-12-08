@@ -24,6 +24,7 @@ VECTRAS_BOOT_TEST ?= 0
 SYSTEM_INSTALL_BOOT_TEST ?= 0
 QEMU_DISK ?= $(BUILD_DIR)/c_os-data.raw
 QEMU_DISK_SIZE ?= 64M
+HDD_IMAGE ?= $(BUILD_DIR)/c_os-hdd.raw
 STORAGE_BOOT_DIR := $(BUILD_DIR)/storage-boot
 STORAGE_BOOT_ISO := $(STORAGE_BOOT_DIR)/storage-boot.iso
 STORAGE_BOOT_DISK := $(STORAGE_BOOT_DIR)/storage-test.raw
@@ -271,9 +272,10 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-mini-python \
         test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install \
-        test-install-image test-stdio-format test-paging-x86_64 test-vectras-cvbi disk-image storage-boot-test \
-        process-boot-iso process-boot-test vectras-boot-iso vectras-boot-test install-media \
-        system-install-boot-iso system-install-boot-test check-vectras-profile vectras-cvbi \
+        test-install-image test-hdd-image test-stdio-format test-paging-x86_64 test-vectras-cvbi \
+        disk-image hdd-image storage-boot-test process-boot-iso process-boot-test \
+        vectras-boot-iso vectras-boot-test install-media system-install-boot-iso \
+        system-install-boot-test check-vectras-profile vectras-cvbi \
         test-ran-minesweeper test-ran-ui-logic
 
 all: kernel
@@ -444,12 +446,19 @@ $(QEMU_DISK):
 	@mkdir -p $(dir $@)
 	truncate -s $(QEMU_DISK_SIZE) $@
 
+# A bootable installed-system disk. This is intentionally separate from the
+# blank c_os-data.raw drive used by the live-ISO development target above.
+hdd-image: $(HDD_IMAGE)
+
+$(HDD_IMAGE): install-media tools/package_hdd_image.py tools/prepare_install_image.py
+	python3 -m tools.package_hdd_image --boot-image "$(INSTALL_IMAGE)" --output "$@"
+
 run: $(ISO) $(QEMU_DISK)
 	$(ARCH_QEMU) -cdrom $(ISO) -m 256M -vga std -serial stdio \
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-stdio-format test-vectras-cvbi test-ran-minesweeper test-ran-ui-logic
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-hdd-image test-stdio-format test-vectras-cvbi test-ran-minesweeper test-ran-ui-logic
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -577,6 +586,9 @@ test-vectras-cvbi:
 
 test-install-image:
 	python3 -m unittest discover -s tests -p 'test_install_image.py' -v
+
+test-hdd-image:
+	python3 -m unittest discover -s tests -p 'test_package_hdd_image.py' -v
 
 storage-boot-test:
 	@test "$(ARCH)" = i386 || { echo "storage-boot-test currently supports ARCH=i386 only"; exit 1; }

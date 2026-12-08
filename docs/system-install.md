@@ -26,13 +26,19 @@ The current block driver supports legacy IDE/ATA PIO with 512-byte sectors and L
 
 ## Build and use
 
-Install the toolchain and image utilities listed in the README, then run:
+Install the toolchain and image utilities listed in the README. To create the bootable HDD image directly, run:
 
 ```sh
-make iso
+make hdd-image
 ```
 
-The ISO build includes both installed kernels and embeds the prepared install image as a Multiboot module in the live ISO. In the graphical setup, choose i386 or x86_64 (the x86_64 choice is disabled if CPUID reports no long-mode support), select a disk, wait for the full blank-sector scan, check the confirmation box, and choose **Install now**. **Continue Live** exits without writing the disk. The installer shows scan/write progress and the reason for any refusal.
+This writes `build/c_os-hdd.raw`, a 128 MiB raw disk with the prepared hybrid C_OS boot image at LBA 0 and a zeroed 64 MiB C_OSFS area after it. It is distinct from `build/c_os-data.raw`, which is only a blank data disk for the live-ISO development target. The default HDD image offers both installed kernels in GRUB and can be attached to QEMU as an IDE raw drive:
+
+```sh
+qemu-system-x86_64 -drive file=build/c_os-hdd.raw,format=raw,if=ide,index=0 -m 512M -vga std
+```
+
+The image uses the same prepared boot media written by the graphical installer. The ISO build is still available with `make iso`; it embeds this prepared install image as a Multiboot module in the live ISO. In the graphical setup, choose i386 or x86_64 (the x86_64 choice is disabled if CPUID reports no long-mode support), select a disk, wait for the full blank-sector scan, check the confirmation box, and choose **Install now**. **Continue Live** exits without writing the disk. The installer shows scan/write progress and the reason for any refusal.
 
 The hosted system-install safety tests run with:
 
