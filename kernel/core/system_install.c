@@ -3,6 +3,9 @@
 #include "multiboot.h"
 #include "pmm.h"
 #include "string.h"
+#if defined(SYSTEM_INSTALL_BOOT_TEST) || defined(VECTRAS_BOOT_TEST)
+#include "serial.h"
+#endif
 
 #define INSTALL_SCAN_CHUNK_SECTORS 255U
 #define INSTALL_SECTOR_BYTES ATA_SECTOR_SIZE
@@ -248,6 +251,26 @@ static void set_error(system_install_state_t state) {
     release_io_buffer();
 }
 
+static void report_write_failure(const char* reason, uint32_t lba,
+                                 bool has_ata_status, ata_status_t ata_status) {
+#if defined(SYSTEM_INSTALL_BOOT_TEST) || defined(VECTRAS_BOOT_TEST)
+    serial_write("[VECTRAS-BOOT] system-install-state-write-");
+    serial_write(reason);
+    serial_write(" lba=");
+    serial_write_hex32(lba);
+    if (has_ata_status) {
+        serial_write(" ata=");
+        serial_write(ata_status_string(ata_status));
+    }
+    serial_write("\r\n");
+#else
+    (void)reason;
+    (void)lba;
+    (void)has_ata_status;
+    (void)ata_status;
+#endif
+}
+
 void system_install_scan_start(int drive_index) {
     release_io_buffer();
     g_drive_index = drive_index;
@@ -378,27 +401,46 @@ bool system_install_begin(int drive_index, system_install_arch_t arch) {
 static bool write_and_verify(uint32_t lba, uint32_t count, uint32_t image_offset) {
     if (!g_io_buffer || !count || count > INSTALL_SCAN_CHUNK_SECTORS ||
         image_offset > g_image_size || count * INSTALL_SECTOR_BYTES > g_image_size - image_offset) {
+        report_write_failure("invalid-request", lba, false, ATA_STATUS_OK);
         return false;
     }
     uint32_t bytes = count * INSTALL_SECTOR_BYTES;
-    if (ata_read_sectors(g_drive_index, lba, count, g_io_buffer) != ATA_STATUS_OK)
+    ata_status_t status = ata_read_sectors(g_drive_index, lba, count, g_io_buffer);
+    if (status != ATA_STATUS_OK) {
+        report_write_failure("read-before-failed", lba, true, status);
         return false;
+    }
     /* Recheck each destination immediately before writing to close scan/write races. */
     for (uint32_t i = 0; i < bytes; ++i) {
-        if (g_io_buffer[i] != 0) return false;
+        if (g_io_buffer[i] != 0) {
+            report_write_failure("destination-not-blank", lba, false, ATA_STATUS_OK);
+            return false;
+        }
     }
     memcpy(g_io_buffer, g_image + image_offset, bytes);
     patch_architecture_defaults(image_offset, bytes);
-    if (ata_write_sectors(g_drive_index, lba, count, g_io_buffer) != ATA_STATUS_OK ||
-        ata_read_sectors(g_drive_index, lba, count, g_io_buffer) != ATA_STATUS_OK) {
+    status = ata_write_sectors(g_drive_index, lba, count, g_io_buffer);
+    if (status != ATA_STATUS_OK) {
+        report_write_failure("write-command-failed", lba, true, status);
         return false;
     }
-    return verify_buffer(image_offset, bytes, g_io_buffer);
+    status = ata_read_sectors(g_drive_index, lba, count, g_io_buffer);
+    if (status != ATA_STATUS_OK) {
+        report_write_failure("readback-failed", lba, true, status);
+        return false;
+    }
+    if (!verify_buffer(image_offset, bytes, g_io_buffer)) {
+        report_write_failure("verify-failed", lba, false, ATA_STATUS_OK);
+        return false;
+    }
+    return true;
 }
 
 void system_install_write_step(void) {
     if (g_state != SYSTEM_INSTALL_WRITING) return;
     if (!g_io_buffer || !system_install_media_available()) {
+        report_write_failure("precondition-failed", g_write_next_lba,
+                             false, ATA_STATUS_OK);
         set_error(SYSTEM_INSTALL_FAILED);
         return;
     }
