@@ -318,7 +318,7 @@ $(BUILD_DIR)/gui/%.o: gui/%.cpp
 $(BUILD_DIR)/third_party/raylib/src/rshapes.o: third_party/raylib/src/rshapes.c
 	@mkdir -p $(dir $@)
 	$(CC) $(GUI_CFLAGS) -DEXTERNAL_CONFIG_FLAGS -DSUPPORT_MODULE_RSHAPES \
-		$(DEPFLAGS) -c $< -o $@
+		-DSUPPORT_QUADS_DRAW_MODE $(DEPFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/third_party/lodepng/lodepng.o: third_party/lodepng/lodepng.c
 	@mkdir -p $(dir $@)
@@ -495,6 +495,7 @@ test-window-layout:
 test-raylib-port:
 	@mkdir -p $(BUILD_DIR)/tests
 	$(CC) -std=c11 -O2 -w -DEXTERNAL_CONFIG_FLAGS -DSUPPORT_MODULE_RSHAPES \
+		-DSUPPORT_QUADS_DRAW_MODE \
 		-Ithird_party/raylib/include -Ikernel/include -Igui/include \
 		-c third_party/raylib/src/rshapes.c -o $(BUILD_DIR)/tests/rshapes.o
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror \

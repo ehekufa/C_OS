@@ -238,9 +238,15 @@ static void test_window_and_shapes(void) {
     Color translucent = {10, 20, 30, 128};
     reset_triangle_capture();
     DrawRectangle(3, 4, 40, 20, translucent);
+    assert(triangle_calls == 0);
+    assert(last_rect.x == 3 && last_rect.y == 4);
+    assert(last_rect.w == 40 && last_rect.h == 20);
+    assert(last_rgb == 0x0A141EU && last_opacity == 128);
+
+    reset_triangle_capture();
+    DrawRectanglePro({10.0f, 20.0f, 30.0f, 12.0f}, {0.0f, 0.0f},
+                     35.0f, translucent);
     assert(triangle_calls == 2);
-    assert(triangle_min_x == 3.0f && triangle_min_y == 4.0f);
-    assert(triangle_max_x == 43.0f && triangle_max_y == 24.0f);
     assert(last_rgb == 0x0A141EU && last_opacity == 128);
 
     Color rounded = {1, 2, 3, 255};
@@ -275,9 +281,9 @@ static void test_legacy_facade_calls_raylib(void) {
 
     reset_triangle_capture();
     cos_gfx::fill_rect({2, 3, 12, 13}, 0xABCDEFU, 200);
-    assert(triangle_calls == 2);
-    assert(triangle_min_x == 2.0f && triangle_min_y == 3.0f);
-    assert(triangle_max_x == 14.0f && triangle_max_y == 16.0f);
+    assert(triangle_calls == 0);
+    assert(last_rect.x == 2 && last_rect.y == 3);
+    assert(last_rect.w == 12 && last_rect.h == 13);
     assert(last_rgb == 0xABCDEFU && last_opacity == 200);
 
     cos_gfx::draw_text(7, 8, "facade", 15, 0x654321U, cos_gfx::FONT_MEDIUM);
@@ -322,9 +328,9 @@ static void test_raylib_textures(void) {
 static void test_raylib_ui_helpers(void) {
     reset_triangle_capture();
     cos_raylib_ui::fill_rect({2, 4, 10, 8}, 0x112233U, 128);
-    assert(triangle_calls == 2);
-    assert(triangle_min_x == 2.0f && triangle_min_y == 4.0f);
-    assert(triangle_max_x == 12.0f && triangle_max_y == 12.0f);
+    assert(triangle_calls == 0);
+    assert(last_rect.x == 2 && last_rect.y == 4);
+    assert(last_rect.w == 10 && last_rect.h == 8);
     assert(last_rgb == 0x112233U && last_opacity == 128);
 
     reset_triangle_capture();

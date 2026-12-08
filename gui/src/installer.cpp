@@ -1027,8 +1027,20 @@ static void pump(bool installer) {
     g_screen_w = (int)mode->width;
     g_screen_h = (int)mode->height;
     InitWindow(g_screen_w, g_screen_h, installer ? "C_OS Installer" : "C_OS Welcome");
-    if (!IsWindowReady()) return;
+    if (!IsWindowReady()) {
+#ifdef SYSTEM_INSTALL_BOOT_TEST
+        vectras_boot_test_report("system-install-test-window-unavailable");
+#endif
+        return;
+    }
+#ifdef SYSTEM_INSTALL_BOOT_TEST
+    vectras_boot_test_report("system-install-test-window-ready");
+    /* Keep the scripted disk scan at the same uncapped PIT cadence as the
+       pre-Raylib installer; software rasterization must not throttle PIO I/O. */
+    SetTargetFPS(0);
+#else
     SetTargetFPS(60);
+#endif
     g_flow = installer ? INSTALL_FLOW : OOBE_FLOW;
     g_page = 0;
     g_done = false;
@@ -1065,6 +1077,10 @@ static void pump(bool installer) {
     bool test_system_install_reported = false;
     int test_system_install_last_page = -1;
     uint32_t test_system_install_page_start = 0;
+    system_install_state_t test_system_install_last_reported_state =
+        (system_install_state_t)-1;
+    int test_system_install_progress_bucket = -1;
+    vectras_boot_test_report("system-install-test-loop-start");
 #endif
     while (!g_done) {
         network_poll();
@@ -1108,6 +1124,24 @@ static void pump(bool installer) {
                 g_dirty = true;
             }
 #ifdef SYSTEM_INSTALL_BOOT_TEST
+            if (state != test_system_install_last_reported_state) {
+                vectras_boot_test_report(system_install_test_state_marker(state));
+                test_system_install_last_reported_state = state;
+                test_system_install_progress_bucket = -1;
+            }
+            if (state == SYSTEM_INSTALL_SCANNING || state == SYSTEM_INSTALL_WRITING) {
+                const int progress_bucket = (int)(progress / 25U);
+                if (progress_bucket > test_system_install_progress_bucket &&
+                    progress_bucket >= 1 && progress_bucket <= 3) {
+                    static const char* progress_markers[] = {
+                        "system-install-test-progress-25",
+                        "system-install-test-progress-50",
+                        "system-install-test-progress-75"
+                    };
+                    vectras_boot_test_report(progress_markers[progress_bucket - 1]);
+                    test_system_install_progress_bucket = progress_bucket;
+                }
+            }
             if (!test_system_install_started && state == SYSTEM_INSTALL_READY) {
                 test_system_install_started = system_install_begin(
                     g_install_drive_index,
@@ -1155,6 +1189,12 @@ static void pump(bool installer) {
             if (g_page != test_system_install_last_page) {
                 test_system_install_last_page = g_page;
                 test_system_install_page_start = pit_get_ticks();
+                static const char* page_markers[] = {
+                    "system-install-test-page-0",
+                    "system-install-test-page-1",
+                    "system-install-test-page-2"
+                };
+                vectras_boot_test_report(page_markers[g_page]);
             } else if ((uint32_t)(pit_get_ticks() - test_system_install_page_start) >= 250U) {
                 if (g_page == 1) g_license_accepted = true;
                 if (g_page == 2) {

@@ -106,6 +106,63 @@ static void draw_triangle(const SoftwareVertex& a, const SoftwareVertex& b,
                                    c.x, c.y, c.u, c.v, c.rgb, c.alpha);
 }
 
+static bool to_integral_pixel(float value, int* pixel) {
+    if (!pixel || value != value || value < -1000000.0f || value > 1000000.0f)
+        return false;
+    int rounded = (int)value;
+    float remainder = value - (float)rounded;
+    if (remainder >= 0.5f) {
+        ++rounded;
+        remainder -= 1.0f;
+    } else if (remainder <= -0.5f) {
+        --rounded;
+        remainder += 1.0f;
+    }
+    if (remainder < -0.001f || remainder > 0.001f) return false;
+    *pixel = rounded;
+    return true;
+}
+
+static bool fill_axis_aligned_quad(void) {
+    if (g_active_texture != 0U && g_active_texture != DEFAULT_WHITE_TEXTURE)
+        return false;
+
+    const SoftwareVertex& first = g_vertices[0];
+    float min_x = first.x, max_x = first.x;
+    float min_y = first.y, max_y = first.y;
+    for (int i = 1; i < 4; ++i) {
+        const SoftwareVertex& vertex = g_vertices[i];
+        if (vertex.rgb != first.rgb || vertex.alpha != first.alpha) return false;
+        if (vertex.x < min_x) min_x = vertex.x;
+        if (vertex.x > max_x) max_x = vertex.x;
+        if (vertex.y < min_y) min_y = vertex.y;
+        if (vertex.y > max_y) max_y = vertex.y;
+    }
+
+    int left, right, top, bottom;
+    if (!to_integral_pixel(min_x, &left) || !to_integral_pixel(max_x, &right) ||
+        !to_integral_pixel(min_y, &top) || !to_integral_pixel(max_y, &bottom) ||
+        right <= left || bottom <= top) return false;
+
+    unsigned int corners = 0U;
+    for (int i = 0; i < 4; ++i) {
+        int x, y;
+        if (!to_integral_pixel(g_vertices[i].x, &x) ||
+            !to_integral_pixel(g_vertices[i].y, &y)) return false;
+        const unsigned int x_side = x == left ? 0U : (x == right ? 1U : 2U);
+        const unsigned int y_side = y == top ? 0U : (y == bottom ? 1U : 2U);
+        if (x_side > 1U || y_side > 1U) return false;
+        const unsigned int corner = 1U << (y_side * 2U + x_side);
+        if (corners & corner) return false;
+        corners |= corner;
+    }
+    if (corners != 0x0FU) return false;
+
+    cos_fb::fill_rect({left, top, right - left, bottom - top},
+                      first.rgb, first.alpha);
+    return true;
+}
+
 static void emit_vertex(float x, float y) {
     if (g_vertex_count >= 4) return;
     SoftwareVertex* vertex = &g_vertices[g_vertex_count++];
@@ -131,8 +188,10 @@ static void emit_vertex(float x, float y) {
         draw_triangle(g_vertices[0], g_vertices[1], g_vertices[2]);
         g_vertex_count = 0;
     } else if (g_mode == RL_QUADS && g_vertex_count == 4) {
-        draw_triangle(g_vertices[0], g_vertices[1], g_vertices[2]);
-        draw_triangle(g_vertices[0], g_vertices[2], g_vertices[3]);
+        if (!fill_axis_aligned_quad()) {
+            draw_triangle(g_vertices[0], g_vertices[1], g_vertices[2]);
+            draw_triangle(g_vertices[0], g_vertices[2], g_vertices[3]);
+        }
         g_vertex_count = 0;
     }
 }
