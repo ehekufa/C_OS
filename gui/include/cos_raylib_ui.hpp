@@ -82,19 +82,12 @@ inline void fill_vertical_gradient(cos_gfx::Rect rect, uint32_t top_rgb,
     }
 }
 
-/* Compact labels get a stronger boost; larger text retains the existing 25% scale. */
-static constexpr int SMALL_TEXT_MAX_SIZE = 12;
-static constexpr int SMALL_TEXT_SCALE_NUMERATOR = 3;
-static constexpr int SMALL_TEXT_SCALE_DENOMINATOR = 2;
+/* Enlarge UI typography by 25%; keep drawing and layout measurements in sync. */
 static constexpr int TEXT_SCALE_NUMERATOR = 5;
 static constexpr int TEXT_SCALE_DENOMINATOR = 4;
 
 inline int scaled_text_size(int size) {
     if (size <= 0) return size;
-    if (size <= SMALL_TEXT_MAX_SIZE) {
-        return (size * SMALL_TEXT_SCALE_NUMERATOR +
-                SMALL_TEXT_SCALE_DENOMINATOR / 2) / SMALL_TEXT_SCALE_DENOMINATOR;
-    }
     return (size * TEXT_SCALE_NUMERATOR + TEXT_SCALE_DENOMINATOR / 2) /
            TEXT_SCALE_DENOMINATOR;
 }

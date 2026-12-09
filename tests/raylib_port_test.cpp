@@ -326,9 +326,7 @@ static void test_raylib_textures(void) {
 }
 
 static void test_raylib_ui_helpers(void) {
-    assert(cos_raylib_ui::scaled_text_size(8) == 12);
-    assert(cos_raylib_ui::scaled_text_size(10) == 15);
-    assert(cos_raylib_ui::scaled_text_size(12) == 18);
+    assert(cos_raylib_ui::scaled_text_size(8) == 10);
     assert(cos_raylib_ui::scaled_text_size(13) == 16);
 
     reset_triangle_capture();

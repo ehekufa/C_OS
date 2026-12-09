@@ -61,7 +61,7 @@ void run(int scr_w, int scr_h) {
     cos_raylib_ui::draw_text(scr_w / 2 - title_width / 2,
                              scr_h / 2 - 40, title, title_size, 0xFFF7FFU);
     const char* subtitle = g_theme.russian_ui ? "Запуск C_OS" : "Starting C_OS";
-    const int subtitle_size = 22;
+    const int subtitle_size = 15;
     const int subtitle_width = cos_raylib_ui::text_width(subtitle, subtitle_size);
     cos_raylib_ui::draw_text(scr_w / 2 - subtitle_width / 2,
                              scr_h / 2 + 8, subtitle, subtitle_size, 0xCBB9DCU);
@@ -87,7 +87,7 @@ void run(int scr_w, int scr_h) {
         const int fill = bar_w * percent / 100;
         const char* stage = g_theme.russian_ui ? stages_ru[(percent * 4) / 101]
                                                : stages_en[(percent * 4) / 101];
-        const int stage_size = 18;
+        const int stage_size = 12;
         const int stage_w = cos_raylib_ui::text_width(stage, stage_size);
 
         BeginDrawing();
