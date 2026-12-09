@@ -1,0 +1,27 @@
+// Scalar interface policies used by the C_OS Raylib presentation layer.
+// Ran owns pointer hit testing and bounded keyboard-menu navigation; C passes
+// only integer event/state values across the generated C ABI.
+fn point_in_rect(point_x: i64, point_y: i64, rect_x: i64, rect_y: i64,
+                 rect_width: i64, rect_height: i64) -> i64 {
+    if (rect_width <= 0 || rect_height <= 0) { return 0; }
+    if (point_x < rect_x || point_y < rect_y) { return 0; }
+    if (point_x >= rect_x + rect_width || point_y >= rect_y + rect_height) {
+        return 0;
+    }
+    return 1;
+}
+
+fn menu_selection_step(selection: i64, direction: i64, item_count: i64) -> i64 {
+    if (item_count <= 0) { return 0; }
+    let mut next = selection;
+    if (next < 0) { next = 0; }
+    if (next >= item_count) { next = item_count - 1; }
+    if (direction < 0 && next > 0) { next = next - 1; }
+    if (direction > 0 && next + 1 < item_count) { next = next + 1; }
+    return next;
+}
+
+fn main() {
+    print(point_in_rect(5, 5, 0, 0, 10, 10));
+    print(menu_selection_step(0, -1, 3));
+}

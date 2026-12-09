@@ -1,0 +1,3 @@
+# Raw framebuffer assets are byte arrays, not text or line-ending-normalized files.
+*.rgba binary
+*.rgb565 binary
