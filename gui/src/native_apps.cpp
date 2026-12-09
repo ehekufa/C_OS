@@ -1000,7 +1000,7 @@ static void draw_settings(int x, int y, int w, int h) {
     const int row_h = 58;
     const char* mode = g_theme.dark_mode ? tr("Включена", "On") : tr("Выключена", "Off");
     const char* language = g_theme.russian_ui ? "Русский" : "English";
-    const char* wallpaper_names[4] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "Blue Hour"};
+    const char* wallpaper_names[4] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit"};
     const char* accent_names[ACCENT_COUNT] = {
         "Prism", "Fuchsia", "Lavender", "Cobalt", "Coral", "Crimson", "Gold", "Graphite"
     };

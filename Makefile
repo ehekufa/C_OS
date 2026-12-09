@@ -292,6 +292,7 @@ $(BUILD_DIR)/%.o: %.S
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gui/src/cos_wallpaper.o: gui/assets/runtime/cos_wallpaper.rgb565
+$(BUILD_DIR)/gui/src/start_logo.o: gui/assets/runtime/icons/c_os_logo_32.rgba
 $(BUILD_DIR)/gui/src/cos_icons.o: gui/assets/runtime/cos_app_icons.rgba
 $(BUILD_DIR)/gui/src/cos_ui_sprites.o: gui/assets/runtime/cos_ui_sprites.rgba
 

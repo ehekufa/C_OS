@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090b14">
+  <meta name="description" content="C_OS — экспериментальная bare-metal операционная система для x86: собственное ядро, рабочий стол и встроенные приложения.">
+  <meta property="og:title" content="C_OS — От первой инструкции до своего рабочего стола">
+  <meta property="og:description" content="Открытый эксперимент с операционной системой для i386 и x86_64.">
+  <meta property="og:type" content="website">
+  <title>C_OS — своя система, свой взгляд</title>
+  <link rel="icon" type="image/svg+xml" href="assets/cos-mark.svg">
+  <link rel="preload" href="assets/fonts/ubuntu-regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/cos-orbit-wallpaper.webp" as="image">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <div class="scroll-progress" aria-hidden="true"><span id="scrollProgress"></span></div>
+  <header class="site-header">
+    <div class="header-inner wrap">
+      <a class="brand" href="#top" aria-label="C_OS — наверх" data-i18n-aria="brand.home">
+        <img src="assets/cos-mark.svg" alt="" width="42" height="42">
+        <span class="brand-word">C<span>_OS</span></span>
+        <span class="brand-edition">BARE METAL / 25.10</span>
+      </a>
+      <nav class="site-nav" id="siteNav" aria-label="Основная навигация" data-i18n-aria="nav.label">
+        <a href="#experience" data-i18n="nav.experience">Оболочка</a>
+        <a href="#principles" data-i18n="nav.principles">Принципы</a>
+        <a href="#architecture" data-i18n="nav.architecture">Архитектура</a>
+      </nav>
+      <div class="header-actions">
+        <button class="language-toggle" id="languageToggle" type="button" aria-label="Switch to English">EN</button>
+        <a class="header-cta" href="https://github.com/ehekufa/C_OS/actions/workflows/build-iso.yml" target="_blank" rel="noreferrer">
+          <span data-i18n="nav.builds">Сборки</span>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10 5l5 5-5 5"/></svg>
+        </a>
+        <button class="menu-toggle" id="menuToggle" type="button" aria-controls="siteNav" aria-expanded="false" aria-label="Открыть меню" data-i18n-aria="menu.label">
+          <span></span><span></span><span class="sr-only">Меню</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap" aria-labelledby="heroTitle">
+      <div class="hero-atmosphere" aria-hidden="true"></div>
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="status-dot"></span><span data-i18n="hero.eyebrow">Открытый эксперимент с ОС</span><span class="eyebrow-separator">/</span><span class="eyebrow-arch">i386 · x86_64</span></p>
+        <h1 id="heroTitle"><span data-i18n="hero.titleA">От первой инструкции</span><br><em data-i18n="hero.titleB">до своего рабочего стола.</em></h1>
+        <p class="hero-lede" data-i18n="hero.lede">C_OS — операционная система, которая собирает весь путь сама: загрузка, ядро, интерфейс и приложения. Не очередная тема поверх привычной ОС, а способ увидеть компьютер на другом уровне.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#experience"><span data-i18n="hero.explore">Посмотреть на оболочку</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10 5l5 5-5 5"/></svg></a>
+          <a class="button button-quiet" href="https://github.com/ehekufa/C_OS" target="_blank" rel="noreferrer"><svg class="github-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a9.3 9.3 0 0 0-2.94 18.12c.47.09.64-.2.64-.45v-1.6c-2.6.57-3.15-1.1-3.15-1.1-.43-1.08-1.04-1.37-1.04-1.37-.85-.58.06-.57.06-.57.94.07 1.44.96 1.44.96.84 1.44 2.2 1.02 2.73.78.09-.6.33-1.02.6-1.26-2.08-.24-4.27-1.04-4.27-4.62 0-1.02.36-1.86.96-2.52-.1-.24-.42-1.2.09-2.49 0 0 .79-.25 2.57.96a8.9 8.9 0 0 1 4.68 0c1.78-1.21 2.56-.96 2.56-.96.52 1.29.2 2.25.1 2.49.6.66.96 1.5.96 2.52 0 3.59-2.2 4.38-4.29 4.61.34.29.64.86.64 1.74v2.58c0 .25.17.55.65.45A9.3 9.3 0 0 0 12 2.8Z"/></svg><span data-i18n="hero.source">Исходный код</span></a>
+        </div>
+        <div class="hero-footnote">
+          <span class="footnote-line"></span>
+          <span data-i18n="hero.footnote">Создана, чтобы исследовать. Запускайте сначала в эмуляторе.</span>
+        </div>
+        <div class="hero-stats" aria-label="Ключевые характеристики" data-i18n-aria="hero.statsLabel">
+          <div><strong>02</strong><span data-i18n="hero.stat1">архитектуры</span></div>
+          <div><strong>01</strong><span data-i18n="hero.stat2">свой рабочий стол</span></div>
+          <div><strong>∞</strong><span data-i18n="hero.stat3">пространство для идей</span></div>
+        </div>
+      </div>
+
+      <div class="hero-visual" data-reveal>
+        <div class="visual-orbit visual-orbit-one" aria-hidden="true"></div>
+        <div class="visual-orbit visual-orbit-two" aria-hidden="true"></div>
+        <div class="visual-label"><span class="visual-label-dot"></span><span data-i18n="preview.label">C_OS · ОСНОВНОЙ РАБОЧИЙ СТОЛ</span><span class="visual-label-id">01 / 04</span></div>
+        <div class="desktop-preview" id="desktopPreview" data-theme="dark" data-wallpaper="orbit" aria-label="Макет рабочего стола C_OS" data-i18n-aria="preview.demoLabel">
+          <div class="preview-canvas">
+            <div class="preview-wallpaper" aria-hidden="true"></div>
+            <div class="desktop-icons" role="group" aria-label="Ярлыки рабочего стола" data-i18n-aria="preview.shortcutsLabel">
+              <div class="desktop-shortcut"><img class="app-glyph" src="assets/icons/icon_browser.png" alt="" width="48" height="48"><small data-i18n="preview.browser">Браузер</small></div>
+              <div class="desktop-shortcut"><img class="app-glyph" src="assets/icons/icon_files.png" alt="" width="48" height="48"><small data-i18n="preview.files">Файлы</small></div>
+              <div class="desktop-shortcut"><img class="app-glyph" src="assets/icons/icon_editor.png" alt="" width="48" height="48"><small data-i18n="preview.editor">Редактор</small></div>
+              <div class="desktop-shortcut"><img class="app-glyph" src="assets/icons/icon_app_center.png" alt="" width="48" height="48"><small data-i18n="preview.apps">Приложения</small></div>
+              <button class="desktop-shortcut desktop-settings" type="button" data-open-settings aria-label="Открыть настройки" data-i18n-aria="preview.openSettings"><img class="app-glyph" src="assets/icons/icon_settings.png" alt="" width="48" height="48"><small data-i18n="preview.settings">Настройки</small></button>
+            </div>
+
+            <section class="preview-window" id="previewWindow" role="dialog" aria-modal="false" aria-labelledby="previewWindowTitle" hidden>
+              <header class="window-chrome">
+                <div class="window-app"><span class="window-app-mark"><img src="assets/icons/icon_settings.png" alt="" width="24" height="24"></span><span id="previewWindowTitle" data-i18n="preview.settingsWindow">Настройки</span></div>
+                <div class="window-controls">
+                  <span class="window-minimize" aria-hidden="true"></span>
+                  <span class="window-maximize" aria-hidden="true"></span>
+                  <button class="window-close" id="closePreviewWindow" type="button" aria-label="Закрыть окно" data-i18n-aria="preview.closeWindow">×</button>
+                </div>
+              </header>
+              <div class="window-content">
+                <h3 data-i18n="preview.settingsTitle">Настройки C_OS</h3>
+                <div class="window-tabs" role="tablist" aria-label="Раздел настроек" data-i18n-aria="preview.settingsTabs">
+                  <button class="is-selected" type="button" role="tab" aria-selected="true" data-i18n="preview.appearanceTab">Внешний вид</button>
+                  <button type="button" role="tab" aria-selected="false" data-i18n="preview.aboutTab">О системе</button>
+                </div>
+                <div class="setting-list">
+                  <button class="setting-row theme-row" id="themeToggle" type="button" aria-pressed="true" aria-label="Переключить тему оформления" data-i18n-aria="preview.toggleTheme">
+                    <span data-i18n="preview.darkMode">Тёмная тема</span><span class="setting-value" id="themeState" data-i18n="preview.darkOn">Включена</span><span class="setting-chevron" aria-hidden="true">›</span>
+                  </button>
+                  <div class="setting-row"><span data-i18n="preview.accentLabel">Цвет системы</span><span class="setting-value">Lavender</span><span class="setting-chevron" aria-hidden="true">›</span></div>
+                  <button class="setting-row wallpaper-row" id="wallpaperRow" type="button" aria-expanded="false"><span data-i18n="preview.wallpaperLabel">Обои</span><span class="setting-value" id="wallpaperCurrent">C_OS Orbit</span><span class="setting-chevron" aria-hidden="true">›</span></button>
+                  <div class="setting-row"><span data-i18n="preview.languageLabel">Язык оболочки</span><span class="setting-value" id="settingsLanguageValue">Русский</span><span class="setting-chevron" aria-hidden="true">›</span></div>
+                </div>
+                <div class="window-palette-list" id="windowPaletteList" role="group" aria-label="Выбрать обои" data-i18n-aria="wallpaper.label" hidden>
+                  <strong data-i18n="preview.wallpapers">Обои рабочего стола</strong>
+                  <button class="palette-chip window-palette-chip" type="button" data-palette="prism" aria-pressed="false"><i class="swatch swatch-prism"></i><span>C_OS Prism</span></button>
+                  <button class="palette-chip window-palette-chip" type="button" data-palette="pink" aria-pressed="false"><i class="swatch swatch-pink"></i><span>Pink Orbit</span></button>
+                  <button class="palette-chip window-palette-chip" type="button" data-palette="violet" aria-pressed="false"><i class="swatch swatch-violet"></i><span>Violet Lift</span></button>
+                  <button class="palette-chip window-palette-chip is-active" type="button" data-palette="orbit" aria-pressed="true"><i class="swatch swatch-orbit"></i><span>C_OS Orbit</span></button>
+                </div>
+              </div>
+            </section>
+
+            <section class="preview-start-menu" id="previewStartMenu" role="dialog" aria-label="Меню приложений C_OS" data-i18n-aria="preview.menuLabel" hidden>
+              <div class="menu-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span data-i18n="preview.menuSearch">Поиск приложений и настроек</span></div>
+              <div class="menu-heading"><strong data-i18n="preview.pinned">Закреплено</strong><span data-i18n="preview.allApps">Все приложения&nbsp; ›</span></div>
+              <div class="menu-app-grid">
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/c_os_logo_32.png" alt="" width="34" height="34"><small data-i18n="preview.showcase">Витрина C_OS</small></div>
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/icon_browser.png" alt="" width="34" height="34"><small data-i18n="preview.browser">Браузер</small></div>
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/icon_files.png" alt="" width="34" height="34"><small data-i18n="preview.files">Файлы</small></div>
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/icon_music.png" alt="" width="34" height="34"><small data-i18n="preview.music">Музыка</small></div>
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/icon_editor.png" alt="" width="34" height="34"><small data-i18n="preview.editor">Редактор</small></div>
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/icon_app_center.png" alt="" width="34" height="34"><small data-i18n="preview.appCenter">Центр приложений</small></div>
+                <button class="menu-app" type="button" data-open-settings aria-label="Открыть настройки" data-i18n-aria="preview.openSettings"><img class="app-glyph" src="assets/icons/icon_settings.png" alt="" width="34" height="34"><small data-i18n="preview.settings">Настройки</small></button>
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/icon_terminal.png" alt="" width="34" height="34"><small data-i18n="preview.terminal">Терминал</small></div>
+                <div class="menu-app"><img class="app-glyph" src="assets/icons/icon_monitor.png" alt="" width="34" height="34"><small data-i18n="preview.monitor">Система</small></div>
+              </div>
+              <div class="menu-recommended">
+                <strong data-i18n="preview.recommended">Рекомендуем</strong>
+                <div class="menu-rec-grid">
+                  <div class="menu-rec-item"><img class="app-glyph" src="assets/icons/c_os_logo_32.png" alt="" width="26" height="26"><span><b data-i18n="preview.showcase">Витрина C_OS</b><small data-i18n="preview.getStarted">Начало работы</small></span></div>
+                  <button class="menu-rec-item" type="button" data-open-settings><img class="app-glyph" src="assets/icons/icon_settings.png" alt="" width="26" height="26"><span><b data-i18n="preview.settings">Настройки</b><small data-i18n="preview.personalize">Оформление</small></span></button>
+                  <div class="menu-rec-item"><img class="app-glyph" src="assets/icons/icon_editor.png" alt="" width="26" height="26"><span><b data-i18n="preview.welcomeFile">welcome.txt</b><small data-i18n="preview.recent">Недавнее</small></span></div>
+                </div>
+              </div>
+              <div class="menu-recents">
+                <strong data-i18n="preview.recent">Недавние</strong>
+                <div><img class="app-glyph" src="assets/icons/icon_editor.png" alt="" width="26" height="26"><span><b>welcome.txt</b><small>/home/user</small></span></div>
+                <div><img class="app-glyph" src="assets/icons/icon_settings.png" alt="" width="24" height="24"><span><b>appearance.conf</b><small>/etc</small></span></div>
+              </div>
+              <footer class="menu-footer"><img src="assets/icons/c_os_logo_32.png" alt="" width="30" height="30"><span><b data-i18n="preview.user">Пользователь</b><small data-i18n="preview.session">Сеанс C_OS</small></span><i aria-hidden="true">⏻</i></footer>
+            </section>
+
+            <div class="preview-dock" role="group" aria-label="Панель задач C_OS" data-i18n-aria="preview.taskbarLabel">
+              <span class="dock-widgets" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              <div class="dock-center">
+                <button class="dock-start" id="desktopStartButton" type="button" aria-controls="previewStartMenu" aria-expanded="false" aria-label="Открыть меню приложений" data-i18n-aria="preview.start"><img src="assets/icons/c_os_logo_32.png" alt="" width="58" height="58"></button>
+                <button class="dock-search" id="desktopSearchButton" type="button" aria-controls="previewStartMenu" aria-expanded="false" aria-label="Поиск" data-i18n-aria="preview.search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span data-i18n="preview.search">Поиск</span></button>
+                <div class="dock-pinned">
+                  <span class="dock-app"><img class="app-glyph" src="assets/icons/icon_browser.png" alt="" width="28" height="28"></span>
+                  <span class="dock-app"><img class="app-glyph" src="assets/icons/icon_files.png" alt="" width="28" height="28"></span>
+                  <span class="dock-app"><img class="app-glyph" src="assets/icons/icon_editor.png" alt="" width="26" height="26"></span>
+                  <span class="dock-app"><img class="app-glyph" src="assets/icons/icon_app_center.png" alt="" width="28" height="28"></span>
+                  <button class="dock-app dock-settings" type="button" data-open-settings aria-label="Открыть настройки" data-i18n-aria="preview.openSettings"><img class="app-glyph" src="assets/icons/icon_settings.png" alt="" width="26" height="26"></button>
+                </div>
+              </div>
+              <div class="dock-tray">
+                <span class="tray-network" title="Network status" aria-hidden="true"><i></i></span>
+                <span class="tray-sound" aria-hidden="true">♪</span>
+                <span class="tray-language" id="desktopLanguage" aria-hidden="true">RU</span>
+                <time class="tray-clock"><span id="previewClock">09:41</span><small id="previewToday">2026-12-03</small></time>
+                <span class="tray-quick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="preview-caption"><span class="caption-index">01</span><span data-i18n="preview.caption">Обои, ярлыки и нижняя панель в макете повторяют рабочий стол C_OS.</span><span class="caption-rule"></span></div>
+      </div>
+    </section>
+
+    <div class="scroll-cue wrap" aria-hidden="true"><span>SCROLL TO EXPLORE</span><i></i></div>
+
+    <section class="manifesto wrap" aria-labelledby="manifestoTitle">
+      <div class="section-index"><span>01</span><i></i><span data-i18n="manifesto.index">ИДЕЯ</span></div>
+      <div class="manifesto-body">
+        <p class="section-eyebrow" data-i18n="manifesto.eyebrow">Всё начинается с малого</p>
+        <h2 id="manifestoTitle"><span data-i18n="manifesto.line1">Не имитация.</span> <em data-i18n="manifesto.line2">Настоящий путь</em><br><span data-i18n="manifesto.line3">от загрузчика к интерфейсу.</span></h2>
+        <p class="manifesto-copy" data-i18n="manifesto.copy">C_OS исследует, что происходит между нажатием кнопки питания и появлением рабочего стола. Здесь каждый слой — часть проекта, а не чёрный ящик.</p>
+      </div>
+      <div class="manifesto-mark" aria-hidden="true"><img src="assets/cos-mark.svg" alt=""></div>
+    </section>
+
+    <section class="feature-section section-wrap" id="experience" aria-labelledby="featureTitle">
+      <div class="section-heading wrap">
+        <div><p class="section-eyebrow" data-i18n="features.eyebrow">Сделано в C_OS</p><h2 id="featureTitle" data-i18n="features.title">Своя система.<br><em>Свои детали.</em></h2></div>
+        <p data-i18n="features.lede">Технологии здесь не спрятаны за витриной — они и есть часть впечатления.</p>
+      </div>
+      <div class="feature-grid wrap">
+        <article class="feature-card feature-card-large" data-reveal>
+          <div class="feature-card-top"><span class="feature-number">01</span><span class="feature-icon feature-icon-orbit"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="4"/><ellipse cx="24" cy="24" rx="18" ry="8" transform="rotate(-32 24 24)"/><path d="M33 11a14 14 0 1 0 0 26"/><circle cx="38" cy="12" r="2"/></svg></span></div>
+          <div><h3 data-i18n="features.bareTitle">С нуля — не по шаблону</h3><p data-i18n="features.bareCopy">GRUB передаёт управление собственному ядру, а C_OS строит интерфейс на framebuffer — от первых строк загрузки до окон.</p></div>
+          <div class="feature-tags"><span>GRUB</span><span>Multiboot</span><span>Framebuffer</span></div>
+          <div class="feature-orbit" aria-hidden="true"></div>
+        </article>
+        <article class="feature-card" data-reveal>
+          <div class="feature-card-top"><span class="feature-number">02</span><span class="feature-icon feature-icon-arch"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="4"/><rect x="27" y="8" width="13" height="13" rx="4"/><rect x="8" y="27" width="13" height="13" rx="4"/><rect x="27" y="27" width="13" height="13" rx="4"/><path d="M21 14h6M14 21v6M34 21v6M21 34h6"/></svg></span></div>
+          <div><h3 data-i18n="features.archTitle">Две архитектуры</h3><p data-i18n="features.archCopy">Отдельные сборки i386 и x86_64. Один проект, два способа войти в железо.</p></div>
+          <div class="architecture-pills"><span>i386</span><span>x86_64</span></div>
+        </article>
+        <article class="feature-card" data-reveal>
+          <div class="feature-card-top"><span class="feature-number">03</span><span class="feature-icon feature-icon-shell"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="9" width="36" height="30" rx="7"/><path d="M6 17h36M13 13h.1M17 13h.1M21 13h.1M14 25l5 4-5 4M24 33h10"/></svg></span></div>
+          <div><h3 data-i18n="features.shellTitle">Рабочее пространство</h3><p data-i18n="features.shellCopy">Окна, поиск, быстрые настройки, темы и встроенные приложения — интерфейс задуман как цельная система.</p></div>
+          <div class="feature-tags"><span data-i18n="features.tagApps">Приложения</span><span data-i18n="features.tagThemes">Темы</span><span data-i18n="features.tagWindows">Окна</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="wallpaper-section wrap" aria-labelledby="wallpaperTitle">
+      <div class="wallpaper-copy">
+        <div class="section-index"><span>02</span><i></i><span data-i18n="wallpaper.index">НАСТРОЕНИЕ</span></div>
+        <p class="section-eyebrow" data-i18n="wallpaper.eyebrow">Настроено под тебя</p>
+        <h2 id="wallpaperTitle" data-i18n="wallpaper.title">Рабочий стол,<br><em>который дышит.</em></h2>
+        <p class="wallpaper-lede" data-i18n="wallpaper.copy">Мягкие поверхности, спокойная глубина и акцент, который можно выбрать самому. Четыре облика и светлая или тёмная тема — без лишнего шума.</p>
+        <div class="palette-list" role="group" aria-label="Выбрать обои" data-i18n-aria="wallpaper.label">
+          <button class="palette-chip" type="button" data-palette="prism" aria-pressed="false"><i class="swatch swatch-prism"></i><span>C_OS Prism</span></button>
+          <button class="palette-chip" type="button" data-palette="pink" aria-pressed="false"><i class="swatch swatch-pink"></i><span>Pink Orbit</span></button>
+          <button class="palette-chip" type="button" data-palette="violet" aria-pressed="false"><i class="swatch swatch-violet"></i><span>Violet Lift</span></button>
+          <button class="palette-chip is-active" type="button" data-palette="orbit" aria-pressed="true"><i class="swatch swatch-orbit"></i><span>C_OS Orbit</span></button>
+        </div>
+        <button class="text-action" id="wallpaperCycle" type="button"><span data-i18n="wallpaper.cycle">Показать другую палитру</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10 5l5 5-5 5"/></svg></button>
+      </div>
+      <div class="wallpaper-art" id="wallpaperArt" data-palette="orbit" data-theme="dark" data-reveal>
+        <div class="wallpaper-art-glow" aria-hidden="true"></div>
+        <img src="assets/cos-orbit-wallpaper.webp" alt="Оригинальные обои C_OS Orbit: светящаяся орбитальная лента на фоне ночного индиго" data-i18n-alt="wallpaper.orbitAlt" width="1600" height="900" loading="lazy">
+        <div class="art-overline"><span id="wallpaperArtIndex">WALLPAPER 04</span><span>1280 × 720</span></div>
+        <div class="art-signature"><img src="assets/cos-mark.svg" alt="" width="30" height="30"><span data-i18n="wallpaper.signature">Создано для C_OS</span></div>
+      </div>
+    </section>
+
+    <section class="principles-section section-wrap" id="principles" aria-labelledby="principlesTitle">
+      <div class="principles-heading wrap">
+        <div class="section-index"><span>03</span><i></i><span data-i18n="principles.index">ПРИНЦИПЫ</span></div>
+        <h2 id="principlesTitle" data-i18n="principles.title">Интересно не только<br><em>как выглядит.</em></h2>
+      </div>
+      <div class="principles-grid wrap">
+        <article class="principle" data-reveal><span class="principle-mark">A</span><h3 data-i18n="principles.oneTitle">Открыто изнутри</h3><p data-i18n="principles.oneCopy">Ядро, сборка и интерфейс живут в одном репозитории. C_OS приглашает читать код, запускать тесты и задавать вопросы.</p><a href="https://github.com/ehekufa/C_OS" target="_blank" rel="noreferrer"><span data-i18n="principles.link">Исследовать репозиторий</span><svg viewBox="0 0 20 20"><path d="M4 10h11M10 5l5 5-5 5"/></svg></a></article>
+        <article class="principle" data-reveal><span class="principle-mark">B</span><h3 data-i18n="principles.twoTitle">Честно про ограничения</h3><p data-i18n="principles.twoCopy">Это исследовательский проект, а не замена ежедневной ОС. Железо, хранилище и совместимость пока имеют строгие рамки.</p><a href="https://github.com/ehekufa/C_OS/blob/main/README.md" target="_blank" rel="noreferrer"><span data-i18n="principles.limits">Читать текущее состояние</span><svg viewBox="0 0 20 20"><path d="M4 10h11M10 5l5 5-5 5"/></svg></a></article>
+        <article class="principle" data-reveal><span class="principle-mark">C</span><h3 data-i18n="principles.threeTitle">Уже можно запустить</h3><p data-i18n="principles.threeCopy">Сборки ISO проходят автоматические проверки и QEMU smoke-тесты. Начни с виртуальной машины, не с основного диска.</p><a href="https://github.com/ehekufa/C_OS/actions/workflows/build-iso.yml" target="_blank" rel="noreferrer"><span data-i18n="principles.runs">Смотреть проверки</span><svg viewBox="0 0 20 20"><path d="M4 10h11M10 5l5 5-5 5"/></svg></a></article>
+      </div>
+    </section>
+
+    <section class="architecture-section wrap" id="architecture" aria-labelledby="architectureTitle">
+      <div class="architecture-intro">
+        <div class="section-index"><span>04</span><i></i><span data-i18n="architecture.index">УСТРОЕНО ПРОЗРАЧНО</span></div>
+        <p class="section-eyebrow" data-i18n="architecture.eyebrow">Слои, которые можно проследить</p>
+        <h2 id="architectureTitle" data-i18n="architecture.title">От железа<br><em>к впечатлению.</em></h2>
+        <p data-i18n="architecture.copy">C_OS соединяет низкоуровневую разработку и интерфейс, которым приятно пользоваться. Между ними — несколько понятных ступеней.</p>
+      </div>
+      <div class="architecture-flow">
+        <article class="arch-step" data-reveal><div class="arch-step-index"><span>01</span><i></i></div><div class="arch-step-content"><p data-i18n="architecture.bootLabel">ЗАГРУЗКА</p><h3 data-i18n="architecture.bootTitle">Питание → GRUB</h3><p data-i18n="architecture.bootCopy">Multiboot1/2 запускает 32-битное ядро; x86_64 входит в long mode через Multiboot2.</p></div><span class="arch-chip">ASM</span></article>
+        <article class="arch-step" data-reveal><div class="arch-step-index"><span>02</span><i></i></div><div class="arch-step-content"><p data-i18n="architecture.kernelLabel">ЯДРО</p><h3 data-i18n="architecture.kernelTitle">Прерывания, память, устройства</h3><p data-i18n="architecture.kernelCopy">Freestanding C, таймер, PCI, ATA PIO, VFS и драйвер framebuffer — всё в одном читаемом проекте.</p></div><span class="arch-chip">C11</span></article>
+        <article class="arch-step" data-reveal><div class="arch-step-index"><span>03</span><i></i></div><div class="arch-step-content"><p data-i18n="architecture.desktopLabel">РАБОЧИЙ СТОЛ</p><h3 data-i18n="architecture.desktopTitle">Окна, приложения, детали</h3><p data-i18n="architecture.desktopCopy">Нативный C/C++ интерфейс: темы, поиск, системные панели, файловый менеджер и терминал.</p></div><span class="arch-chip">C/C++</span></article>
+      </div>
+    </section>
+
+    <section class="try-section section-wrap" id="try" aria-labelledby="tryTitle">
+      <div class="try-inner wrap">
+        <div class="try-copy">
+          <div class="section-index"><span>05</span><i></i><span data-i18n="try.index">СЛЕДУЮЩИЙ ШАГ</span></div>
+          <p class="section-eyebrow" data-i18n="try.eyebrow">Код открыт. Эксперимент — тоже.</p>
+          <h2 id="tryTitle" data-i18n="try.title">Посмотри,<br><em>как начинается C_OS.</em></h2>
+          <p data-i18n="try.copy">Открой репозиторий, проверь свежие сборки и начни с QEMU. Исследуй систему в безопасной виртуальной машине.</p>
+          <div class="try-actions">
+            <a class="button button-primary" href="https://github.com/ehekufa/C_OS/actions/workflows/build-iso.yml" target="_blank" rel="noreferrer"><span data-i18n="try.builds">Открыть сборки</span><svg viewBox="0 0 20 20"><path d="M4 10h11M10 5l5 5-5 5"/></svg></a>
+            <a class="button button-outline" href="https://github.com/ehekufa/C_OS" target="_blank" rel="noreferrer"><span data-i18n="try.repo">Перейти в GitHub</span><svg viewBox="0 0 20 20"><path d="M4 16 16 4M6 4h10v10"/></svg></a>
+          </div>
+        </div>
+        <aside class="safety-card">
+          <div class="safety-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 21 19H3L12 3Z"/><path d="M12 9v4M12 16.5h.01"/></svg></div>
+          <div><p class="safety-label" data-i18n="try.safetyLabel">ВАЖНО ПЕРЕД ЗАПУСКОМ</p><h3 data-i18n="try.safetyTitle">Сначала — виртуальная машина.</h3><p data-i18n="try.safetyCopy">Установщик рассчитан на пустой legacy IDE/ATA-диск и перезаписывает выбранный носитель. Не запускай установку на диске с нужными данными.</p><a href="https://github.com/ehekufa/C_OS/blob/main/docs/system-install.md" target="_blank" rel="noreferrer"><span data-i18n="try.safetyLink">Ограничения установки</span><svg viewBox="0 0 20 20"><path d="M4 10h11M10 5l5 5-5 5"/></svg></a></div>
+          <span class="safety-watermark" aria-hidden="true">!</span>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer wrap">
+    <a class="brand footer-brand" href="#top"><img src="assets/cos-mark.svg" alt="" width="34" height="34"><span class="brand-word">C<span>_OS</span></span></a>
+    <p data-i18n="footer.note">Создано из любопытства. Собрано с вниманием к деталям.</p>
+    <div class="footer-meta"><span>© C_OS PROJECT</span><span class="footer-dot"></span><a href="https://github.com/ehekufa/C_OS" target="_blank" rel="noreferrer">GITHUB ↗</a></div>
+  </footer>
+</body>
+</html>

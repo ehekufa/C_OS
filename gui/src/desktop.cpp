@@ -28,9 +28,9 @@ extern const uint16_t cos_wallpaper_rgb565_end[];
 }
 
 SystemTheme g_theme = {
-    false, /* light appearance */
-    ACCENT_PRISM,
-    0,
+    true, /* dark appearance */
+    ACCENT_LAVENDER,
+    3, /* C_OS Orbit wallpaper */
     42,
     false,
     false,
@@ -274,7 +274,7 @@ static const char* tr(const char* ru, const char* en) {
 }
 
 static uint32_t rgb(uint32_t c) { return c & 0x00FFFFFFU; }
-static uint32_t panel_bg() { return g_theme.dark_mode ? 0x191723U : 0xFFFFFFU; }
+static uint32_t panel_bg() { return rgb(g_theme.surface_raised()); }
 static uint32_t text_primary() { return rgb(g_theme.text_color()); }
 static uint32_t text_secondary() { return rgb(g_theme.muted_text()); }
 static uint32_t accent() { return rgb(g_theme.accent_color()); }
@@ -693,12 +693,12 @@ static void toggle_maximize(int idx) {
 }
 
 static void draw_wallpaper() {
-    const int desktop_h = max_i(1, g_screen_h - PANEL_H);
+    const int desktop_h = max_i(1, g_screen_h);
     const size_t wallpaper_pixels = (size_t)(cos_wallpaper_rgb565_end -
                                               cos_wallpaper_rgb565_start);
     bool wallpaper_drawn = false;
     if (g_theme.wallpaper_idx == 3 && wallpaper_pixels == 1280U * 720U) {
-        /* Keep the original blue image available as the Blue Hour preset. */
+        /* The C_OS Orbit art is the signature wallpaper for the fourth preset. */
         static Texture2D wallpaper_texture = {};
         if (!wallpaper_texture.id) {
             Image image = {const_cast<uint16_t*>(cos_wallpaper_rgb565_start),
@@ -718,13 +718,13 @@ static void draw_wallpaper() {
             {0xFE95EAU, 0xCA95EFU, 0x8993ECU}, /* C_OS Prism */
             {0xF5A0DDU, 0xC38AE7U, 0x8A83E1U}, /* Pink Orbit */
             {0xE3A1F0U, 0xA785EAU, 0x7084E0U}, /* Violet Lift */
-            {0xD69AE2U, 0x9189E2U, 0x687FC8U}  /* Blue Hour fallback */
+            {0xD6A8F1U, 0x9B8DE3U, 0x657ED1U}  /* C_OS Orbit fallback */
         };
         static const GradientPalette dark_palettes[4] = {
             {0x5A314FU, 0x463D6FU, 0x283A65U},
             {0x622950U, 0x543774U, 0x304575U},
             {0x4D285DU, 0x393676U, 0x214778U},
-            {0x3D345FU, 0x303A68U, 0x243B62U}
+            {0x422650U, 0x2E315FU, 0x1B3E62U}
         };
         int palette_index = g_theme.wallpaper_idx;
         if (palette_index < 0 || palette_index >= 4) palette_index = 0;
@@ -1493,13 +1493,16 @@ static void draw_panel() {
     const uint32_t panel = panel_bg();
     const uint32_t outline = rgb(g_theme.outline());
     const int btn_y = y + 11;
-    cos_raylib_ui::fill_rect({0, y - 6, g_screen_w, 6},
-                             g_theme.dark_mode ? 0x08070DU : 0x493653U, 26);
-    cos_raylib_ui::fill_rect({0, y, g_screen_w, PANEL_H}, panel, 255);
-    cos_raylib_ui::fill_rect({0, y, g_screen_w, 2},
-                             g_theme.dark_mode ? 0x473A55U : 0x806BA4U, 245);
-    cos_raylib_ui::fill_rect({0, y + 2, g_screen_w, 1},
-                             g_theme.dark_mode ? 0x30293AU : 0xD4C6E5U, 255);
+    const int dock_x = min_i(12, max_i(0, (g_screen_w - 1) / 2));
+    const int dock_w = max_i(1, g_screen_w - dock_x * 2);
+    const cos_gfx::Rect dock = {dock_x, y + 5, dock_w, 60};
+    cos_raylib_ui::fill_round_rect({dock_x + 2, y + 9, dock_w - 4, 60}, 20,
+                             g_theme.dark_mode ? 0x05060CU : 0x26334BU,
+                             g_theme.dark_mode ? 104 : 44);
+    cos_raylib_ui::fill_round_rect(dock, 20, panel,
+                             g_theme.dark_mode ? 232 : 224);
+    cos_raylib_ui::stroke_round_rect(dock, 20, outline, 1,
+                               g_theme.dark_mode ? 148 : 112);
 
     const int start_x = taskbar_start_x();
     const int start_y = taskbar_start_y();
