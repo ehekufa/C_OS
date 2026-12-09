@@ -1,0 +1,84 @@
+name: Validate and deploy C_OS website
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - ".github/workflows/deploy-website.yml"
+      - "gui/assets/runtime/cos_app_icons.rgba"
+      - "gui/include/cos_gfx.hpp"
+      - "tools/check_website.py"
+      - "tools/export_website_app_icons.py"
+      - "website/**"
+  pull_request:
+    paths:
+      - ".github/workflows/deploy-website.yml"
+      - "gui/assets/runtime/cos_app_icons.rgba"
+      - "gui/include/cos_gfx.hpp"
+      - "tools/check_website.py"
+      - "tools/export_website_app_icons.py"
+      - "website/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate static site and synced native icons
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Check JavaScript syntax
+        run: node --check website/script.js
+
+      - name: Check local website assets
+        run: python3 tools/check_website.py
+
+      - name: Verify web icons match the native icon atlas
+        run: python3 tools/export_website_app_icons.py --check
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: ${{ github.ref == 'refs/heads/main' }}
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static website
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: website
+
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4

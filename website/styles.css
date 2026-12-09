@@ -101,7 +101,7 @@ img, svg { display: block; }
 .menu-toggle { display: none; width: 40px; height: 40px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .04); cursor: pointer; }
 .menu-toggle span:not(.sr-only) { display: block; width: 18px; height: 1px; margin: 4px 0; background: #e7e4f1; transition: transform .2s, opacity .2s; }
 
-.hero { position: relative; display: grid; grid-template-columns: minmax(350px, .82fr) minmax(0, 1.18fr); align-items: center; gap: clamp(34px, 5vw, 76px); min-height: min(820px, calc(100svh - 82px)); padding-top: 68px; padding-bottom: 68px; }
+.hero { position: relative; display: grid; grid-template-columns: minmax(350px, .82fr) minmax(0, 1.18fr); align-items: center; gap: clamp(34px, 5vw, 76px); min-height: min(820px, calc(100svh - 82px)); padding-top: 68px; padding-bottom: 68px; overflow-x: clip; }
 .hero-atmosphere { position: absolute; top: 1%; right: -5%; width: 65%; height: 96%; border-radius: 50%; pointer-events: none; background: radial-gradient(ellipse at 70% 43%, rgba(137, 57, 88, .22), transparent 58%); filter: blur(25px); }
 .hero-copy { position: relative; z-index: 2; padding: 4px 0 0 10px; }
 .eyebrow, .section-eyebrow { display: flex; align-items: center; gap: 10px; margin: 0; color: #e4a6be; font-size: 10px; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; }

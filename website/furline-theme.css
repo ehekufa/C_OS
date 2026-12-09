@@ -158,6 +158,8 @@ h1 em, h2 em,
 .footer-dot { background: #ff8cbe; }
 
 @media (max-width: 620px) {
+  .hero-atmosphere { right: 0; width: 100%; }
+  .visual-orbit { display: none; }
   .site-nav {
     border-color: rgba(255, 140, 190, .24);
     background: rgba(30, 18, 24, .98);

@@ -806,13 +806,13 @@ static void draw_window(int idx) {
         ? rgb(active ? g_theme.surface_raised() : g_theme.surface_high())
         : 0xFFFFFFU;
     const uint32_t border = g_theme.dark_mode
-        ? 0xFF62566FU : (active ? 0xFF19151EU : 0xFF38323FU);
+        ? 0xFF754E5DU : (active ? 0xFF19151EU : 0xFF38323FU);
     const uint32_t title_fg = active ? text_primary() : text_secondary();
     const int radius = 8;
     const int inset = 5;
 
     cos_raylib_ui::fill_round_rect({w.x + 9, w.y + 11, w.w, w.h}, radius + 1,
-                             g_theme.dark_mode ? 0x07060BU : 0x4A3159U,
+                             g_theme.dark_mode ? 0x0E080BU : 0x4A2F3AU,
                              g_theme.dark_mode ? 132 : 92);
     cos_raylib_ui::fill_round_rect({w.x, w.y, w.w, w.h}, radius, border);
     cos_raylib_ui::fill_round_rect({w.x + inset, w.y + inset,
@@ -936,7 +936,7 @@ static void draw_menu() {
     const uint32_t outline = rgb(g_theme.outline());
     const uint32_t muted = text_secondary();
 
-    cos_raylib_ui::fill_round_rect({x + 4, y + 8, w, h}, MENU_RADIUS, 0x111725U, 84);
+    cos_raylib_ui::fill_round_rect({x + 4, y + 8, w, h}, MENU_RADIUS, 0x0E080BU, 84);
     cos_raylib_ui::fill_round_rect({x, y, w, h}, MENU_RADIUS, surface, 248);
     cos_raylib_ui::stroke_round_rect({x, y, w, h}, MENU_RADIUS, outline, 1, 220);
 
@@ -1175,8 +1175,8 @@ static const char* system_network_label() {
 }
 
 static uint32_t system_network_color() {
-    if (g_system_status.network_ready) return 0x5BA07AU;
-    if (g_system_status.network_available) return 0xB7965BU;
+    if (g_system_status.network_ready) return 0x78E6A0U;
+    if (g_system_status.network_available) return 0xFFBE5AU;
     return rgb(g_theme.muted_text());
 }
 
@@ -1194,9 +1194,9 @@ static const char* system_storage_label(storage_state_t state) {
 }
 
 static uint32_t system_storage_color(storage_state_t state) {
-    if (state == STORAGE_STATE_MOUNTED) return 0x5BA07AU;
+    if (state == STORAGE_STATE_MOUNTED) return 0x78E6A0U;
     if (state == STORAGE_STATE_BLANK || state == STORAGE_STATE_UNSUPPORTED_DEVICE ||
-        state == STORAGE_STATE_UNRECOGNIZED) return 0xB7965BU;
+        state == STORAGE_STATE_UNRECOGNIZED) return 0xFFBE5AU;
     if (state == STORAGE_STATE_IO_ERROR || state == STORAGE_STATE_NO_SPACE)
         return rgb(g_theme.error_color());
     return rgb(g_theme.muted_text());
@@ -1222,7 +1222,7 @@ static void draw_system_widget_card(int x, int y, int w, int h) {
     const int font_size = 9;
     const uint32_t muted = text_secondary();
 
-    cos_raylib_ui::fill_round_rect({x + 3, y + 5, w, h}, 14, 0x111725U, 56);
+    cos_raylib_ui::fill_round_rect({x + 3, y + 5, w, h}, 14, 0x0E080BU, 56);
     cos_raylib_ui::fill_round_rect({x, y, w, h}, 14, rgb(g_theme.surface_raised()), 242);
     cos_raylib_ui::stroke_round_rect({x, y, w, h}, 14,
                                rgb(g_theme.outline()),
@@ -1307,7 +1307,7 @@ static void draw_quick_panel() {
     quick_panel_bounds(&x, &y, &w, &h);
     const uint32_t panel = rgb(g_theme.surface_raised());
     const uint32_t outline = rgb(g_theme.outline());
-    cos_raylib_ui::fill_round_rect({x + 4, y + 8, w, h}, 16, 0x111725U, 84);
+    cos_raylib_ui::fill_round_rect({x + 4, y + 8, w, h}, 16, 0x0E080BU, 84);
     cos_raylib_ui::fill_round_rect({x, y, w, h}, 16, panel, 248);
     cos_raylib_ui::stroke_round_rect({x, y, w, h}, 16, outline, 1, 220);
     cos_raylib_ui::draw_text(x + 20, y + 18,
@@ -1382,7 +1382,7 @@ static void draw_widgets_panel() {
     widgets_panel_bounds(&x, &y, &w, &h);
     const uint32_t panel = rgb(g_theme.surface_raised());
     const uint32_t outline = rgb(g_theme.outline());
-    cos_raylib_ui::fill_round_rect({x + 4, y + 8, w, h}, 16, 0x111725U, 84);
+    cos_raylib_ui::fill_round_rect({x + 4, y + 8, w, h}, 16, 0x0E080BU, 84);
     cos_raylib_ui::fill_round_rect({x, y, w, h}, 16, panel, 248);
     cos_raylib_ui::stroke_round_rect({x, y, w, h}, 16, outline, 1, 220);
     cos_raylib_ui::draw_text(x + 18, y + 17, tr("Виджеты", "Widgets"), 18,
@@ -1456,7 +1456,7 @@ static void draw_desktop_widgets() {
         int x, y, w, h;
         desktop_clock_widget_bounds(&x, &y, &w, &h);
         if (w > 0) {
-            cos_raylib_ui::fill_round_rect({x + 4, y + 6, w, h}, 14, 0x111725U, 72);
+            cos_raylib_ui::fill_round_rect({x + 4, y + 6, w, h}, 14, 0x0E080BU, 72);
             cos_raylib_ui::fill_round_rect({x, y, w, h}, 14,
                                      rgb(g_theme.surface_raised()), 242);
             cos_raylib_ui::stroke_round_rect({x, y, w, h}, 14,
@@ -1512,7 +1512,7 @@ static void draw_panel() {
     const int dock_w = max_i(1, g_screen_w - dock_x * 2);
     const cos_gfx::Rect dock = {dock_x, y + 5, dock_w, 60};
     cos_raylib_ui::fill_round_rect({dock_x + 2, y + 9, dock_w - 4, 60}, 20,
-                             g_theme.dark_mode ? 0x05060CU : 0x26334BU,
+                             g_theme.dark_mode ? 0x0E080BU : 0x4A2F3AU,
                              g_theme.dark_mode ? 104 : 44);
     cos_raylib_ui::fill_round_rect(dock, 20, panel,
                              g_theme.dark_mode ? 232 : 224);
@@ -1613,7 +1613,7 @@ static void draw_panel() {
         cos_raylib_ui::fill_round_rect({tray_x, btn_y, tray_w, tray_h}, 11,
                                  rgb(g_theme.surface_high()), 190);
 
-    const uint32_t net_color = network_is_ready() ? 0x5BA07AU : text_secondary();
+    const uint32_t net_color = network_is_ready() ? 0x78E6A0U : text_secondary();
     cos_raylib_ui::draw_circle(tray_x + 16, btn_y + 23, 6, net_color);
     cos_raylib_ui::draw_circle(tray_x + 16, btn_y + 23, 2, panel);
     cos_raylib_ui::draw_text(tray_x + 31, btn_y + 16,
@@ -1701,7 +1701,7 @@ static bool animate_wait_pointer(void) {
 }
 
 static void draw_scene(void*) {
-    cos_raylib_ui::clear(0x10203BU);
+    cos_raylib_ui::clear(0x150B11U);
     draw_wallpaper();
     draw_desktop_widgets();
     for (int i = 0; i < g_zcount; ++i) draw_window(g_zorder[i]);
