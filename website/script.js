@@ -85,13 +85,14 @@ const copy = {
     "wallpaper.index": "НАСТРОЕНИЕ",
     "wallpaper.eyebrow": "Настроено под тебя",
     "wallpaper.title": "Рабочий стол,<br><em>который дышит.</em>",
-    "wallpaper.copy": "Мягкие поверхности, спокойная глубина и акцент, который можно выбрать самому. Четыре облика и светлая или тёмная тема — без лишнего шума.",
+    "wallpaper.copy": "Сливовый фон, розовый неон и циановые акценты задают новый характер C_OS. Пять обоев и светлая или тёмная тема — без лишнего шума.",
     "wallpaper.cycle": "Показать другую палитру",
-    "wallpaper.alt": "Оригинальные абстрактные обои C_OS: светящаяся орбитальная лента на фоне ночного индиго",
+    "wallpaper.alt": "Обои C_OS Nightpaws: оригинальный лис-маскот в тёмном худи на сливовом фоне с розовыми и циановыми акцентами",
     "wallpaper.prismAlt": "Обои C_OS Prism: тёмный плавный градиент от сливового к синему",
     "wallpaper.pinkAlt": "Обои Pink Orbit: тёмный розово-фиолетовый градиент",
     "wallpaper.violetAlt": "Обои Violet Lift: тёмный фиолетово-синий градиент",
     "wallpaper.orbitAlt": "Оригинальные обои C_OS Orbit: светящаяся орбитальная лента на фоне ночного индиго",
+    "wallpaper.nightpawsAlt": "Обои C_OS Nightpaws: оригинальный лис-маскот в тёмном худи на сливово-бордовом фоне с розовыми и циановыми акцентами",
     "wallpaper.signature": "Создано для C_OS",
     "principles.index": "ПРИНЦИПЫ",
     "principles.title": "Интересно не только<br><em>как выглядит.</em>",
@@ -217,13 +218,14 @@ const copy = {
     "wallpaper.index": "THE MOOD",
     "wallpaper.eyebrow": "Make it feel like yours",
     "wallpaper.title": "A desktop<br><em>with room to breathe.</em>",
-    "wallpaper.copy": "Soft surfaces, quiet depth and an accent you can choose. Four wallpaper moods, plus light and dark themes — without the noise.",
+    "wallpaper.copy": "A deep plum base, pink neon and cyan accents give C_OS a playful new character. Five wallpaper moods, plus light and dark themes — without the noise.",
     "wallpaper.cycle": "Preview another palette",
-    "wallpaper.alt": "Original C_OS abstract wallpaper: a luminous orbital ribbon against midnight indigo",
+    "wallpaper.alt": "C_OS Nightpaws wallpaper: an original fox mascot in a dark hoodie on a plum background with cyan and pink accents",
     "wallpaper.prismAlt": "C_OS Prism wallpaper: a dark, quiet gradient from plum to blue",
     "wallpaper.pinkAlt": "Pink Orbit wallpaper: a dark rose and violet gradient",
     "wallpaper.violetAlt": "Violet Lift wallpaper: a dark violet-to-blue gradient",
     "wallpaper.orbitAlt": "Original C_OS Orbit wallpaper: a luminous orbital ribbon against midnight indigo",
+    "wallpaper.nightpawsAlt": "C_OS Nightpaws wallpaper: an original fox mascot in a dark hoodie on a plum-burgundy background with pink and cyan accents",
     "wallpaper.signature": "Made for C_OS",
     "principles.index": "PRINCIPLES",
     "principles.title": "Curiosity goes beyond<br><em>the way it looks.</em>",
@@ -287,7 +289,7 @@ const wallpaperArt = document.getElementById("wallpaperArt");
 const wallpaperArtIndex = document.getElementById("wallpaperArtIndex");
 const wallpaperCycle = document.getElementById("wallpaperCycle");
 const scrollProgress = document.getElementById("scrollProgress");
-const paletteOrder = ["prism", "pink", "violet", "orbit"];
+const paletteOrder = ["prism", "pink", "violet", "orbit", "furline"];
 let language = "ru";
 
 try {
@@ -367,15 +369,25 @@ function setPalette(palette) {
   desktopPreview.dataset.wallpaper = palette;
   wallpaperArt.dataset.palette = palette;
   wallpaperArt.dataset.theme = desktopPreview.dataset.theme;
+  const wallpaperNames = {
+    prism: "C_OS Prism",
+    pink: "Pink Orbit",
+    violet: "Violet Lift",
+    orbit: "C_OS Orbit",
+    furline: "C_OS Nightpaws"
+  };
   if (wallpaperArtIndex) {
-    const index = { prism: "01", pink: "02", violet: "03", orbit: "04" }[palette];
+    const index = { prism: "01", pink: "02", violet: "03", orbit: "04", furline: "05" }[palette];
     wallpaperArtIndex.textContent = `WALLPAPER ${index}`;
   }
-  if (wallpaperCurrent) {
-    wallpaperCurrent.textContent = { prism: "C_OS Prism", pink: "Pink Orbit", violet: "Violet Lift", orbit: "C_OS Orbit" }[palette];
-  }
+  if (wallpaperCurrent) wallpaperCurrent.textContent = wallpaperNames[palette];
   const wallpaperImage = wallpaperArt.querySelector("img");
-  const altKey = `wallpaper.${palette}Alt`;
+  if (wallpaperImage && (palette === "orbit" || palette === "furline")) {
+    wallpaperImage.src = palette === "furline"
+      ? "assets/cos-furline-wallpaper.webp"
+      : "assets/cos-orbit-wallpaper.webp";
+  }
+  const altKey = palette === "furline" ? "wallpaper.nightpawsAlt" : `wallpaper.${palette}Alt`;
   if (wallpaperImage && copy[language][altKey]) wallpaperImage.alt = copy[language][altKey];
   document.querySelectorAll("[data-palette]").forEach((button) => {
     if (button.tagName !== "BUTTON") return;

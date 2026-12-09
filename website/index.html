@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090b14">
+  <meta name="theme-color" content="#150b11">
   <meta name="description" content="C_OS — экспериментальная bare-metal операционная система для x86: собственное ядро, рабочий стол и встроенные приложения.">
   <meta property="og:title" content="C_OS — От первой инструкции до своего рабочего стола">
   <meta property="og:description" content="Открытый эксперимент с операционной системой для i386 и x86_64.">
@@ -11,8 +11,9 @@
   <title>C_OS — своя система, свой взгляд</title>
   <link rel="icon" type="image/svg+xml" href="assets/cos-mark.svg">
   <link rel="preload" href="assets/fonts/ubuntu-regular.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="assets/cos-orbit-wallpaper.webp" as="image">
+  <link rel="preload" href="assets/cos-furline-wallpaper.webp" as="image">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="furline-theme.css">
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -67,8 +68,8 @@
       <div class="hero-visual" data-reveal>
         <div class="visual-orbit visual-orbit-one" aria-hidden="true"></div>
         <div class="visual-orbit visual-orbit-two" aria-hidden="true"></div>
-        <div class="visual-label"><span class="visual-label-dot"></span><span data-i18n="preview.label">C_OS · ОСНОВНОЙ РАБОЧИЙ СТОЛ</span><span class="visual-label-id">01 / 04</span></div>
-        <div class="desktop-preview" id="desktopPreview" data-theme="dark" data-wallpaper="orbit" aria-label="Макет рабочего стола C_OS" data-i18n-aria="preview.demoLabel">
+        <div class="visual-label"><span class="visual-label-dot"></span><span data-i18n="preview.label">C_OS · ОСНОВНОЙ РАБОЧИЙ СТОЛ</span><span class="visual-label-id">01 / 05</span></div>
+        <div class="desktop-preview" id="desktopPreview" data-theme="dark" data-wallpaper="furline" aria-label="Макет рабочего стола C_OS" data-i18n-aria="preview.demoLabel">
           <div class="preview-canvas">
             <div class="preview-wallpaper" aria-hidden="true"></div>
             <div class="desktop-icons" role="group" aria-label="Ярлыки рабочего стола" data-i18n-aria="preview.shortcutsLabel">
@@ -98,8 +99,8 @@
                   <button class="setting-row theme-row" id="themeToggle" type="button" aria-pressed="true" aria-label="Переключить тему оформления" data-i18n-aria="preview.toggleTheme">
                     <span data-i18n="preview.darkMode">Тёмная тема</span><span class="setting-value" id="themeState" data-i18n="preview.darkOn">Включена</span><span class="setting-chevron" aria-hidden="true">›</span>
                   </button>
-                  <div class="setting-row"><span data-i18n="preview.accentLabel">Цвет системы</span><span class="setting-value">Lavender</span><span class="setting-chevron" aria-hidden="true">›</span></div>
-                  <button class="setting-row wallpaper-row" id="wallpaperRow" type="button" aria-expanded="false"><span data-i18n="preview.wallpaperLabel">Обои</span><span class="setting-value" id="wallpaperCurrent">C_OS Orbit</span><span class="setting-chevron" aria-hidden="true">›</span></button>
+                  <div class="setting-row"><span data-i18n="preview.accentLabel">Цвет системы</span><span class="setting-value">Cyan</span><span class="setting-chevron" aria-hidden="true">›</span></div>
+                  <button class="setting-row wallpaper-row" id="wallpaperRow" type="button" aria-expanded="false"><span data-i18n="preview.wallpaperLabel">Обои</span><span class="setting-value" id="wallpaperCurrent">C_OS Nightpaws</span><span class="setting-chevron" aria-hidden="true">›</span></button>
                   <div class="setting-row"><span data-i18n="preview.languageLabel">Язык оболочки</span><span class="setting-value" id="settingsLanguageValue">Русский</span><span class="setting-chevron" aria-hidden="true">›</span></div>
                 </div>
                 <div class="window-palette-list" id="windowPaletteList" role="group" aria-label="Выбрать обои" data-i18n-aria="wallpaper.label" hidden>
@@ -107,7 +108,8 @@
                   <button class="palette-chip window-palette-chip" type="button" data-palette="prism" aria-pressed="false"><i class="swatch swatch-prism"></i><span>C_OS Prism</span></button>
                   <button class="palette-chip window-palette-chip" type="button" data-palette="pink" aria-pressed="false"><i class="swatch swatch-pink"></i><span>Pink Orbit</span></button>
                   <button class="palette-chip window-palette-chip" type="button" data-palette="violet" aria-pressed="false"><i class="swatch swatch-violet"></i><span>Violet Lift</span></button>
-                  <button class="palette-chip window-palette-chip is-active" type="button" data-palette="orbit" aria-pressed="true"><i class="swatch swatch-orbit"></i><span>C_OS Orbit</span></button>
+                  <button class="palette-chip window-palette-chip" type="button" data-palette="orbit" aria-pressed="false"><i class="swatch swatch-orbit"></i><span>C_OS Orbit</span></button>
+                  <button class="palette-chip window-palette-chip is-active" type="button" data-palette="furline" aria-pressed="true"><i class="swatch swatch-furline"></i><span>C_OS Nightpaws</span></button>
                 </div>
               </div>
             </section>
@@ -211,19 +213,20 @@
         <div class="section-index"><span>02</span><i></i><span data-i18n="wallpaper.index">НАСТРОЕНИЕ</span></div>
         <p class="section-eyebrow" data-i18n="wallpaper.eyebrow">Настроено под тебя</p>
         <h2 id="wallpaperTitle" data-i18n="wallpaper.title">Рабочий стол,<br><em>который дышит.</em></h2>
-        <p class="wallpaper-lede" data-i18n="wallpaper.copy">Мягкие поверхности, спокойная глубина и акцент, который можно выбрать самому. Четыре облика и светлая или тёмная тема — без лишнего шума.</p>
+        <p class="wallpaper-lede" data-i18n="wallpaper.copy">Сливовый фон, розовый неон и циановые акценты задают новый характер C_OS. Пять обоев и светлая или тёмная тема — без лишнего шума.</p>
         <div class="palette-list" role="group" aria-label="Выбрать обои" data-i18n-aria="wallpaper.label">
           <button class="palette-chip" type="button" data-palette="prism" aria-pressed="false"><i class="swatch swatch-prism"></i><span>C_OS Prism</span></button>
           <button class="palette-chip" type="button" data-palette="pink" aria-pressed="false"><i class="swatch swatch-pink"></i><span>Pink Orbit</span></button>
           <button class="palette-chip" type="button" data-palette="violet" aria-pressed="false"><i class="swatch swatch-violet"></i><span>Violet Lift</span></button>
-          <button class="palette-chip is-active" type="button" data-palette="orbit" aria-pressed="true"><i class="swatch swatch-orbit"></i><span>C_OS Orbit</span></button>
+          <button class="palette-chip" type="button" data-palette="orbit" aria-pressed="false"><i class="swatch swatch-orbit"></i><span>C_OS Orbit</span></button>
+          <button class="palette-chip is-active" type="button" data-palette="furline" aria-pressed="true"><i class="swatch swatch-furline"></i><span>C_OS Nightpaws</span></button>
         </div>
         <button class="text-action" id="wallpaperCycle" type="button"><span data-i18n="wallpaper.cycle">Показать другую палитру</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10 5l5 5-5 5"/></svg></button>
       </div>
-      <div class="wallpaper-art" id="wallpaperArt" data-palette="orbit" data-theme="dark" data-reveal>
+      <div class="wallpaper-art" id="wallpaperArt" data-palette="furline" data-theme="dark" data-reveal>
         <div class="wallpaper-art-glow" aria-hidden="true"></div>
-        <img src="assets/cos-orbit-wallpaper.webp" alt="Оригинальные обои C_OS Orbit: светящаяся орбитальная лента на фоне ночного индиго" data-i18n-alt="wallpaper.orbitAlt" width="1600" height="900" loading="lazy">
-        <div class="art-overline"><span id="wallpaperArtIndex">WALLPAPER 04</span><span>1280 × 720</span></div>
+        <img src="assets/cos-furline-wallpaper.webp" alt="Обои C_OS Nightpaws: оригинальный лис-маскот в тёмном худи на сливово-бордовом фоне с розовыми и циановыми акцентами" data-i18n-alt="wallpaper.nightpawsAlt" width="1280" height="720" loading="lazy">
+        <div class="art-overline"><span id="wallpaperArtIndex">WALLPAPER 05</span><span>1280 × 720</span></div>
         <div class="art-signature"><img src="assets/cos-mark.svg" alt="" width="30" height="30"><span data-i18n="wallpaper.signature">Создано для C_OS</span></div>
       </div>
     </section>

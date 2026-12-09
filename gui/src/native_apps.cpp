@@ -1000,15 +1000,15 @@ static void draw_settings(int x, int y, int w, int h) {
     const int row_h = 58;
     const char* mode = g_theme.dark_mode ? tr("Включена", "On") : tr("Выключена", "Off");
     const char* language = g_theme.russian_ui ? "Русский" : "English";
-    const char* wallpaper_names[4] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit"};
+    const char* wallpaper_names[5] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit", "C_OS Nightpaws"};
     const char* accent_names[ACCENT_COUNT] = {
-        "Prism", "Fuchsia", "Lavender", "Cobalt", "Coral", "Crimson", "Gold", "Graphite"
+        "Prism", "Fuchsia", "Lavender", "Cobalt", "Coral", "Crimson", "Gold", "Graphite", "Cyan"
     };
     const char* lines[4];
     char dark_line[128], accent_line[128], wp_line[128], lang_line[128];
     snprintf(dark_line, sizeof(dark_line), "%s  ·  %s", tr("Тёмная тема", "Dark theme"), mode);
     snprintf(accent_line, sizeof(accent_line), "%s  ·  %s", tr("Цвет системы", "System accent"), accent_names[g_theme.accent_idx]);
-    snprintf(wp_line, sizeof(wp_line), "%s  ·  %s", tr("Обои", "Wallpaper"), wallpaper_names[g_theme.wallpaper_idx & 3]);
+    snprintf(wp_line, sizeof(wp_line), "%s  ·  %s", tr("Обои", "Wallpaper"), wallpaper_names[g_theme.wallpaper_idx % 5]);
     snprintf(lang_line, sizeof(lang_line), "%s  ·  %s", tr("Язык оболочки", "Interface language"), language);
     lines[0] = dark_line; lines[1] = accent_line; lines[2] = wp_line; lines[3] = lang_line;
     for (int i = 0; i < 4; ++i) {
@@ -1789,7 +1789,7 @@ bool mouse_down(AppIconId app, int x, int y, int width, int height) {
         }
         if (row == 0) g_theme.dark_mode = !g_theme.dark_mode;
         else if (row == 1) g_theme.accent_idx = (g_theme.accent_idx + 1) % ACCENT_COUNT;
-        else if (row == 2) g_theme.wallpaper_idx = (g_theme.wallpaper_idx + 1) % 4;
+        else if (row == 2) g_theme.wallpaper_idx = (g_theme.wallpaper_idx + 1) % 5;
         else {
             g_theme.russian_ui = !g_theme.russian_ui;
             cos_desktop::save_language_preference();

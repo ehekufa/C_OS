@@ -511,8 +511,8 @@ static void render_settings() {
     lv_obj_set_style_pad_column(wprow, 10, 0);
     lv_obj_set_style_pad_row(wprow, 8, 0);
 
-    static const char* wp_names[4] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit"};
-    for (int i = 0; i < 4; i++) {
+    static const char* wp_names[5] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit", "C_OS Nightpaws"};
+    for (int i = 0; i < 5; i++) {
         make_c_os_button(wprow, wp_names[i], (g_theme.wallpaper_idx == i) ? 0 : 1, on_set_wp_cb, (void*)(intptr_t)i);
     }
 

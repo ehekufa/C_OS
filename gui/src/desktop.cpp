@@ -25,12 +25,14 @@
 extern "C" {
 extern const uint16_t cos_wallpaper_rgb565_start[];
 extern const uint16_t cos_wallpaper_rgb565_end[];
+extern const uint16_t cos_furline_wallpaper_rgb565_start[];
+extern const uint16_t cos_furline_wallpaper_rgb565_end[];
 }
 
 SystemTheme g_theme = {
     true, /* dark appearance */
-    ACCENT_LAVENDER,
-    3, /* C_OS Orbit wallpaper */
+    ACCENT_CYAN,
+    4, /* C_OS Nightpaws wallpaper */
     42,
     false,
     false,
@@ -396,7 +398,7 @@ static void load_theme_preferences() {
     int value = 0;
     if (parse_config_integer(node, "DARK_MODE", 0, 1, &value)) g_theme.dark_mode = value != 0;
     if (parse_config_integer(node, "ACCENT", 0, ACCENT_COUNT - 1, &value)) g_theme.accent_idx = value;
-    if (parse_config_integer(node, "WALLPAPER", 0, 3, &value)) g_theme.wallpaper_idx = value;
+    if (parse_config_integer(node, "WALLPAPER", 0, 4, &value)) g_theme.wallpaper_idx = value;
 }
 
 static void save_theme_preferences() {
@@ -694,14 +696,25 @@ static void toggle_maximize(int idx) {
 
 static void draw_wallpaper() {
     const int desktop_h = max_i(1, g_screen_h);
-    const size_t wallpaper_pixels = (size_t)(cos_wallpaper_rgb565_end -
-                                              cos_wallpaper_rgb565_start);
+    const uint16_t* wallpaper_data = nullptr;
+    size_t wallpaper_pixels = 0;
+    int texture_index = -1;
+    if (g_theme.wallpaper_idx == 3) {
+        wallpaper_data = cos_wallpaper_rgb565_start;
+        wallpaper_pixels = (size_t)(cos_wallpaper_rgb565_end - cos_wallpaper_rgb565_start);
+        texture_index = 0;
+    } else if (g_theme.wallpaper_idx == 4) {
+        wallpaper_data = cos_furline_wallpaper_rgb565_start;
+        wallpaper_pixels = (size_t)(cos_furline_wallpaper_rgb565_end -
+                                    cos_furline_wallpaper_rgb565_start);
+        texture_index = 1;
+    }
     bool wallpaper_drawn = false;
-    if (g_theme.wallpaper_idx == 3 && wallpaper_pixels == 1280U * 720U) {
-        /* The C_OS Orbit art is the signature wallpaper for the fourth preset. */
-        static Texture2D wallpaper_texture = {};
+    if (texture_index >= 0 && wallpaper_pixels == 1280U * 720U) {
+        static Texture2D wallpaper_textures[2] = {};
+        Texture2D& wallpaper_texture = wallpaper_textures[texture_index];
         if (!wallpaper_texture.id) {
-            Image image = {const_cast<uint16_t*>(cos_wallpaper_rgb565_start),
+            Image image = {const_cast<uint16_t*>(wallpaper_data),
                            1280, 720, 1, PIXELFORMAT_UNCOMPRESSED_R5G6B5};
             wallpaper_texture = LoadTextureFromImage(image);
         }
@@ -714,20 +727,22 @@ static void draw_wallpaper() {
     }
     if (!wallpaper_drawn) {
         struct GradientPalette { uint32_t top, middle, bottom; };
-        static const GradientPalette light_palettes[4] = {
-            {0xFE95EAU, 0xCA95EFU, 0x8993ECU}, /* C_OS Prism */
-            {0xF5A0DDU, 0xC38AE7U, 0x8A83E1U}, /* Pink Orbit */
-            {0xE3A1F0U, 0xA785EAU, 0x7084E0U}, /* Violet Lift */
-            {0xD6A8F1U, 0x9B8DE3U, 0x657ED1U}  /* C_OS Orbit fallback */
+        static const GradientPalette light_palettes[5] = {
+            {0xFFF0F1U, 0xEFC1D2U, 0xA6DFD9U}, /* C_OS Prism */
+            {0xFFE0E8U, 0xF19ABCU, 0xBD5977U}, /* Pink Orbit */
+            {0xF0E2F1U, 0xC89DCBU, 0x7883A7U}, /* Violet Lift */
+            {0xE8D8EDU, 0xB7A0C4U, 0x7B8BA9U}, /* C_OS Orbit */
+            {0xF4CBD8U, 0xD57A91U, 0x6F788CU}  /* C_OS Nightpaws */
         };
-        static const GradientPalette dark_palettes[4] = {
-            {0x5A314FU, 0x463D6FU, 0x283A65U},
-            {0x622950U, 0x543774U, 0x304575U},
-            {0x4D285DU, 0x393676U, 0x214778U},
-            {0x422650U, 0x2E315FU, 0x1B3E62U}
+        static const GradientPalette dark_palettes[5] = {
+            {0x512337U, 0x351C2AU, 0x1A1016U}, /* C_OS Prism */
+            {0x5A2035U, 0x391826U, 0x1A1016U}, /* Pink Orbit */
+            {0x41243EU, 0x29192CU, 0x150B11U}, /* Violet Lift */
+            {0x472743U, 0x2F1D32U, 0x19111BU}, /* C_OS Orbit */
+            {0x48212DU, 0x271723U, 0x150B11U}  /* C_OS Nightpaws */
         };
         int palette_index = g_theme.wallpaper_idx;
-        if (palette_index < 0 || palette_index >= 4) palette_index = 0;
+        if (palette_index < 0 || palette_index >= 5) palette_index = 0;
         const GradientPalette& palette = g_theme.dark_mode
             ? dark_palettes[palette_index] : light_palettes[palette_index];
         const int half = desktop_h / 2;
