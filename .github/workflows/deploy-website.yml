@@ -24,10 +24,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: github-pages
-  cancel-in-progress: true
-
 jobs:
   validate:
     name: Validate static site and synced native icons
@@ -59,6 +55,9 @@ jobs:
     name: Deploy to GitHub Pages
     if: ${{ github.ref == 'refs/heads/main' }}
     needs: validate
+    concurrency:
+      group: github-pages
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       contents: read
