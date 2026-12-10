@@ -113,6 +113,16 @@ int main() {
                 "text clip culling dropped glyphs or painted outside the dirty region")) return 1;
 
     clear_framebuffer();
+    cos_fb::draw_text_alpha(10, 10, "C_OS", 24, 0xFFFFFFU, 128,
+                            cos_gfx::FONT_REGULAR);
+    uint8_t maximum_text_alpha = 0;
+    for (int y = 0; y < TEST_HEIGHT; ++y)
+        for (int x = 0; x < TEST_WIDTH; ++x)
+            if (red_at(x, y) > maximum_text_alpha) maximum_text_alpha = red_at(x, y);
+    if (!expect(maximum_text_alpha > 0 && maximum_text_alpha < 255,
+                "text alpha was not blended by the framebuffer renderer")) return 1;
+
+    clear_framebuffer();
     cos_fb::fill_round_rect({20, 16, 48, 48}, 12, 0xFFFFFFU, 255);
     if (!expect(red_at(44, 40) == 255, "rounded fill missed its interior") ||
         !expect(red_at(20, 16) == 0, "rounded fill leaked into its corner") ||

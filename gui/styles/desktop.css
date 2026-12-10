@@ -1,0 +1,220 @@
+/*
+ * C_OS native desktop theme.
+ * This is a deliberately small, precompiled CSS subset for framebuffer surfaces.
+ * Geometry, text layout, hit testing and controls remain native C++ code.
+ */
+
+.desktop {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.window {
+  background-color: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--outline);
+  border-width: 1px;
+  border-radius: 20px;
+  box-shadow: 8px 10px 20px rgba(14, 8, 11, 0.32);
+  --background-alpha: 0.78;
+  --border-alpha: 0.68;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.14;
+}
+.window.active {
+  border-color: var(--accent);
+  --background-alpha: 0.82;
+  --border-alpha: 0.86;
+  --sheen-alpha: 0.18;
+}
+.window.inactive {
+  color: var(--text-muted);
+  --background-alpha: 0.68;
+  --border-alpha: 0.52;
+  --sheen-alpha: 0.08;
+}
+
+.window-title {
+  background-color: var(--surface-high);
+  color: var(--text-muted);
+  border-color: var(--outline-soft);
+  border-width: 1px;
+  border-radius: 12px;
+  --background-alpha: 0.66;
+  --border-alpha: 0.28;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.08;
+}
+.window-title.active {
+  background-color: var(--accent-tint);
+  color: var(--text);
+  border-color: var(--accent);
+  --background-alpha: 0.60;
+  --border-alpha: 0.52;
+  --sheen-alpha: 0.18;
+}
+.window-title.inactive {
+  --background-alpha: 0.50;
+  --border-alpha: 0.20;
+  --sheen-alpha: 0.06;
+}
+
+.dock {
+  background-color: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--outline-soft);
+  border-width: 1px;
+  border-radius: 20px;
+  box-shadow: 2px 5px 16px rgba(14, 8, 11, 0.25);
+  --background-alpha: 0.76;
+  --border-alpha: 0.52;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.12;
+}
+
+.menu, .quick-panel, .widgets-panel {
+  background-color: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--outline);
+  border-width: 1px;
+  border-radius: 18px;
+  box-shadow: 4px 8px 22px rgba(14, 8, 11, 0.36);
+  --background-alpha: 0.84;
+  --border-alpha: 0.72;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.13;
+}
+
+.system-card {
+  background-color: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--outline);
+  border-width: 1px;
+  border-radius: 14px;
+  box-shadow: 3px 5px 12px rgba(14, 8, 11, 0.24);
+  --background-alpha: 0.82;
+  --border-alpha: 0.68;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.10;
+}
+
+.search {
+  background-color: var(--surface-high);
+  color: var(--text-muted);
+  border-color: var(--outline-soft);
+  border-width: 1px;
+  border-radius: 12px;
+  --background-alpha: 0.74;
+  --border-alpha: 0.42;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.06;
+}
+.search.hover {
+  border-color: var(--accent);
+  --background-alpha: 0.88;
+  --border-alpha: 0.70;
+}
+.search.focused {
+  color: var(--text);
+  border-color: var(--accent);
+  border-width: 2px;
+  --background-alpha: 0.90;
+  --border-alpha: 0.88;
+}
+
+.card {
+  background-color: var(--surface-high);
+  color: var(--text);
+  border-color: var(--outline-soft);
+  border-width: 1px;
+  border-radius: 10px;
+  --background-alpha: 0.68;
+  --border-alpha: 0.24;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.05;
+}
+.card.hover {
+  background-color: var(--surface-highest);
+  --background-alpha: 0.82;
+}
+.card.connected {
+  background-color: var(--accent-tint);
+  border-color: var(--accent);
+  --background-alpha: 0.76;
+  --border-alpha: 0.46;
+}
+
+.control-button {
+  background-color: var(--surface-high);
+  color: var(--text);
+  border-color: var(--outline-soft);
+  border-width: 1px;
+  border-radius: 10px;
+  --background-alpha: 0.66;
+  --border-alpha: 0.44;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.06;
+}
+.control-button.active {
+  background-color: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+  --background-alpha: 0.84;
+  --border-alpha: 0.74;
+  --sheen-alpha: 0.16;
+}
+
+.task-slot {
+  background-color: var(--surface-highest);
+  border-color: var(--outline-soft);
+  border-width: 1px;
+  border-radius: 10px;
+  --background-alpha: 0.46;
+  --border-alpha: 0.30;
+  --sheen-color: #ffffff;
+  --sheen-alpha: 0.05;
+}
+.task-slot.running {
+  --background-alpha: 0.64;
+  --border-alpha: 0.42;
+}
+.task-slot.active {
+  background-color: var(--accent-tint);
+  border-color: var(--accent);
+  --background-alpha: 0.76;
+  --border-alpha: 0.72;
+  --sheen-alpha: 0.16;
+}
+
+.tray {
+  background-color: var(--surface-high);
+  border-color: var(--outline-soft);
+  border-width: 1px;
+  border-radius: 11px;
+  --background-alpha: 0;
+  --border-alpha: 0;
+}
+.tray.active {
+  --background-alpha: 0.60;
+  --border-alpha: 0.28;
+}
+
+.menu-item {
+  background-color: var(--surface-high);
+  color: var(--text);
+  border-radius: 9px;
+  --background-alpha: 0;
+}
+.menu-item.hover {
+  background-color: var(--surface-highest);
+  --background-alpha: 0.52;
+}
+.menu-item.selected {
+  background-color: var(--selection);
+  color: var(--on-selection);
+  --background-alpha: 0.74;
+}
+
+.desktop-icon {
+  color: var(--text);
+}

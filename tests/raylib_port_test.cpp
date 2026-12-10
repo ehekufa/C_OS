@@ -193,7 +193,14 @@ void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb,
     last_text = utf8;
     last_text_size = pixel_size;
     last_rgb = rgb;
+    last_opacity = 255;
     last_font = face;
+}
+
+void draw_text_alpha(int x, int y, const char* utf8, int pixel_size,
+                     uint32_t rgb, uint8_t opacity, FontFace face) {
+    cos_fb::draw_text(x, y, utf8, pixel_size, rgb, face);
+    last_opacity = opacity;
 }
 
 int text_width(const char* utf8, int pixel_size, FontFace face) {
@@ -269,6 +276,10 @@ static void test_window_and_shapes(void) {
     assert(last_x0 == 11 && last_y0 == 12);
     assert(string_equals(last_text, "Raylib"));
     assert(last_text_size == 18 && last_font == cos_gfx::FONT_REGULAR);
+    assert(last_opacity == 255);
+    Color translucent_text = {40, 50, 60, 128};
+    DrawText("Alpha", 13, 14, 16, translucent_text);
+    assert(string_equals(last_text, "Alpha") && last_opacity == 128);
     assert(MeasureText("width", 12) == 42);
     Vector2 measured = MeasureTextEx(GetFontDefault(), "height", 12.0f, 1.0f);
     assert(measured.x == 42.0f && measured.y == 22.0f);
@@ -375,7 +386,12 @@ static void test_raylib_ui_helpers(void) {
     assert(last_x0 == 9 && last_y0 == 10);
     assert(string_equals(last_text, "Raylib UI"));
     assert(last_text_size == 20 && last_font == cos_gfx::FONT_MONO);
-    assert(last_rgb == 0xAABBCCU);
+    assert(last_rgb == 0xAABBCCU && last_opacity == 255);
+
+    cos_raylib_ui::draw_text_alpha(9, 10, "Faded UI", 16, 0xAABBCCU, 96,
+                                   cos_gfx::FONT_MONO);
+    assert(string_equals(last_text, "Faded UI"));
+    assert(last_rgb == 0xAABBCCU && last_opacity == 96);
 }
 
 static void test_keyboard_edges_and_queue(void) {

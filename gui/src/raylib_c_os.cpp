@@ -318,7 +318,8 @@ void ClearBackground(Color color) {
 
 void DrawText(const char* text, int posX, int posY, int fontSize, Color color) {
     if (!g_window_ready || !text || fontSize <= 0) return;
-    cos_fb::draw_text(posX, posY, text, fontSize, rgb(color), cos_gfx::FONT_REGULAR);
+    cos_fb::draw_text_alpha(posX, posY, text, fontSize, rgb(color), color.a,
+                            cos_gfx::FONT_REGULAR);
 }
 
 int MeasureText(const char* text, int fontSize) {
@@ -335,8 +336,8 @@ void DrawTextEx(Font font, const char* text, Vector2 position,
     (void)spacing;
     const int size = clamp_round(fontSize);
     if (!g_window_ready || !text || size <= 0) return;
-    cos_fb::draw_text(clamp_round(position.x), clamp_round(position.y), text,
-                      size, rgb(tint), font_face_from_handle(font));
+    cos_fb::draw_text_alpha(clamp_round(position.x), clamp_round(position.y), text,
+                            size, rgb(tint), tint.a, font_face_from_handle(font));
 }
 
 void DrawTextPro(Font font, const char* text, Vector2 position, Vector2 origin,

@@ -126,7 +126,8 @@ endif
 KRN_FLAGS := $(BASE_FLAGS) -mno-sse -mno-sse2 -mno-mmx -mno-80387 -Wall -Wextra $(BASE_INC)
 
 # Native framebuffer GUI uses the initialized x87 FPU for stb_truetype glyph rasterization.
-GUI_FLAGS   := $(BASE_FLAGS) $(GUI_FP_FLAGS) $(BASE_INC)
+CSS_GENERATED_HEADER := $(BUILD_DIR)/gui/generated/desktop_stylesheet_generated.hpp
+GUI_FLAGS   := $(BASE_FLAGS) $(GUI_FP_FLAGS) $(BASE_INC) -I$(BUILD_DIR)/gui/generated
 
 ASFLAGS      := $(ARCH_FLAGS) -ffreestanding -nostdlib
 KRN_CFLAGS   := $(KRN_FLAGS) -std=c11
@@ -161,7 +162,7 @@ endif
 GUI_CPP_SRCS := gui/src/light_renderer.cpp gui/src/raylib_c_os.cpp \
                 gui/src/raylib_rlgl_fb.cpp gui/src/web_page.cpp gui/src/native_browser.cpp \
                 gui/src/native_apps.cpp gui/src/installer.cpp gui/src/bootsplash.cpp \
-                gui/src/desktop.cpp
+                gui/src/cos_css.cpp gui/src/desktop.cpp
 LWIP_SRCS    := \
     third_party/lwip/src/core/def.c \
     third_party/lwip/src/core/dns.c \
@@ -278,7 +279,7 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
         storage-boot-test process-boot-iso process-boot-test vectras-boot-iso \
         vectras-boot-test install-media system-install-boot-iso \
         system-install-boot-test check-vectras-profile vectras-cvbi \
-        test-ran-minesweeper test-ran-ui-logic test-game-logic
+        test-ran-minesweeper test-ran-ui-logic test-game-logic test-css-style
 
 all: kernel
 
@@ -290,6 +291,12 @@ check-vectras-profile: $(KERNEL)
 $(BUILD_DIR)/%.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(CSS_GENERATED_HEADER): gui/styles/desktop.css tools/embed_css.py
+	@mkdir -p $(dir $@)
+	python3 tools/embed_css.py $< $@
+
+$(BUILD_DIR)/gui/src/cos_css.o: $(CSS_GENERATED_HEADER)
 
 $(BUILD_DIR)/gui/src/cos_wallpaper.o: gui/assets/runtime/cos_wallpaper.rgb565
 $(BUILD_DIR)/gui/src/cos_furline_wallpaper.o: gui/assets/runtime/cos_furline_wallpaper.rgb565
@@ -471,7 +478,7 @@ run: $(ISO) $(QEMU_DISK)
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-raylib-port test-light-renderer test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-hdd-image test-stdio-format test-vectras-cvbi test-ran-minesweeper test-ran-ui-logic test-game-logic
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-raylib-port test-light-renderer test-css-style test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-hdd-image test-stdio-format test-vectras-cvbi test-ran-minesweeper test-ran-ui-logic test-game-logic
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -539,6 +546,14 @@ test-light-renderer:
 		gui/src/light_renderer.cpp tests/light_renderer_test.cpp boot/fonts.S \
 		-Wl,--gc-sections -lm -o $(BUILD_DIR)/tests/light_renderer_test
 	$(BUILD_DIR)/tests/light_renderer_test
+
+test-css-style: $(CSS_GENERATED_HEADER)
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror \
+		-Ikernel/include -Igui/include -I$(BUILD_DIR)/gui/generated \
+		tests/css_style_test.cpp gui/src/cos_css.cpp \
+		-o $(BUILD_DIR)/tests/css_style_test
+	$(BUILD_DIR)/tests/css_style_test
 
 test-pe:
 	@mkdir -p $(BUILD_DIR)/tests

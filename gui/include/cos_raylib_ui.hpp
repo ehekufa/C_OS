@@ -89,6 +89,19 @@ inline void draw_text(int x, int y, const char* text, int size, uint32_t rgb,
                color(rgb));
 }
 
+inline void draw_text_alpha(int x, int y, const char* text, int size,
+                            uint32_t rgb, uint8_t opacity,
+                            cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
+    if (opacity == 255) {
+        cos_raylib_ui::draw_text(x, y, text, size, rgb, face);
+        return;
+    }
+    if (!text || size <= 0 || opacity == 0) return;
+    const int render_size = scaled_text_size(size);
+    DrawTextEx(font(face), text, {(float)x, (float)y}, (float)render_size, 0.0f,
+               color(rgb, opacity));
+}
+
 inline int text_width(const char* text, int size,
                       cos_gfx::FontFace face = cos_gfx::FONT_REGULAR) {
     if (!text || size <= 0) return 0;

@@ -1088,8 +1088,10 @@ int text_width(const char* utf8, int pixel_size, FontFace face) {
     return (int)(max_width + 0.5f);
 }
 
-void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, FontFace face) {
-    if (!g_fb || !utf8 || face > FONT_MONO) return;
+template<bool APPLY_OPACITY>
+static void draw_text_impl(int x, int y, const char* utf8, int pixel_size,
+                           uint32_t rgb, uint8_t opacity, FontFace face) {
+    if (!g_fb || !utf8 || face > FONT_MONO || (APPLY_OPACITY && opacity == 0)) return;
     if (pixel_size < 6) pixel_size = 6;
     if (pixel_size > 64) pixel_size = 64;
     FontFaceData* f = &g_fonts[(int)face];
@@ -1118,6 +1120,8 @@ void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, Fon
             for (int row = 0; row < glyph->height; ++row) {
                 for (int col = 0; col < glyph->width; ++col) {
                     uint8_t alpha = glyph->bitmap[row * glyph->width + col];
+                    if constexpr (APPLY_OPACITY)
+                        alpha = (uint8_t)(((uint16_t)alpha * opacity + 127U) / 255U);
                     if (alpha) put_text_pixel(gx + col, gy + row, rgb, alpha);
                 }
             }
@@ -1125,6 +1129,19 @@ void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, Fon
         pen += glyph->advance;
         previous = cp;
     }
+}
+
+void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, FontFace face) {
+    draw_text_impl<false>(x, y, utf8, pixel_size, rgb, 255U, face);
+}
+
+void draw_text_alpha(int x, int y, const char* utf8, int pixel_size,
+                     uint32_t rgb, uint8_t opacity, FontFace face) {
+    if (opacity == 255U) {
+        cos_fb::draw_text(x, y, utf8, pixel_size, rgb, face);
+        return;
+    }
+    draw_text_impl<true>(x, y, utf8, pixel_size, rgb, opacity, face);
 }
 
 void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,

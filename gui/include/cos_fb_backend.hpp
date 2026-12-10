@@ -37,6 +37,8 @@ void fill_textured_triangle(const void* pixels, int texture_width, int texture_h
                             uint32_t tint2, uint8_t alpha2);
 void draw_text(int x, int y, const char* utf8, int pixel_size,
                uint32_t rgb, cos_gfx::FontFace face);
+void draw_text_alpha(int x, int y, const char* utf8, int pixel_size,
+                     uint32_t rgb, uint8_t opacity, cos_gfx::FontFace face);
 void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
                           uint32_t rgb, cos_gfx::FontFace face);
 int text_width(const char* utf8, int pixel_size, cos_gfx::FontFace face);
