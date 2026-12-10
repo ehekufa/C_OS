@@ -26,13 +26,13 @@ mb2_header_start:
     .long mb2_header_end - mb2_header_start
     .long -(MB2_MAGIC + MB2_ARCH + (mb2_header_end - mb2_header_start))
 
-    /* Optional linear framebuffer request sized for low-overhead 1280x720x32 UI. */
+    /* Prefer a lighter 1024x600x32 framebuffer for software-rendered, emulated CPUs. */
     .align 8
     .short 5
     .short 0
     .long 20
-    .long 1280
-    .long 720
+    .long 1024
+    .long 600
     .long 32
 
     /* End tag (type=0, flags=0, size=8) */
@@ -54,10 +54,10 @@ mb1_header_start:
     .long 0
     .long 0
     .long 0
-    /* Video mode preferences: linear graphics 1280x720x32 */
+    /* Video mode preferences: linear graphics 1024x600x32 */
     .long 0
-    .long 1280
-    .long 720
+    .long 1024
+    .long 600
     .long 32
 
 .section .bss

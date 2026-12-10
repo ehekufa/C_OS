@@ -33,6 +33,7 @@ namespace {
 
 static constexpr int DIRTY_MAX = 24;
 static constexpr int GLYPH_CACHE_MAX = 256;
+static constexpr int GLYPH_HASH_BUCKETS = 512;
 
 struct FontFaceData {
     stbtt_fontinfo info;
@@ -55,6 +56,7 @@ struct GlyphEntry {
     int16_t x_offset;
     int16_t y_offset;
     int16_t advance;
+    uint16_t hash_next;
     unsigned char* bitmap;
 };
 
@@ -70,6 +72,7 @@ static Rect g_clip;
 static bool g_clip_enabled;
 static FontFaceData g_fonts[3];
 static GlyphEntry g_glyphs[GLYPH_CACHE_MAX];
+static uint16_t g_glyph_buckets[GLYPH_HASH_BUCKETS];
 static uint32_t g_glyph_stamp;
 static bool g_ready;
 
@@ -83,6 +86,13 @@ static Rect intersect(Rect a, Rect b) {
     int y2 = min_i(a.y + a.h, b.y + b.h);
     Rect out = {x1, y1, x2 - x1, y2 - y1};
     return out;
+}
+
+static bool intersects_visible(Rect rect) {
+    if (!g_fb || rect.w <= 0 || rect.h <= 0) return false;
+    rect = intersect(rect, {0, 0, g_width, g_height});
+    if (g_clip_enabled) rect = intersect(rect, g_clip);
+    return rect.w > 0 && rect.h > 0;
 }
 
 static bool touches(Rect a, Rect b) {
@@ -183,18 +193,33 @@ static constexpr uint16_t SRGB_TO_LINEAR_Q16[256] = {
     61517U, 62082U, 62650U, 63221U, 63795U, 64372U, 64952U, 65535U
 };
 
-static uint8_t linear_q16_to_srgb(uint32_t linear) {
-    uint32_t low = 0;
-    uint32_t high = 255;
-    while (low < high) {
-        uint32_t middle = (low + high) / 2U;
-        if (SRGB_TO_LINEAR_Q16[middle] < linear) low = middle + 1U;
-        else high = middle;
+static constexpr uint32_t LINEAR_TO_SRGB_Q14_SIZE = 16384U;
+static uint8_t LINEAR_Q16_TO_SRGB_Q14[LINEAR_TO_SRGB_Q14_SIZE];
+static bool g_linear_to_srgb_ready;
+
+static void init_linear_to_srgb_lut() {
+    uint32_t upper_index = 0;
+    for (uint32_t index = 0; index < LINEAR_TO_SRGB_Q14_SIZE; ++index) {
+        const uint32_t linear = index << 2;
+        while (upper_index < 255U && SRGB_TO_LINEAR_Q16[upper_index] < linear)
+            ++upper_index;
+        if (upper_index == 0) {
+            LINEAR_Q16_TO_SRGB_Q14[index] = 0;
+            continue;
+        }
+        const uint32_t upper = SRGB_TO_LINEAR_Q16[upper_index];
+        const uint32_t lower = SRGB_TO_LINEAR_Q16[upper_index - 1U];
+        LINEAR_Q16_TO_SRGB_Q14[index] = (uint8_t)(
+            linear - lower <= upper - linear ? upper_index - 1U : upper_index);
     }
-    if (low == 0) return 0;
-    uint32_t upper = SRGB_TO_LINEAR_Q16[low];
-    uint32_t lower = SRGB_TO_LINEAR_Q16[low - 1U];
-    return (uint8_t)(linear - lower <= upper - linear ? low - 1U : low);
+    g_linear_to_srgb_ready = true;
+}
+
+static uint8_t linear_q16_to_srgb(uint32_t linear) {
+    uint32_t index = (linear + 2U) >> 2;
+    if (index >= LINEAR_TO_SRGB_Q14_SIZE)
+        index = LINEAR_TO_SRGB_Q14_SIZE - 1U;
+    return LINEAR_Q16_TO_SRGB_Q14[index];
 }
 
 static uint8_t blend_srgb_coverage(uint8_t source, uint8_t destination,
@@ -288,22 +313,72 @@ static bool font_init(FontFaceData* f, const uint8_t* data, size_t bytes) {
     return true;
 }
 
+static int glyph_hash_bucket(FontFace face, int pixel_size, uint32_t codepoint) {
+    uint32_t hash = codepoint ^ ((uint32_t)face + 1U) * 0x9E3779B9U ^
+                    (uint32_t)pixel_size * 0x85EBCA6BU;
+    hash ^= hash >> 16;
+    hash *= 0x7FEB352DU;
+    hash ^= hash >> 15;
+    hash *= 0x846CA68BU;
+    hash ^= hash >> 16;
+    return (int)(hash & (GLYPH_HASH_BUCKETS - 1));
+}
+
+static GlyphEntry* glyph_lookup(FontFace face, int pixel_size, uint32_t codepoint) {
+    const int bucket = glyph_hash_bucket(face, pixel_size, codepoint);
+    uint16_t link = g_glyph_buckets[bucket];
+    while (link) {
+        GlyphEntry* entry = &g_glyphs[link - 1U];
+        if (entry->valid && entry->face == (uint8_t)face &&
+            entry->pixel_size == (uint16_t)pixel_size &&
+            entry->codepoint == codepoint)
+            return entry;
+        link = entry->hash_next;
+    }
+    return nullptr;
+}
+
+static void glyph_hash_remove(int slot, const GlyphEntry* entry) {
+    const int bucket = glyph_hash_bucket((FontFace)entry->face,
+                                         (int)entry->pixel_size,
+                                         entry->codepoint);
+    uint16_t* link = &g_glyph_buckets[bucket];
+    while (*link) {
+        const int linked_slot = (int)*link - 1;
+        if (linked_slot == slot) {
+            *link = g_glyphs[linked_slot].hash_next;
+            return;
+        }
+        link = &g_glyphs[linked_slot].hash_next;
+    }
+}
+
+static void glyph_hash_insert(int slot, GlyphEntry* entry) {
+    const int bucket = glyph_hash_bucket((FontFace)entry->face,
+                                         (int)entry->pixel_size,
+                                         entry->codepoint);
+    entry->hash_next = g_glyph_buckets[bucket];
+    g_glyph_buckets[bucket] = (uint16_t)(slot + 1);
+}
+
 static GlyphEntry* glyph_get(FontFace face, int pixel_size, uint32_t codepoint) {
     if (face > FONT_MONO) face = FONT_REGULAR;
     if (pixel_size < 6) pixel_size = 6;
     if (pixel_size > 64) pixel_size = 64;
     FontFaceData* f = &g_fonts[(int)face];
     if (!f->ready) return nullptr;
+
+    GlyphEntry* cached = glyph_lookup(face, pixel_size, codepoint);
+    if (cached) {
+        cached->stamp = ++g_glyph_stamp;
+        return cached;
+    }
     if (stbtt_FindGlyphIndex(&f->info, (int)codepoint) == 0 && codepoint != 0x20U) {
         codepoint = '?';
-    }
-
-    for (int i = 0; i < GLYPH_CACHE_MAX; ++i) {
-        GlyphEntry* e = &g_glyphs[i];
-        if (e->valid && e->face == (uint8_t)face && e->pixel_size == (uint16_t)pixel_size &&
-            e->codepoint == codepoint) {
-            e->stamp = ++g_glyph_stamp;
-            return e;
+        cached = glyph_lookup(face, pixel_size, codepoint);
+        if (cached) {
+            cached->stamp = ++g_glyph_stamp;
+            return cached;
         }
     }
 
@@ -316,6 +391,7 @@ static GlyphEntry* glyph_get(FontFace face, int pixel_size, uint32_t codepoint) 
     if (slot < 0) return nullptr;
 
     GlyphEntry* e = &g_glyphs[slot];
+    if (e->valid) glyph_hash_remove(slot, e);
     if (e->bitmap) kfree(e->bitmap);
     memset(e, 0, sizeof(*e));
     e->face = (uint8_t)face;
@@ -346,6 +422,7 @@ static GlyphEntry* glyph_get(FontFace face, int pixel_size, uint32_t codepoint) 
             e->y_offset = (int16_t)yoff;
         }
     }
+    glyph_hash_insert(slot, e);
     return e;
 }
 
@@ -385,6 +462,7 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
     g_clip_enabled = false;
     memset(g_fonts, 0, sizeof(g_fonts));
     memset(g_glyphs, 0, sizeof(g_glyphs));
+    memset(g_glyph_buckets, 0, sizeof(g_glyph_buckets));
     g_glyph_stamp = 0;
 
     size_t regular_size = (size_t)(font_ubuntu_regular_end - font_ubuntu_regular_start);
@@ -394,6 +472,7 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
                     font_init(&g_fonts[FONT_MEDIUM], font_ubuntu_medium_start, medium_size) &&
                     font_init(&g_fonts[FONT_MONO], font_ubuntu_mono_start, mono_size);
     if (!fonts_ok) return false;
+    if (!g_linear_to_srgb_ready) init_linear_to_srgb_lut();
 
     raw_clear(0x08172BU);
     g_ready = true;
@@ -403,6 +482,7 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
 
 int screen_width() { return g_width; }
 int screen_height() { return g_height; }
+bool clip_intersects(Rect rect) { return intersects_visible(rect); }
 
 void invalidate_all() {
     if (g_width <= 0 || g_height <= 0) return;
@@ -476,20 +556,323 @@ void fill_rect(Rect rect, uint32_t rgb, uint8_t opacity) {
             put_pixel(x, y, rgb, opacity);
 }
 
-void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb, int thickness, uint8_t opacity) {
+namespace {
+
+static constexpr float SHAPE_EDGE_SOFTNESS = 0.75f;
+static constexpr int SHAPE_AA_SAMPLES = 4;
+
+static uint8_t circle_coverage(int x, int y, int cx, int cy, float radius) {
+    const float center_x = (float)x + 0.5f;
+    const float center_y = (float)y + 0.5f;
+    const float dx = center_x - (float)cx;
+    const float dy = center_y - (float)cy;
+    const float center_distance = sqrtf(dx * dx + dy * dy) - radius;
+    if (center_distance <= -SHAPE_EDGE_SOFTNESS) return 255U;
+    if (center_distance >= SHAPE_EDGE_SOFTNESS) return 0U;
+
+    unsigned int covered = 0U;
+    for (int sy = 0; sy < SHAPE_AA_SAMPLES; ++sy) {
+        const float py = (float)y + ((float)sy + 0.5f) / SHAPE_AA_SAMPLES;
+        for (int sx = 0; sx < SHAPE_AA_SAMPLES; ++sx) {
+            const float px = (float)x + ((float)sx + 0.5f) / SHAPE_AA_SAMPLES;
+            const float sample_dx = px - (float)cx;
+            const float sample_dy = py - (float)cy;
+            if (sample_dx * sample_dx + sample_dy * sample_dy <= radius * radius)
+                ++covered;
+        }
+    }
+    return (uint8_t)((covered * 255U +
+                      (SHAPE_AA_SAMPLES * SHAPE_AA_SAMPLES) / 2U) /
+                     (SHAPE_AA_SAMPLES * SHAPE_AA_SAMPLES));
+}
+
+static float line_distance(float px, float py, int x0, int y0, int x1, int y1) {
+    const float vx = (float)(x1 - x0);
+    const float vy = (float)(y1 - y0);
+    const float length_sq = vx * vx + vy * vy;
+    float t = 0.0f;
+    if (length_sq > 0.0f) {
+        t = (((px - (float)x0) * vx) + ((py - (float)y0) * vy)) / length_sq;
+        if (t < 0.0f) t = 0.0f;
+        else if (t > 1.0f) t = 1.0f;
+    }
+    const float dx = px - ((float)x0 + t * vx);
+    const float dy = py - ((float)y0 + t * vy);
+    return sqrtf(dx * dx + dy * dy);
+}
+
+static uint8_t line_coverage(int x, int y, int x0, int y0, int x1, int y1,
+                             float radius) {
+    const float center_distance = line_distance((float)x + 0.5f,
+                                                 (float)y + 0.5f,
+                                                 x0, y0, x1, y1) - radius;
+    if (center_distance <= -SHAPE_EDGE_SOFTNESS) return 255U;
+    if (center_distance >= SHAPE_EDGE_SOFTNESS) return 0U;
+
+    unsigned int covered = 0U;
+    for (int sy = 0; sy < SHAPE_AA_SAMPLES; ++sy) {
+        const float py = (float)y + ((float)sy + 0.5f) / SHAPE_AA_SAMPLES;
+        for (int sx = 0; sx < SHAPE_AA_SAMPLES; ++sx) {
+            const float px = (float)x + ((float)sx + 0.5f) / SHAPE_AA_SAMPLES;
+            if (line_distance(px, py, x0, y0, x1, y1) <= radius) ++covered;
+        }
+    }
+    return (uint8_t)((covered * 255U +
+                      (SHAPE_AA_SAMPLES * SHAPE_AA_SAMPLES) / 2U) /
+                     (SHAPE_AA_SAMPLES * SHAPE_AA_SAMPLES));
+}
+
+static uint8_t stroke_coverage(float distance, float half_width) {
+    const float absolute_distance = fabsf(distance);
+    if (absolute_distance <= half_width - SHAPE_EDGE_SOFTNESS) return 255U;
+    if (absolute_distance >= half_width + SHAPE_EDGE_SOFTNESS) return 0U;
+    return 0U; /* The caller performs subpixel samples for this boundary band. */
+}
+
+static void put_shape_pixel(int x, int y, uint32_t rgb, uint8_t opacity,
+                            uint8_t coverage);
+static Rect clipped_shape_bounds(Rect bounds);
+
+static void draw_stroke_segment(int x0, int y0, int x1, int y1,
+                                int thickness, uint32_t rgb, uint8_t opacity) {
+    const float half_width = (float)thickness * 0.5f;
+    const int pad = thickness / 2 + 2;
+    const bool horizontal = y0 == y1;
+    const int start = horizontal ? min_i(x0, x1) : min_i(y0, y1);
+    const int end = horizontal ? max_i(x0, x1) : max_i(y0, y1);
+    if (end <= start) return;
+
+    Rect bounds = horizontal ?
+        Rect{start, y0 - pad, end - start, pad * 2 + 1} :
+        Rect{x0 - pad, start, pad * 2 + 1, end - start};
+    Rect area = clipped_shape_bounds(bounds);
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            const float center_x = (float)x + 0.5f;
+            const float center_y = (float)y + 0.5f;
+            const float center_distance = horizontal ?
+                fabsf(center_y - (float)y0) : fabsf(center_x - (float)x0);
+            const uint8_t fast_coverage = stroke_coverage(center_distance, half_width);
+            if (fast_coverage == 255U) {
+                put_shape_pixel(x, y, rgb, opacity, 255U);
+                continue;
+            }
+            if (center_distance >= half_width + SHAPE_EDGE_SOFTNESS) continue;
+
+            unsigned int covered = 0U;
+            for (int sy = 0; sy < SHAPE_AA_SAMPLES; ++sy) {
+                const float py = (float)y + ((float)sy + 0.5f) / SHAPE_AA_SAMPLES;
+                for (int sx = 0; sx < SHAPE_AA_SAMPLES; ++sx) {
+                    const float px = (float)x + ((float)sx + 0.5f) / SHAPE_AA_SAMPLES;
+                    const float distance = horizontal ?
+                        fabsf(py - (float)y0) : fabsf(px - (float)x0);
+                    if (distance <= half_width) ++covered;
+                }
+            }
+            const uint8_t coverage = (uint8_t)((covered * 255U + 8U) / 16U);
+            put_shape_pixel(x, y, rgb, opacity, coverage);
+        }
+    }
+}
+
+static void put_shape_pixel(int x, int y, uint32_t rgb, uint8_t opacity,
+                            uint8_t coverage) {
+    if (!coverage || !opacity) return;
+    if (coverage == 255U) {
+        put_pixel(x, y, rgb, opacity);
+        return;
+    }
+    const uint8_t combined = (uint8_t)(((unsigned int)coverage * opacity + 127U) / 255U);
+    put_text_pixel(x, y, rgb, combined);
+}
+
+static Rect clipped_shape_bounds(Rect bounds) {
+    bounds = intersect(bounds, {0, 0, g_width, g_height});
+    if (g_clip_enabled) bounds = intersect(bounds, g_clip);
+    return bounds;
+}
+
+static void fill_corner_circle(int cx, int cy, int radius,
+                               bool right_side, bool bottom_side,
+                               uint32_t rgb, uint8_t opacity) {
+    const int left = right_side ? cx : cx - radius - 1;
+    const int top = bottom_side ? cy : cy - radius - 1;
+    const int right = right_side ? cx + radius + 1 : cx;
+    const int bottom = bottom_side ? cy + radius + 1 : cy;
+    Rect area = clipped_shape_bounds({left, top, right - left, bottom - top});
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        const float py = (float)y + 0.5f;
+        if (bottom_side ? py < (float)cy : py > (float)cy) continue;
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            const float px = (float)x + 0.5f;
+            if (right_side ? px < (float)cx : px > (float)cx) continue;
+            put_shape_pixel(x, y, rgb, opacity,
+                            circle_coverage(x, y, cx, cy, (float)radius));
+        }
+    }
+}
+
+static void stroke_corner_arc(int cx, int cy, int radius, bool left_side,
+                              bool top_side, int thickness, uint32_t rgb,
+                              uint8_t opacity) {
+    const float half_width = (float)thickness * 0.5f;
+    const int pad = thickness / 2 + 2;
+    const int x0 = left_side ? cx - radius - pad : cx;
+    const int x1 = left_side ? cx : cx + radius + pad + 1;
+    const int y0 = top_side ? cy - radius - pad : cy;
+    const int y1 = top_side ? cy : cy + radius + pad + 1;
+    Rect area = clipped_shape_bounds({x0, y0, x1 - x0, y1 - y0});
+
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        const float py = (float)y + 0.5f;
+        if (top_side ? py > (float)cy : py < (float)cy) continue;
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            const float px = (float)x + 0.5f;
+            if (left_side ? px > (float)cx : px < (float)cx) continue;
+            const float dx = px - (float)cx;
+            const float dy = py - (float)cy;
+            const float center_distance = sqrtf(dx * dx + dy * dy) - (float)radius;
+            const uint8_t fast_coverage = stroke_coverage(center_distance, half_width);
+            if (fast_coverage == 255U) {
+                put_shape_pixel(x, y, rgb, opacity, 255U);
+                continue;
+            }
+            if (fabsf(center_distance) >= half_width + SHAPE_EDGE_SOFTNESS) continue;
+
+            unsigned int covered = 0U;
+            for (int sy = 0; sy < SHAPE_AA_SAMPLES; ++sy) {
+                const float sample_y = (float)y + ((float)sy + 0.5f) / SHAPE_AA_SAMPLES;
+                for (int sx = 0; sx < SHAPE_AA_SAMPLES; ++sx) {
+                    const float sample_x = (float)x + ((float)sx + 0.5f) / SHAPE_AA_SAMPLES;
+                    const float sample_dx = sample_x - (float)cx;
+                    const float sample_dy = sample_y - (float)cy;
+                    const float distance = sqrtf(sample_dx * sample_dx +
+                                                 sample_dy * sample_dy) - (float)radius;
+                    if (fabsf(distance) <= half_width) ++covered;
+                }
+            }
+            const uint8_t coverage = (uint8_t)((covered * 255U + 8U) / 16U);
+            put_shape_pixel(x, y, rgb, opacity, coverage);
+        }
+    }
+}
+
+} // namespace
+
+void fill_round_rect(Rect rect, int radius, uint32_t rgb, uint8_t opacity) {
+    if (!g_fb || rect.w <= 0 || rect.h <= 0 || opacity == 0) return;
+    if (radius <= 0) {
+        cos_fb::fill_rect(rect, rgb, opacity);
+        return;
+    }
+
+    const int corner_radius = min_i(radius, min_i(rect.w, rect.h) / 2);
+    if (corner_radius <= 0) {
+        cos_fb::fill_rect(rect, rgb, opacity);
+        return;
+    }
+    const int middle_height = rect.h - corner_radius * 2;
+    const int middle_width = rect.w - corner_radius * 2;
+    if (middle_height > 0)
+        cos_fb::fill_rect({rect.x, rect.y + corner_radius,
+                           rect.w, middle_height}, rgb, opacity);
+    if (middle_width > 0) {
+        cos_fb::fill_rect({rect.x + corner_radius, rect.y,
+                           middle_width, corner_radius}, rgb, opacity);
+        cos_fb::fill_rect({rect.x + corner_radius,
+                           rect.y + rect.h - corner_radius,
+                           middle_width, corner_radius}, rgb, opacity);
+    }
+
+    const int left_center = rect.x + corner_radius;
+    const int right_center = rect.x + rect.w - corner_radius;
+    const int top_center = rect.y + corner_radius;
+    const int bottom_center = rect.y + rect.h - corner_radius;
+    fill_corner_circle(left_center, top_center, corner_radius, false, false,
+                       rgb, opacity);
+    fill_corner_circle(right_center, top_center, corner_radius, true, false,
+                       rgb, opacity);
+    fill_corner_circle(right_center, bottom_center, corner_radius, true, true,
+                       rgb, opacity);
+    fill_corner_circle(left_center, bottom_center, corner_radius, false, true,
+                       rgb, opacity);
+}
+
+void stroke_round_rect(Rect rect, int radius, uint32_t rgb, int thickness,
+                       uint8_t opacity) {
+    if (!g_fb || rect.w <= 0 || rect.h <= 0 || opacity == 0 || thickness <= 0) return;
+    if (thickness > 64) thickness = 64;
+    const int corner_radius = radius <= 0 ? 0 :
+        min_i(radius, min_i(rect.w, rect.h) / 2);
+    const int left_center = rect.x + corner_radius;
+    const int right_center = rect.x + rect.w - corner_radius;
+    const int top_center = rect.y + corner_radius;
+    const int bottom_center = rect.y + rect.h - corner_radius;
+
+    /* Butt-ended edges meet their quarter-circle arcs without double-blending. */
+    if (corner_radius <= 0) {
+        draw_line(rect.x, rect.y, rect.x + rect.w, rect.y, rgb, thickness, opacity);
+        draw_line(rect.x, rect.y + rect.h, rect.x + rect.w,
+                  rect.y + rect.h, rgb, thickness, opacity);
+        draw_line(rect.x, rect.y, rect.x, rect.y + rect.h, rgb, thickness, opacity);
+        draw_line(rect.x + rect.w, rect.y, rect.x + rect.w,
+                  rect.y + rect.h, rgb, thickness, opacity);
+        return;
+    }
+    if (right_center > left_center) {
+        draw_stroke_segment(left_center, rect.y, right_center, rect.y,
+                            thickness, rgb, opacity);
+        draw_stroke_segment(left_center, rect.y + rect.h, right_center,
+                            rect.y + rect.h, thickness, rgb, opacity);
+    }
+    if (bottom_center > top_center) {
+        draw_stroke_segment(rect.x, top_center, rect.x, bottom_center,
+                            thickness, rgb, opacity);
+        draw_stroke_segment(rect.x + rect.w, top_center, rect.x + rect.w,
+                            bottom_center, thickness, rgb, opacity);
+    }
+
+    stroke_corner_arc(left_center, top_center, corner_radius, true, true,
+                      thickness, rgb, opacity);
+    stroke_corner_arc(right_center, top_center, corner_radius, false, true,
+                      thickness, rgb, opacity);
+    stroke_corner_arc(right_center, bottom_center, corner_radius, false, false,
+                      thickness, rgb, opacity);
+    stroke_corner_arc(left_center, bottom_center, corner_radius, true, false,
+                      thickness, rgb, opacity);
+}
+
+void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb,
+               int thickness, uint8_t opacity) {
+    if (!g_fb || opacity == 0) return;
     if (thickness < 1) thickness = 1;
-    int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
-    int sx = x0 < x1 ? 1 : -1;
-    int dy = y1 >= y0 ? y0 - y1 : y1 - y0;
-    int sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-    int radius = (thickness - 1) / 2;
-    while (true) {
-        fill_rect({x0 - radius, y0 - radius, thickness, thickness}, rgb, opacity);
-        if (x0 == x1 && y0 == y1) break;
-        int e2 = err * 2;
-        if (e2 >= dy) { err += dy; x0 += sx; }
-        if (e2 <= dx) { err += dx; y0 += sy; }
+    if (thickness > 64) thickness = 64;
+    const float radius = (float)thickness * 0.5f;
+    const int pad = thickness / 2 + 2;
+    const int left = min_i(x0, x1) - pad;
+    const int top = min_i(y0, y1) - pad;
+    const int right = max_i(x0, x1) + pad + 1;
+    const int bottom = max_i(y0, y1) + pad + 1;
+    Rect area = clipped_shape_bounds({left, top, right - left, bottom - top});
+
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            const uint8_t coverage = line_coverage(x, y, x0, y0, x1, y1, radius);
+            put_shape_pixel(x, y, rgb, opacity, coverage);
+        }
+    }
+}
+
+void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity) {
+    if (!g_fb || radius <= 0 || opacity == 0) return;
+    if (radius > 100000) return;
+    Rect area = clipped_shape_bounds({cx - radius - 1, cy - radius - 1,
+                                      radius * 2 + 2, radius * 2 + 2});
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            const uint8_t coverage = circle_coverage(x, y, cx, cy, (float)radius);
+            put_shape_pixel(x, y, rgb, opacity, coverage);
+        }
     }
 }
 
@@ -730,7 +1113,8 @@ void draw_text(int x, int y, const char* utf8, int pixel_size, uint32_t rgb, Fon
         if (previous) pen += kerning(face, pixel_size, previous, cp);
         int gx = (int)(pen + 0.5f) + glyph->x_offset;
         int gy = baseline + glyph->y_offset;
-        if (glyph->bitmap && glyph->width > 0 && glyph->height > 0) {
+        if (glyph->bitmap && glyph->width > 0 && glyph->height > 0 &&
+            intersects_visible({gx, gy, glyph->width, glyph->height})) {
             for (int row = 0; row < glyph->height; ++row) {
                 for (int col = 0; col < glyph->width; ++col) {
                     uint8_t alpha = glyph->bitmap[row * glyph->width + col];
@@ -768,14 +1152,17 @@ void draw_text_rotated_cw(int x, int y, const char* utf8, int pixel_size,
         if (previous) pen += kerning(face, pixel_size, previous, cp);
         int glyph_x = (int)(pen + 0.5f) + glyph->x_offset;
         int glyph_y = baseline_offset + glyph->y_offset;
-        if (glyph->bitmap && glyph->width > 0 && glyph->height > 0) {
+        const int rotated_x = x + line_height - 1 - (glyph_y + glyph->height - 1);
+        const int rotated_y = y + glyph_x;
+        if (glyph->bitmap && glyph->width > 0 && glyph->height > 0 &&
+            intersects_visible({rotated_x, rotated_y, glyph->height, glyph->width})) {
             for (int row = 0; row < glyph->height; ++row) {
                 for (int col = 0; col < glyph->width; ++col) {
                     uint8_t alpha = glyph->bitmap[row * glyph->width + col];
                     if (!alpha) continue;
-                    int rotated_x = x + line_height - 1 - (glyph_y + row);
-                    int rotated_y = y + glyph_x + col;
-                    put_text_pixel(rotated_x, rotated_y, rgb, alpha);
+                    int pixel_x = x + line_height - 1 - (glyph_y + row);
+                    int pixel_y = y + glyph_x + col;
+                    put_text_pixel(pixel_x, pixel_y, rgb, alpha);
                 }
             }
         }
@@ -798,6 +1185,225 @@ static Texture2D load_rgba_texture(const uint8_t* pixels) {
     Image image = {const_cast<uint8_t*>(pixels), 32, 32, 1,
                    PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     return LoadTextureFromImage(image);
+}
+
+struct VectorIconPalette {
+    uint32_t background;
+    uint32_t border;
+    uint32_t primary;
+    uint32_t secondary;
+    uint32_t inset;
+};
+
+static const VectorIconPalette VECTOR_ICON_PALETTES[cos_gfx::ICON_COUNT] = {
+    {0x1D2534U, 0x78D9E1U, 0xE8FAFFU, 0xFF91C5U, 0x293047U}, /* start */
+    {0x2E2140U, 0xC0A5FFU, 0x90F6F3U, 0xFF8CBDU, 0x463258U}, /* showcase */
+    {0x162D3BU, 0x47CAD8U, 0xB3F9F5U, 0x5ED8EAU, 0x1B4350U}, /* browser */
+    {0x163243U, 0x5FC8EFU, 0xA7E9FCU, 0xF4D77AU, 0x25455BU}, /* files */
+    {0x39213CU, 0xF18CC7U, 0xFFD7EFU, 0xFF9BCFU, 0x532546U}, /* music */
+    {0x272541U, 0xB4A6FFU, 0xEFE9FFU, 0xB9A9FFU, 0x3A3456U}, /* editor */
+    {0x1D3733U, 0x6BE0BFU, 0xD7FFF0U, 0x78EBC8U, 0x285149U}, /* app center */
+    {0x342537U, 0xDA98E8U, 0xFFE8FEU, 0xDB9FEAU, 0x50324EU}, /* settings */
+    {0x1A2D33U, 0x72EAD4U, 0xB8FFE2U, 0x74EEC7U, 0x254441U}, /* terminal */
+    {0x1D3431U, 0x7EECACU, 0xD8FFE4U, 0x85ECB3U, 0x315445U}  /* monitor */
+};
+
+static int icon_coord(int origin, int size, float design_units) {
+    const float scaled = design_units * (float)size / 40.0f;
+    return origin + (int)(scaled + 0.5f);
+}
+
+static int icon_length(int size, float design_units) {
+    const float scaled = design_units * (float)size / 40.0f;
+    const int length = (int)(scaled + 0.5f);
+    return length > 0 ? length : 1;
+}
+
+static void icon_line(int x, int y, int size, float x0, float y0,
+                      float x1, float y1, uint32_t rgb, float width = 2.0f) {
+    draw_line(icon_coord(x, size, x0), icon_coord(y, size, y0),
+              icon_coord(x, size, x1), icon_coord(y, size, y1), rgb,
+              icon_length(size, width));
+}
+
+static void icon_circle(int x, int y, int size, float cx, float cy,
+                        float radius, uint32_t rgb) {
+    draw_circle(icon_coord(x, size, cx), icon_coord(y, size, cy),
+                icon_length(size, radius), rgb);
+}
+
+static void icon_ring(int x, int y, int size, float cx, float cy,
+                      float radius, float inner_radius,
+                      uint32_t outer, uint32_t inner) {
+    icon_circle(x, y, size, cx, cy, radius, outer);
+    icon_circle(x, y, size, cx, cy, inner_radius, inner);
+}
+
+static void draw_vector_icon(cos_gfx::IconId icon, int x, int y, int size) {
+    if (icon >= cos_gfx::ICON_COUNT) return;
+    const VectorIconPalette& palette = VECTOR_ICON_PALETTES[(int)icon];
+    const int cx = icon_coord(x, size, 20.0f);
+    const int cy = icon_coord(y, size, 20.0f);
+    const int stroke = icon_length(size, 2.0f);
+
+    if (icon == cos_gfx::ICON_START) {
+        /* A clean C_OS orbit mark, drawn at the requested size rather than enlarged from PNG. */
+        icon_ring(x, y, size, 20.0f, 20.0f, 13.0f, 10.0f,
+                  palette.border, palette.background);
+        icon_line(x, y, size, 9.0f, 27.0f, 27.0f, 10.0f,
+                  palette.secondary, 1.8f);
+        icon_circle(x, y, size, 20.0f, 20.0f, 3.0f, palette.primary);
+        icon_circle(x, y, size, 29.0f, 9.0f, 2.0f, palette.secondary);
+        icon_circle(x, y, size, 9.0f, 29.0f, 1.5f, palette.border);
+        return;
+    }
+
+    const int inset = icon_length(size, 2.0f);
+    const int radius = icon_length(size, 9.5f);
+    const cos_gfx::Rect tile = {x + inset, y + inset,
+                                size - inset * 2, size - inset * 2};
+    cos_raylib_ui::fill_round_rect(tile, radius, palette.background);
+    cos_raylib_ui::stroke_round_rect(tile, radius, palette.border,
+                                     icon_length(size, 0.9f), 220);
+
+    switch (icon) {
+        case cos_gfx::ICON_SHOWCASE:
+            icon_ring(x, y, size, 20.0f, 20.0f, 10.0f, 7.7f,
+                      palette.primary, palette.background);
+            icon_line(x, y, size, 10.0f, 24.0f, 28.0f, 13.0f,
+                      palette.secondary, 1.5f);
+            icon_line(x, y, size, 11.0f, 20.0f, 29.0f, 20.0f,
+                      palette.border, 1.0f);
+            icon_circle(x, y, size, 20.0f, 20.0f, 2.2f, palette.primary);
+            icon_circle(x, y, size, 29.0f, 10.0f, 1.6f, palette.secondary);
+            break;
+
+        case cos_gfx::ICON_BROWSER:
+            icon_ring(x, y, size, 20.0f, 20.0f, 11.0f, 8.8f,
+                      palette.primary, palette.background);
+            icon_line(x, y, size, 9.0f, 20.0f, 31.0f, 20.0f,
+                      palette.secondary, 1.5f);
+            icon_line(x, y, size, 20.0f, 9.0f, 20.0f, 31.0f,
+                      palette.secondary, 1.5f);
+            icon_line(x, y, size, 12.0f, 14.0f, 28.0f, 14.0f,
+                      palette.primary, 1.0f);
+            icon_line(x, y, size, 12.0f, 26.0f, 28.0f, 26.0f,
+                      palette.primary, 1.0f);
+            break;
+
+        case cos_gfx::ICON_FILES:
+            cos_raylib_ui::fill_round_rect({icon_coord(x, size, 9.0f), icon_coord(y, size, 14.0f),
+                             icon_length(size, 12.0f), icon_length(size, 6.0f)},
+                            icon_length(size, 2.0f), palette.secondary);
+            cos_raylib_ui::fill_round_rect({icon_coord(x, size, 9.0f), icon_coord(y, size, 16.0f),
+                             icon_length(size, 22.0f), icon_length(size, 14.0f)},
+                            icon_length(size, 3.5f), palette.inset);
+            cos_raylib_ui::stroke_round_rect({icon_coord(x, size, 9.0f), icon_coord(y, size, 16.0f),
+                               icon_length(size, 22.0f), icon_length(size, 14.0f)},
+                              icon_length(size, 3.5f), palette.primary, stroke);
+            icon_line(x, y, size, 12.0f, 19.0f, 28.0f, 19.0f,
+                      palette.primary, 1.0f);
+            break;
+
+        case cos_gfx::ICON_MUSIC:
+            icon_line(x, y, size, 23.0f, 12.0f, 23.0f, 26.0f,
+                      palette.primary, 2.2f);
+            icon_line(x, y, size, 23.0f, 12.0f, 31.0f, 10.0f,
+                      palette.primary, 2.2f);
+            icon_line(x, y, size, 31.0f, 10.0f, 31.0f, 23.0f,
+                      palette.primary, 2.2f);
+            icon_circle(x, y, size, 19.0f, 27.0f, 3.2f, palette.secondary);
+            icon_circle(x, y, size, 27.0f, 24.0f, 3.2f, palette.secondary);
+            break;
+
+        case cos_gfx::ICON_EDITOR:
+            cos_raylib_ui::stroke_round_rect({icon_coord(x, size, 11.0f), icon_coord(y, size, 8.0f),
+                               icon_length(size, 18.0f), icon_length(size, 25.0f)},
+                              icon_length(size, 3.0f), palette.primary, stroke);
+            icon_line(x, y, size, 15.0f, 16.0f, 25.0f, 16.0f,
+                      palette.secondary, 1.5f);
+            icon_line(x, y, size, 15.0f, 21.0f, 25.0f, 21.0f,
+                      palette.primary, 1.2f);
+            icon_line(x, y, size, 15.0f, 26.0f, 23.0f, 26.0f,
+                      palette.primary, 1.2f);
+            break;
+
+        case cos_gfx::ICON_STORE:
+            cos_raylib_ui::fill_round_rect({icon_coord(x, size, 10.0f), icon_coord(y, size, 15.0f),
+                             icon_length(size, 20.0f), icon_length(size, 17.0f)},
+                            icon_length(size, 3.0f), palette.inset);
+            cos_raylib_ui::stroke_round_rect({icon_coord(x, size, 10.0f), icon_coord(y, size, 15.0f),
+                               icon_length(size, 20.0f), icon_length(size, 17.0f)},
+                              icon_length(size, 3.0f), palette.primary, stroke);
+            icon_line(x, y, size, 15.0f, 15.0f, 15.0f, 12.0f,
+                      palette.primary, 1.7f);
+            icon_line(x, y, size, 15.0f, 12.0f, 25.0f, 12.0f,
+                      palette.primary, 1.7f);
+            icon_line(x, y, size, 25.0f, 12.0f, 25.0f, 15.0f,
+                      palette.primary, 1.7f);
+            icon_line(x, y, size, 20.0f, 19.0f, 20.0f, 27.0f,
+                      palette.secondary, 1.6f);
+            icon_line(x, y, size, 16.0f, 23.0f, 24.0f, 23.0f,
+                      palette.secondary, 1.6f);
+            break;
+
+        case cos_gfx::ICON_SETTINGS:
+            icon_circle(x, y, size, 20.0f, 20.0f, 8.3f, palette.primary);
+            icon_line(x, y, size, 20.0f, 7.0f, 20.0f, 12.0f,
+                      palette.primary, 3.0f);
+            icon_line(x, y, size, 20.0f, 28.0f, 20.0f, 33.0f,
+                      palette.primary, 3.0f);
+            icon_line(x, y, size, 7.0f, 20.0f, 12.0f, 20.0f,
+                      palette.primary, 3.0f);
+            icon_line(x, y, size, 28.0f, 20.0f, 33.0f, 20.0f,
+                      palette.primary, 3.0f);
+            icon_line(x, y, size, 10.5f, 10.5f, 14.0f, 14.0f,
+                      palette.primary, 2.8f);
+            icon_line(x, y, size, 26.0f, 26.0f, 29.5f, 29.5f,
+                      palette.primary, 2.8f);
+            icon_line(x, y, size, 10.5f, 29.5f, 14.0f, 26.0f,
+                      palette.primary, 2.8f);
+            icon_line(x, y, size, 26.0f, 14.0f, 29.5f, 10.5f,
+                      palette.primary, 2.8f);
+            icon_circle(x, y, size, 20.0f, 20.0f, 3.2f, palette.background);
+            icon_circle(x, y, size, 20.0f, 20.0f, 1.4f, palette.secondary);
+            break;
+
+        case cos_gfx::ICON_TERMINAL:
+            icon_line(x, y, size, 11.0f, 14.0f, 18.0f, 20.0f,
+                      palette.primary, 2.0f);
+            icon_line(x, y, size, 18.0f, 20.0f, 11.0f, 26.0f,
+                      palette.primary, 2.0f);
+            icon_line(x, y, size, 21.0f, 27.0f, 29.0f, 27.0f,
+                      palette.secondary, 2.0f);
+            break;
+
+        case cos_gfx::ICON_MONITOR:
+            cos_raylib_ui::stroke_round_rect({icon_coord(x, size, 8.0f), icon_coord(y, size, 10.0f),
+                               icon_length(size, 24.0f), icon_length(size, 17.0f)},
+                              icon_length(size, 3.0f), palette.primary, stroke);
+            icon_line(x, y, size, 13.0f, 23.0f, 17.0f, 19.0f,
+                      palette.secondary, 1.5f);
+            icon_line(x, y, size, 17.0f, 19.0f, 21.0f, 22.0f,
+                      palette.secondary, 1.5f);
+            icon_line(x, y, size, 21.0f, 22.0f, 27.0f, 15.0f,
+                      palette.secondary, 1.5f);
+            icon_line(x, y, size, 20.0f, 27.0f, 20.0f, 30.0f,
+                      palette.primary, 1.5f);
+            icon_line(x, y, size, 15.0f, 31.0f, 25.0f, 31.0f,
+                      palette.primary, 1.5f);
+            break;
+
+        default:
+            /* Keep unknown icons legible without falling back to a scaled bitmap. */
+            icon_ring(x, y, size, 20.0f, 20.0f, 10.0f, 7.0f,
+                      palette.primary, palette.background);
+            icon_circle(x, y, size, 20.0f, 20.0f, 2.5f, palette.secondary);
+            break;
+    }
+
+    (void)cx;
+    (void)cy;
 }
 
 } // namespace
@@ -838,12 +1444,8 @@ Texture2D sprite_texture(cos_gfx::SpriteId sprite) {
 
 void draw_icon(cos_gfx::IconId icon, int x, int y, int size, Color tint) {
     if (size <= 0) return;
-    Texture2D texture = icon_texture(icon);
-    if (!IsTextureValid(texture)) return;
-    DrawTexturePro(texture, {0.0f, 0.0f, (float)texture.width,
-                             (float)texture.height},
-                   {(float)x, (float)y, (float)size, (float)size},
-                   {0.0f, 0.0f}, 0.0f, tint);
+    (void)tint; /* C_OS icon colors are part of the vector glyph palette. */
+    draw_vector_icon(icon, x, y, size);
 }
 
 void draw_sprite(cos_gfx::SpriteId sprite, int x, int y, int size, Color tint) {

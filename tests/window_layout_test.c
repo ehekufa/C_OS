@@ -40,10 +40,33 @@ static void test_drag_snap_edges(void) {
     assert(cos_window_drag_snap_target(640, 240, 1280, 14, 8) == COS_WINDOW_PLACE_NORMAL);
 }
 
+static void test_drag_offset_and_screen_clamping(void) {
+    const cos_window_rect_t original = {100, 100, 400, 300};
+    cos_window_rect_t moved = cos_window_drag_rect(
+        original, 210, 150, 30, 20, 1280, 720, 72, 90);
+    assert(moved.x == 180 && moved.y == 130);
+    assert(moved.w == original.w && moved.h == original.h);
+
+    moved = cos_window_drag_rect(original, 0, 0, 400, 40,
+                                 1280, 720, 72, 90);
+    assert(moved.x == -310); /* Keep at least 90 px reachable on the left. */
+    assert(moved.y == 4);
+
+    moved = cos_window_drag_rect(original, 1280, 720, 20, 20,
+                                 1280, 720, 72, 90);
+    assert(moved.x == 1190); /* Keep at least 90 px reachable on the right. */
+    assert(moved.y == 596);  /* Keep the title bar above the taskbar. */
+
+    const cos_window_rect_t tiny = {0, -20, 1, 1};
+    moved = cos_window_clamp_rect(tiny, 1, 1, 72, 90);
+    assert(moved.x == 0 && moved.y == 0);
+}
+
 int main(void) {
     test_work_area_and_halves();
     test_odd_width_and_small_display();
     test_drag_snap_edges();
+    test_drag_offset_and_screen_clamping();
     puts("window placement tests passed");
     return 0;
 }

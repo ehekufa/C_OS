@@ -624,6 +624,7 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     }
     vectras_boot_test_report("storage-ready");
 #ifdef STORAGE_BOOT_TEST
+    while (storage_get_state() == STORAGE_STATE_SCANNING) storage_poll();
     storage_boot_self_test();
 #endif
 
@@ -649,24 +650,35 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
     serial_log("BOOT", "display-input-ready");
     vectras_boot_test_report("display-input-ready");
 
-    /* Run the interactive Live setup flow before the boot animation. */
+    /* Load saved locale preferences, then show a short splash with optional F2 setup. */
+    cos_installer::load_boot_preferences();
+    bool setup_requested = cos_bootsplash::run((int)mode->width, (int)mode->height);
+#ifdef VECTRAS_BOOT_TEST
+    /* Keep the scripted first-run setup path covered in the boot smoke test. */
+    setup_requested = true;
+#endif
+#ifdef SYSTEM_INSTALL_BOOT_TEST
+    setup_requested = true;
+#endif
+    serial_log("BOOT", "bootsplash-done");
+    vectras_boot_test_report("bootsplash-done");
+
     serial_log("BOOT", "installer-start");
-    cos_installer::run_installer((int)mode->width, (int)mode->height);
+    if (setup_requested) {
+        cos_installer::run_installer((int)mode->width, (int)mode->height);
+    } else {
+        serial_log("BOOT", "installer-skipped");
+        vectras_boot_test_report("installer-skipped");
+    }
     serial_log("BOOT", "installer-done");
     vectras_boot_test_report("installer-done");
 
-    /* Show the graphical boot animation, then perform first-run region/account setup. */
-    cos_bootsplash::run((int)mode->width, (int)mode->height);
-    serial_log("BOOT", "bootsplash-done");
-    vectras_boot_test_report("bootsplash-done");
+    /* Keep first-run region/account setup, but avoid the longer installer unless F2 was requested. */
     cos_installer::run_oobe((int)mode->width, (int)mode->height);
     serial_log("BOOT", "oobe-done");
     vectras_boot_test_report("oobe-done");
 
-    /* Optional networking must not block the interactive first-run screens. */
-    (void)network_init();
-    serial_log("BOOT", "network-init-done");
-    vectras_boot_test_report("network-init-done");
+    /* Optional network probing now starts after the desktop's first frame. */
 
     /* Initialize & run the Xfce-inspired C_OS desktop environment. */
     serial_log("BOOT", "desktop-init-start");

@@ -3,7 +3,6 @@
 #include "cos_gfx.hpp"
 #include "cos_raylib_ui.hpp"
 #include "theme.hpp"
-#include "network.h"
 #include "vbe.h"
 #include "pit.h"
 #include "keyboard.h"
@@ -44,11 +43,11 @@ static void draw_progress_bar(int x, int y, int width, int fill) {
 
 } // namespace
 
-void run(int scr_w, int scr_h) {
+bool run(int scr_w, int scr_h) {
     const vbe_mode_t* mode = vbe_get_mode();
-    if (!mode || !mode->fb_ptr) return;
+    if (!mode || !mode->fb_ptr) return false;
     InitWindow(scr_w, scr_h, "C_OS");
-    if (!IsWindowReady()) return;
+    if (!IsWindowReady()) return false;
 
     BeginDrawing();
     ClearBackground(ui_color(0x171324U));
@@ -65,6 +64,11 @@ void run(int scr_w, int scr_h) {
     const int subtitle_width = cos_raylib_ui::text_width(subtitle, subtitle_size);
     cos_raylib_ui::draw_text(scr_w / 2 - subtitle_width / 2,
                              scr_h / 2 + 8, subtitle, subtitle_size, 0xCBB9DCU);
+    const char* setup_hint = g_theme.russian_ui
+        ? "F2 — настройка и установка" : "F2 — setup and install";
+    const int setup_hint_width = cos_raylib_ui::text_width(setup_hint, 10);
+    cos_raylib_ui::draw_text(scr_w - setup_hint_width - 24, scr_h - 30,
+                             setup_hint, 10, 0x8F7FA4U);
     EndDrawing();
 
     const int bar_w = 260;
@@ -72,14 +76,15 @@ void run(int scr_w, int scr_h) {
     const int bar_y = scr_h / 2 + 72;
     const char* stages_ru[4] = {
         "Инициализация дисплея…", "Загрузка шрифтов и ресурсов…",
-        "Подготовка сетевого стека…", "Запуск рабочего стола…"
+        "Подготовка рабочего пространства…", "Запуск рабочего стола…"
     };
     const char* stages_en[4] = {
         "Initializing the display…", "Loading fonts and resources…",
-        "Preparing the network stack…", "Starting the desktop…"
+        "Preparing the workspace…", "Starting the desktop…"
     };
     const uint32_t start = pit_get_ticks();
-    const uint32_t duration = 900;
+    const uint32_t duration = 800;
+    bool setup_requested = false;
     while ((uint32_t)(pit_get_ticks() - start) < duration) {
         const uint32_t elapsed = pit_get_ticks() - start;
         int percent = (int)(elapsed * 100U / duration);
@@ -97,14 +102,21 @@ void run(int scr_w, int scr_h) {
                                  stage_size, 0xB8A8C9U);
         EndDrawing();
 
-        network_poll();
+        bool stop_animation = false;
         key_event_t key;
-        if (keyboard_poll(&key) && key.pressed) break;
+        while (keyboard_poll(&key)) {
+            if (!key.pressed) continue;
+            if (key.key == KEY_F2) setup_requested = true;
+            stop_animation = true;
+            break;
+        }
+        if (stop_animation) break;
         mouse_state_t mouse;
         mouse_get_state(&mouse);
         if (mouse.buttons) break;
         __asm__ volatile("hlt");
     }
+    return setup_requested;
 }
 
 } // namespace cos_bootsplash

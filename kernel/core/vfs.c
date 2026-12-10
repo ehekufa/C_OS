@@ -634,7 +634,7 @@ void vfs_init(void) {
 
     vfs_create_file(pingvin, "todo.txt",
         "[x] Custom GDT / IDT / PIC / PIT / RTC\n"
-        "[x] VBE 1280x720x32 Linear Framebuffer\n"
+        "[x] VBE 1024x600x32 Linear Framebuffer\n"
         "[x] C_OS taskbar + application list + quick settings\n"
         "[x] Settings -> Appearance live wallpaper switcher\n"
         "[x] Automated bootable ISO build via GitHub Actions\n");
@@ -647,11 +647,11 @@ void vfs_init(void) {
         "<h2>Rendered natively by Mozilla Firefox for C_OS</h2>\n"
         "<p>Локальная HTML-страница загружена из виртуальной ФС RAMFS (file:///home/user/index.html).</p>\n"
         "<ul>\n"
-        "<li>Движок векторной графики: 256-уровневый кубический Безье + Hermite SDF AA (режим 1280x720 по умолчанию)</li>\n"
+        "<li>Движок векторной графики: 256-уровневый кубический Безье + Hermite SDF AA (режим 1024x600 по умолчанию)</li>\n"
         "<li>Шрифты: Ubuntu Regular, Ubuntu Medium и Ubuntu Mono (.ttf) с 4x субпиксельным позиционированием</li>\n"
         "<li>Попробуйте изменить /home/user/index.html в Редакторе и нажать кнопку Обновить в Firefox!</li>\n"
         "</ul>\n"
-        "<code>kernel.elf -> Multiboot2 -> VBE/BGA LFB 1280x720x32 -> Firefox Gecko-Lite Vector Engine</code>\n");
+        "<code>kernel.elf -> Multiboot2 -> VBE/BGA LFB 1024x600x32 -> Firefox Gecko-Lite Vector Engine</code>\n");
 
     suppress_dirty = false;
     snapshot_dirty = false;

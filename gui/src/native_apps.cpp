@@ -813,9 +813,10 @@ static void draw_files(int x, int y, int w, int h) {
 }
 
 static void draw_terminal(int x, int y, int w, int h) {
-    cos_raylib_ui::fill_rect({x, y, w, h}, 0x191624U);
+    cos_raylib_ui::fill_rect({x, y, w, h}, 0x191624U, 112);
     int input_h = 38;
-    cos_raylib_ui::fill_round_rect({x + 12, y + h - input_h - 10, w - 24, input_h}, 4, 0x2A2238U);
+    cos_raylib_ui::fill_round_rect({x + 12, y + h - input_h - 10, w - 24, input_h},
+                                   4, 0x2A2238U, 196);
 
     char path[192];
     char prompt[224];
@@ -1056,8 +1057,8 @@ static void draw_music(int x, int y, int w, int h) {
 }
 
 static void draw_showcase(int x, int y, int w, int h) {
-    cos_raylib_ui::fill_rect({x, y, w, h}, surface());
-    cos_raylib_ui::fill_rect({x, y, w, 50}, card());
+    cos_raylib_ui::fill_rect({x, y, w, h}, surface(), 128);
+    cos_raylib_ui::fill_rect({x, y, w, 50}, card(), 224);
     cos_raylib_ui::fill_rect({x, y + 48, w, 2}, accent());
     cos_raylib_ui::draw_text(x + 18, y + 16, tr("C_OS  /  СИСТЕМНЫЙ СТИЛЬ", "C_OS  /  SYSTEM CHARACTER"), 16,
                        text_primary(), cos_gfx::FONT_MEDIUM);

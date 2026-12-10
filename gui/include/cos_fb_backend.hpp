@@ -10,12 +10,20 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
           uint32_t bits_per_pixel, bool bgr_layout);
 int screen_width();
 int screen_height();
+/* True when a rectangle overlaps the clip currently being painted. */
+bool clip_intersects(cos_gfx::Rect rect);
 void invalidate_all();
 void invalidate(cos_gfx::Rect rect);
 void paint_dirty(void (*draw_scene)(void*), void* userdata);
 void fill_rect(cos_gfx::Rect rect, uint32_t rgb, uint8_t opacity);
+/* Signed-distance framebuffer primitives: rounded vector edges are 4x coverage AA. */
+void fill_round_rect(cos_gfx::Rect rect, int radius, uint32_t rgb,
+                     uint8_t opacity);
+void stroke_round_rect(cos_gfx::Rect rect, int radius, uint32_t rgb,
+                       int thickness, uint8_t opacity);
 void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb,
                int thickness, uint8_t opacity);
+void draw_circle(int cx, int cy, int radius, uint32_t rgb, uint8_t opacity);
 void fill_triangle(float x0, float y0, uint32_t rgb0, uint8_t alpha0,
                    float x1, float y1, uint32_t rgb1, uint8_t alpha1,
                    float x2, float y2, uint32_t rgb2, uint8_t alpha2);

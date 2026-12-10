@@ -3,8 +3,8 @@
 
 namespace cos_bootsplash {
 
-/* Runs a brief branded C_OS boot animation. */
-void run(int scr_w, int scr_h);
+/* Brief branded animation; returns true when F2 requests setup/installation. */
+bool run(int scr_w, int scr_h);
 
 } // namespace cos_bootsplash
 

@@ -87,8 +87,6 @@ static int clamp_round(float value) {
     return (int)(value - 0.5f);
 }
 
-static int min_i(int a, int b) { return a < b ? a : b; }
-
 static void queue_value(int* queue, int* head, int* count, int value) {
     if (!queue || !head || !count || *count >= INPUT_QUEUE_CAPACITY) return;
     int tail = (*head + *count) % INPUT_QUEUE_CAPACITY;
@@ -595,6 +593,7 @@ namespace cos_raylib_ui {
 
 void invalidate_all() { cos_fb::invalidate_all(); }
 void invalidate(cos_gfx::Rect rect) { cos_fb::invalidate(rect); }
+bool clip_intersects(cos_gfx::Rect rect) { return cos_fb::clip_intersects(rect); }
 void paint_dirty(void (*draw_scene)(void*), void* userdata) {
     cos_fb::paint_dirty(draw_scene, userdata);
 }
@@ -612,12 +611,6 @@ static Color color_from_rgb(uint32_t color, uint8_t alpha = 255) {
         alpha
     };
     return out;
-}
-
-static float roundness_from_radius(Rect rect, int radius) {
-    const int short_side = min_i(rect.w, rect.h);
-    if (short_side <= 0 || radius <= 0) return 0.0f;
-    return (float)radius * 2.0f / (float)short_side;
 }
 
 } // namespace
@@ -646,28 +639,21 @@ void fill_rect(Rect rect, uint32_t color, uint8_t opacity) {
 }
 
 void fill_round_rect(Rect rect, int radius, uint32_t color, uint8_t opacity) {
-    DrawRectangleRounded({(float)rect.x, (float)rect.y,
-                          (float)rect.w, (float)rect.h},
-                         roundness_from_radius(rect, radius), 8,
-                         color_from_rgb(color, opacity));
+    cos_fb::fill_round_rect(rect, radius, color, opacity);
 }
 
 void stroke_round_rect(Rect rect, int radius, uint32_t color, int thickness,
                        uint8_t opacity) {
-    DrawRectangleRoundedLinesEx({(float)rect.x, (float)rect.y,
-                                 (float)rect.w, (float)rect.h},
-                                roundness_from_radius(rect, radius), 8,
-                                (float)thickness, color_from_rgb(color, opacity));
+    cos_fb::stroke_round_rect(rect, radius, color, thickness, opacity);
 }
 
 void draw_line(int x0, int y0, int x1, int y1, uint32_t color,
                int thickness, uint8_t opacity) {
-    DrawLineEx({(float)x0, (float)y0}, {(float)x1, (float)y1},
-               (float)thickness, color_from_rgb(color, opacity));
+    cos_fb::draw_line(x0, y0, x1, y1, color, thickness, opacity);
 }
 
 void draw_circle(int cx, int cy, int radius, uint32_t color, uint8_t opacity) {
-    DrawCircle(cx, cy, (float)radius, color_from_rgb(color, opacity));
+    cos_fb::draw_circle(cx, cy, radius, color, opacity);
 }
 
 void draw_rgb565(const uint16_t* pixels, int source_width, int source_height,

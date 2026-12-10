@@ -9,8 +9,8 @@ from pathlib import Path
 
 MB1_MAGIC = 0x1BADB002
 MB2_MAGIC = 0xE85250D6
-PROFILE_WIDTH = 1280
-PROFILE_HEIGHT = 720
+PROFILE_WIDTH = 1024
+PROFILE_HEIGHT = 600
 PROFILE_BPP = 32
 
 
@@ -83,7 +83,7 @@ def check_multiboot2(image: bytes) -> None:
     if not found_end:
         fail("Multiboot2 header has no end tag")
     if not found_fb_request:
-        fail("Multiboot2 framebuffer request is not 1280x720x32")
+        fail(f"Multiboot2 framebuffer request is not {PROFILE_WIDTH}x{PROFILE_HEIGHT}x{PROFILE_BPP}")
 
 
 def check_multiboot1(image: bytes) -> None:
@@ -103,7 +103,7 @@ def check_multiboot1(image: bytes) -> None:
         PROFILE_HEIGHT,
         PROFILE_BPP,
     ):
-        fail("Multiboot1 video request is not linear 1280x720x32")
+        fail(f"Multiboot1 video request is not linear {PROFILE_WIDTH}x{PROFILE_HEIGHT}x{PROFILE_BPP}")
 
 
 def check_grub_config(root: Path, bits: int) -> None:
@@ -113,8 +113,8 @@ def check_grub_config(root: Path, bits: int) -> None:
         config = config_path.read_text(encoding="utf-8")
     except OSError as exc:
         fail(f"cannot read {config_path}: {exc}")
-    if "set gfxmode=1280x720x32,1024x768x32,1024x600x32,auto" not in config:
-        fail("GRUB mode order is not the low-overhead 1280x720 fallback list")
+    if "set gfxmode=1024x600x32,1024x768x32,1280x720x32,auto" not in config:
+        fail("GRUB mode order does not prefer the low-overhead 1024x600 mode")
     if "set gfxpayload=keep" not in config:
         fail("GRUB must keep its graphics mode for the kernel")
     if "multiboot2 /boot/kernel.elf" not in config:
@@ -137,7 +137,7 @@ def main() -> None:
     check_multiboot2(image)
     check_grub_config(root, bits)
     protocols = "Multiboot1/2" if bits == 32 else "Multiboot2"
-    print(f"ELF{bits} {protocols} and 1280x720x32 GRUB requests verified (static check only).")
+    print(f"ELF{bits} {protocols} and {PROFILE_WIDTH}x{PROFILE_HEIGHT}x{PROFILE_BPP} GRUB requests verified (static check only).")
 
 
 if __name__ == "__main__":

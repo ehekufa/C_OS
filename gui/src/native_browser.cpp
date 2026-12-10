@@ -314,7 +314,7 @@ void activate() {
 
 bool tick() {
     if (!g_browser.initialized) return false;
-    http_client_poll();
+    /* network_poll() owns packet/HTTP servicing; avoid polling the same client twice. */
     bool changed = false;
     uint32_t generation = http_client_generation();
     http_client_state_t state = http_client_state();
@@ -370,10 +370,8 @@ bool is_loading() {
 void draw(int x, int y, int width, int height) {
     if (!g_browser.initialized) init();
     if (width < 100 || height < 100) return;
-    uint32_t surface = g_theme.surface_color();
     uint32_t ink = g_theme.text_color();
     uint32_t muted = g_theme.muted_text();
-    cos_raylib_ui::fill_rect({x, y, width, height}, rgb(surface));
 
     const int pad = 10;
     const int row_y = y + 8;
@@ -390,7 +388,8 @@ void draw(int x, int y, int width, int height) {
     const int address_w = max_i(80, width - (pad * 2 + 180 + 54));
     cos_raylib_ui::fill_round_rect({address_x, row_y, address_w, button_h}, 5,
                               g_browser.address_focused ? rgb(g_theme.accent_tint())
-                                                       : rgb(g_theme.surface_high()));
+                                                       : rgb(g_theme.surface_high()),
+                              216);
     cos_raylib_ui::stroke_round_rect({address_x, row_y, address_w, button_h}, 5,
                                 g_browser.address_focused ? rgb(g_theme.accent_color())
                                                          : rgb(g_theme.outline_soft()), 1);
@@ -417,9 +416,9 @@ void draw(int x, int y, int width, int height) {
     const int card_x = x + pad;
     const int card_w = width - pad * 2;
     cos_raylib_ui::fill_round_rect({card_x, card_y, card_w, card_h}, 6,
-                              rgb(g_theme.surface_raised()));
+                              rgb(g_theme.surface_raised()), 176);
     cos_raylib_ui::stroke_round_rect({card_x, card_y, card_w, card_h}, 6,
-                                rgb(g_theme.outline_soft()), 1);
+                                rgb(g_theme.outline_soft()), 1, 164);
     int inner_x = card_x + 18;
     int inner_y = card_y + 16;
     int inner_w = card_w - 36;

@@ -12,7 +12,7 @@
 | CPU | 1 vCPU, `qemu32` или стандартный i386 CPU с PSE | Упрощает эмуляцию; ядро и GUI однопоточные. На CPU без long mode установщик отключает x86_64-цель; для установки x86_64 используйте VM с `qemu64`/long-mode CPU. Не задавать host-only CPU model. |
 | RAM | **256 MiB в CVBI-профиле**; 512 MiB — если на Android-устройстве достаточно свободной памяти | Ядро ограничивает heap 96 MiB; 256 MiB достаточно для первого запуска и оставляет больше RAM хосту и QEMU. |
 | Video | **Standard VGA** (в редакторе Vectras — Standard VGA; QEMU equivalent `-vga std`) с VBE/Bochs DISPI и linear framebuffer | Драйвер знает VGA VBE и BGA-порты `0x01CE/0x01CF`; `virtio-vga`, QXL и 3D GPU не являются целевыми устройствами. |
-| Display mode | `1280×720×32`, затем `1024×768×32` / `1024×600×32` | Эти режимы запрашиваются GRUB; драйвер BGA предпочитает 1280×720 вместо принудительного Full HD. |
+| Display mode | `1024×600×32`, затем `1024×768×32` / `1280×720×32` | GRUB и BGA сначала выбирают меньший framebuffer, чтобы снизить нагрузку CPU-рендерера; большие режимы остаются fallback. |
 | Keyboard / pointer | PS/2 keyboard и PS/2 mouse (IntelliMouse wheel, если доступен) | Ввод ОС подключён к legacy 8042 IRQ1/IRQ12. Не использовать USB tablet как единственное устройство указателя. |
 | Vectras Community ROM package | `build/c_os-vectras.cvbi` из Actions artifact `c_os-25.10-questing-quokka-vectras-cvbi` | `.cvbi` содержит `rom-data.json`, ISO как CD/DVD и новый пустой 64 MiB IDE data disk; импортировать нужно `.cvbi`, не ISO напрямую. |
 | QEMU CI boot media | `c_os.iso` как IDE CD/DVD в headless smoke test | Это подтверждает QEMU-загрузку; импорт и запуск `.cvbi` внутри Android-приложения отдельно не проверялись. |
@@ -51,7 +51,7 @@ qemu-system-i386 \
 
 ## Статус проверки
 
-Профиль выведен из требований драйверов C_OS и доступных опций Community VM creator. `make check-vectras-profile` проверяет ELF32/i386, контрольные суммы Multiboot1/2, запрос 1280×720×32 и режимы GRUB; это только статическая проверка. Hosted workflow собирает `.cvbi` и отдельно успешно проверяет вложенный ISO в headless QEMU, включая CPL3 и ATA/storage smoke tests. Это подтверждает формат архива статически и запуск в QEMU, но не импорт/загрузку в самом Android-приложении Vectras. Для полноценного подтверждения нужно импортировать `.cvbi` в Vectras Community и проверить графику, ввод, OOBE/рабочий стол и перезапуск с тем же IDE-диском.
+Профиль выведен из требований драйверов C_OS и доступных опций Community VM creator. `make check-vectras-profile` проверяет ELF32/i386, контрольные суммы Multiboot1/2, запрос 1024×600×32 и режимы GRUB; это только статическая проверка. Hosted workflow собирает `.cvbi` и отдельно успешно проверяет вложенный ISO в headless QEMU, включая CPL3 и ATA/storage smoke tests. Это подтверждает формат архива статически и запуск в QEMU, но не импорт/загрузку в самом Android-приложении Vectras. Для полноценного подтверждения нужно импортировать `.cvbi` в Vectras Community и проверить графику, ввод, OOBE/рабочий стол и перезапуск с тем же IDE-диском.
 
 ## Диагностика перезапуска
 

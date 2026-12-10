@@ -151,13 +151,13 @@ bool vbe_init(uint32_t mb_magic, uint32_t mb_addr) {
     }
 
     /*
-     * 3. Prefer a 1280x720 Bochs/QEMU/VirtualBox BGA mode for low-end CPUs;
-     *    use smaller 32-bit modes if the virtual adapter does not accept it.
+     * 3. Prefer a 1024x600 Bochs/QEMU/VirtualBox BGA mode to reduce software
+     *    raster work on emulated CPUs; use larger modes only as compatibility fallbacks.
      */
     uint32_t hint_phys = has_mb_fb ? mb_mode.phys_addr : 0;
-    if (bga_try_init(1280, 720, hint_phys)) return true;
-    if (bga_try_init(1024, 768, hint_phys)) return true;
     if (bga_try_init(1024, 600, hint_phys)) return true;
+    if (bga_try_init(1024, 768, hint_phys)) return true;
+    if (bga_try_init(1280, 720, hint_phys)) return true;
 
     /* 4. Fallback to whatever VESA/GOP mode GRUB provided */
     if (has_mb_fb) {

@@ -2,12 +2,13 @@
 #define COS_RAYLIB_UI_HPP
 
 #include "cos_gfx.hpp"
+#include "cos_fb_backend.hpp"
 #include "cos_raylib_port.h"
 
 /*
- * Small C_OS conveniences layered on Raylib's public 2D API. These helpers
- * retain C_OS's integer RGB/theme conventions, but every draw is submitted via
- * Raylib calls and the software rlgl framebuffer adapter.
+ * Small C_OS conveniences for the native software UI. Rounded rectangles,
+ * strokes, lines and circles use coverage-aware signed-distance rasterization;
+ * axis-aligned fills and text still use Raylib's public 2D API.
  */
 namespace cos_raylib_ui {
 
@@ -32,36 +33,24 @@ inline void fill_rect(cos_gfx::Rect rect, uint32_t rgb, uint8_t alpha = 255) {
                       (float)rect.w, (float)rect.h}, color(rgb, alpha));
 }
 
-inline float roundness(cos_gfx::Rect rect, int radius) {
-    const int short_side = rect.w < rect.h ? rect.w : rect.h;
-    if (short_side <= 0 || radius <= 0) return 0.0f;
-    return (float)radius * 2.0f / (float)short_side;
-}
-
 inline void fill_round_rect(cos_gfx::Rect rect, int radius, uint32_t rgb,
                             uint8_t alpha = 255) {
-    DrawRectangleRounded({(float)rect.x, (float)rect.y,
-                          (float)rect.w, (float)rect.h},
-                         roundness(rect, radius), 8, color(rgb, alpha));
+    cos_fb::fill_round_rect(rect, radius, rgb, alpha);
 }
 
 inline void stroke_round_rect(cos_gfx::Rect rect, int radius, uint32_t rgb,
                               int thickness = 1, uint8_t alpha = 255) {
-    DrawRectangleRoundedLinesEx({(float)rect.x, (float)rect.y,
-                                 (float)rect.w, (float)rect.h},
-                                roundness(rect, radius), 8, (float)thickness,
-                                color(rgb, alpha));
+    cos_fb::stroke_round_rect(rect, radius, rgb, thickness, alpha);
 }
 
 inline void draw_line(int x0, int y0, int x1, int y1, uint32_t rgb,
                       int thickness = 1, uint8_t alpha = 255) {
-    DrawLineEx({(float)x0, (float)y0}, {(float)x1, (float)y1},
-               (float)thickness, color(rgb, alpha));
+    cos_fb::draw_line(x0, y0, x1, y1, rgb, thickness, alpha);
 }
 
 inline void draw_circle(int x, int y, int radius, uint32_t rgb,
                         uint8_t alpha = 255) {
-    DrawCircle(x, y, (float)radius, color(rgb, alpha));
+    cos_fb::draw_circle(x, y, radius, rgb, alpha);
 }
 
 inline void fill_vertical_gradient(cos_gfx::Rect rect, uint32_t top_rgb,
@@ -117,6 +106,7 @@ inline int font_line_height(int size,
 /* C_OS damage tracking around Raylib calls; it does not rasterize UI content. */
 void invalidate_all();
 void invalidate(cos_gfx::Rect rect);
+bool clip_intersects(cos_gfx::Rect rect);
 void paint_dirty(void (*draw_scene)(void*), void* userdata);
 
 Texture2D icon_texture(cos_gfx::IconId icon);

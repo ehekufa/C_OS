@@ -278,6 +278,9 @@ static const char* storage_description() {
         case STORAGE_STATE_MOUNTED:
             return tr("Найден C_OSFS: файлы и параметры сохраняются отдельно от загрузочного образа.",
                       "C_OSFS is mounted; files and settings are stored separately from the boot image.");
+        case STORAGE_STATE_SCANNING:
+            return tr("Проверяется, полностью ли пустой диск; пока изменения хранятся в RAM.",
+                      "Checking whether the disk is fully blank; changes remain in RAM for now.");
         case STORAGE_STATE_BLANK:
             return tr("Пустой raw IDE-диск доступен для Live-снимков C_OSFS; для установки ОС нужен диск от 128 МиБ.",
                       "The blank raw IDE disk can hold Live C_OSFS snapshots; system installation needs a disk of at least 128 MiB.");
@@ -582,19 +585,38 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
                               "Confirm writing to the selected blank disk"),
                            11, 0x2D2934U);
     } else if (g_flow == OOBE_FLOW && g_page == 0) {
-        cos_raylib_ui::draw_text(content_x, content_y, tr("Страна или регион", "Country or region"),
+        cos_raylib_ui::draw_text(content_x, content_y, tr("Язык и регион", "Language and region"),
                            22, 0x211B2FU, cos_gfx::FONT_MEDIUM);
-        int cols = content_w > 600 ? 2 : 1;
-        int cell_w = (content_w - 14) / cols;
+        const int language_w = (content_w - 14) / 2;
+        for (int i = 0; i < 2; ++i) {
+            const int xx = content_x + i * (language_w + 14);
+            const int yy = content_y + 32;
+            const bool selected = (i == 0) == g_language_russian;
+            cos_raylib_ui::fill_round_rect({xx, yy, language_w, 34}, 5,
+                                     selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_raylib_ui::stroke_round_rect({xx, yy, language_w, 34}, 5,
+                                       selected ? 0x7138C8U : 0xD4C7E5U,
+                                       selected ? 2 : 1);
+            draw_center_text(xx, yy, language_w, 34,
+                             i == 0 ? "Русский" : "English", 13, 0x211B2FU,
+                             selected ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
+        }
+        cos_raylib_ui::draw_text(content_x, content_y + 74,
+                           tr("Страна или регион", "Country or region"),
+                           14, 0x645B70U, cos_gfx::FONT_MEDIUM);
+        const int cols = content_w > 240 ? 2 : 1;
+        const int region_w = (content_w - (cols - 1) * 14) / cols;
         for (int i = 0; i < 5; ++i) {
-            int xx = content_x + (i % cols) * (cell_w + 14);
-            int yy = content_y + 52 + (i / cols) * 58;
-            bool selected = i == g_region;
-            cos_raylib_ui::fill_round_rect({xx, yy, cell_w, 46}, 5, selected ? 0xE9D9FFU : 0xFBFAFFU);
-            cos_raylib_ui::stroke_round_rect({xx, yy, cell_w, 46}, 5,
-                                       selected ? 0x7138C8U : 0xD4C7E5U, selected ? 2 : 1);
-            cos_raylib_ui::draw_text(xx + 14, yy + 15, region_name(i), 14, 0x211B2FU,
-                               selected ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
+            const int xx = content_x + (i % cols) * (region_w + 14);
+            const int yy = content_y + 94 + (i / cols) * 36;
+            const bool selected = i == g_region;
+            cos_raylib_ui::fill_round_rect({xx, yy, region_w, 32}, 5,
+                                     selected ? 0xE9D9FFU : 0xFBFAFFU);
+            cos_raylib_ui::stroke_round_rect({xx, yy, region_w, 32}, 5,
+                                       selected ? 0x7138C8U : 0xD4C7E5U,
+                                       selected ? 2 : 1);
+            draw_center_text(xx, yy, region_w, 32, region_name(i), 12, 0x211B2FU,
+                             selected ? cos_gfx::FONT_MEDIUM : cos_gfx::FONT_REGULAR);
         }
     } else if (g_flow == OOBE_FLOW && g_page == 1) {
         cos_raylib_ui::draw_text(content_x, content_y, tr("Предпочитаемая раскладка", "Preferred keyboard layout"),
@@ -703,6 +725,7 @@ static void paint_setup(void* userdata) {
 }
 
 static void save_preferences() {
+    g_theme.russian_ui = g_language_russian;
     int etc = vfs_resolve("/etc", 0);
     if (etc < 0) etc = vfs_mkdir(0, "etc");
     if (etc < 0) return;
@@ -866,12 +889,24 @@ static void click_at(int x, int y) {
             return;
         }
     } else if (g_flow == OOBE_FLOW && g_page == 0) {
-        int cols = content_w > 600 ? 2 : 1;
-        int cell_w = (content_w - 14) / cols;
+        const int language_w = (content_w - 14) / 2;
+        for (int i = 0; i < 2; ++i) {
+            const int xx = content_x + i * (language_w + 14);
+            if (hit(x, y, xx, content_y + 32, language_w, 34)) {
+                const bool russian = i == 0;
+                if (g_language_russian != russian) {
+                    g_language_russian = russian;
+                    g_dirty = true;
+                }
+                return;
+            }
+        }
+        const int cols = content_w > 240 ? 2 : 1;
+        const int region_w = (content_w - (cols - 1) * 14) / cols;
         for (int i = 0; i < 5; ++i) {
-            int xx = content_x + (i % cols) * (cell_w + 14);
-            int yy = content_y + 52 + (i / cols) * 58;
-            if (hit(x, y, xx, yy, cell_w, 46)) {
+            const int xx = content_x + (i % cols) * (region_w + 14);
+            const int yy = content_y + 94 + (i / cols) * 36;
+            if (hit(x, y, xx, yy, region_w, 32)) {
                 if (g_region != i) { g_region = i; g_dirty = true; }
                 return;
             }
@@ -969,16 +1004,20 @@ static void handle_key(const key_event_t& ev) {
     if (ev.key == KEY_LEFT || ev.key == KEY_UP) {
         if (g_flow == INSTALL_FLOW && g_page == 0) g_language_russian = !g_language_russian;
         else if (g_flow == INSTALL_FLOW && g_page == 2) g_target_x64 = false;
-        else if (g_flow == OOBE_FLOW && g_page == 0) g_region = (g_region + 4) % 5;
-        else if (g_flow == OOBE_FLOW && g_page == 1) g_keyboard = (g_keyboard + 1) % 2;
+        else if (g_flow == OOBE_FLOW && g_page == 0) {
+            if (ev.shift) g_language_russian = !g_language_russian;
+            else g_region = (g_region + 4) % 5;
+        } else if (g_flow == OOBE_FLOW && g_page == 1) g_keyboard = (g_keyboard + 1) % 2;
         g_dirty = true; return;
     }
     if (ev.key == KEY_RIGHT || ev.key == KEY_DOWN) {
         if (g_flow == INSTALL_FLOW && g_page == 0) g_language_russian = !g_language_russian;
         else if (g_flow == INSTALL_FLOW && g_page == 2)
             g_target_x64 = target_x86_64_supported();
-        else if (g_flow == OOBE_FLOW && g_page == 0) g_region = (g_region + 1) % 5;
-        else if (g_flow == OOBE_FLOW && g_page == 1) g_keyboard = (g_keyboard + 1) % 2;
+        else if (g_flow == OOBE_FLOW && g_page == 0) {
+            if (ev.shift) g_language_russian = !g_language_russian;
+            else g_region = (g_region + 1) % 5;
+        } else if (g_flow == OOBE_FLOW && g_page == 1) g_keyboard = (g_keyboard + 1) % 2;
         g_dirty = true; return;
     }
     if (ev.ascii == 27) { previous_page(); return; }
@@ -1084,6 +1123,7 @@ static void pump(bool installer) {
 #endif
     while (!g_done) {
         network_poll();
+        storage_poll();
         key_event_t key;
         while (keyboard_poll(&key)) {
             cos_raylib_post_key_event(key.key, (unsigned char)key.ascii,
@@ -1313,8 +1353,13 @@ static void pump(bool installer) {
 
 } // namespace
 
-void run_installer(int, int) {
+void load_boot_preferences(void) {
     load_preferences();
+    g_theme.russian_ui = g_language_russian;
+}
+
+void run_installer(int, int) {
+    load_boot_preferences();
     if (!target_x86_64_supported()) g_target_x64 = false;
     if (storage_is_installed_system() && !g_target_arch_saved) {
 #if defined(__x86_64__)

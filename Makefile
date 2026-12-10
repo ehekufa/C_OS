@@ -272,7 +272,7 @@ OBJS := $(ASM_OBJS) $(KRN_C_OBJS) $(KRN_CPP_OBJS) $(GUI_C_OBJS) $(GUI_CPP_OBJS) 
 -include $(OBJS:.o=.d)
 
 .PHONY: all kernel iso clean run test test-cxe test-vfs test-paging test-process test-mini-python \
-        test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install \
+        test-window-layout test-raylib-port test-light-renderer test-pe test-apk test-dex test-ata test-storage test-system-install \
         test-install-image test-hdd-image test-stdio-format test-paging-x86_64 test-vectras-cvbi \
         disk-image hdd-image hdd-image-v86 hdd-image-v86-boot-test \
         storage-boot-test process-boot-iso process-boot-test vectras-boot-iso \
@@ -471,7 +471,7 @@ run: $(ISO) $(QEMU_DISK)
 		-drive file=$(QEMU_DISK),format=raw,if=ide,index=0 \
 		-netdev user,id=net0 -device ne2k_pci,netdev=net0
 
-test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-raylib-port test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-hdd-image test-stdio-format test-vectras-cvbi test-ran-minesweeper test-ran-ui-logic test-game-logic
+test: test-cxe test-vfs test-paging test-paging-x86_64 test-process test-mini-python test-window-layout test-raylib-port test-light-renderer test-pe test-apk test-dex test-ata test-storage test-system-install test-install-image test-hdd-image test-stdio-format test-vectras-cvbi test-ran-minesweeper test-ran-ui-logic test-game-logic
 
 test-cxe:
 	python3 -m unittest discover -s tests -p 'test_cxe.py' -v
@@ -529,6 +529,16 @@ test-raylib-port:
 		-o $(BUILD_DIR)/tests/raylib_port_test
 	$(BUILD_DIR)/tests/raylib_port_test
 	@echo "Raylib framebuffer port tests passed"
+
+test-light-renderer:
+	@mkdir -p $(BUILD_DIR)/tests
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror \
+		-ffunction-sections -fdata-sections \
+		-Ikernel/include/libc -Ikernel/include -Igui/include \
+		-Ithird_party/stb -Ithird_party/raylib/include \
+		gui/src/light_renderer.cpp tests/light_renderer_test.cpp boot/fonts.S \
+		-Wl,--gc-sections -lm -o $(BUILD_DIR)/tests/light_renderer_test
+	$(BUILD_DIR)/tests/light_renderer_test
 
 test-pe:
 	@mkdir -p $(BUILD_DIR)/tests

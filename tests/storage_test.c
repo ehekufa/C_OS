@@ -13,6 +13,7 @@ static uint8_t g_disk[TEST_DISK_BYTES];
 static bool g_device_present = true;
 static bool g_fail_next_write;
 static uint32_t g_reported_sector_count = TEST_DISK_SECTORS;
+static uint32_t g_max_scan_read_sectors;
 static ata_drive_t g_fake_drive = {
     0x1F0U, 0x3F6U, 0, 0, TEST_DISK_SECTORS, true,
     "Hosted fake ATA disk", TEST_DISK_SECTORS
@@ -57,6 +58,9 @@ ata_status_t ata_read_sectors(int drive_index, uint32_t lba, uint32_t count, voi
     if (lba >= g_reported_sector_count || count > g_reported_sector_count - lba) {
         return ATA_STATUS_OUT_OF_RANGE;
     }
+    if (storage_get_state() == STORAGE_STATE_SCANNING &&
+        count > g_max_scan_read_sectors)
+        g_max_scan_read_sectors = count;
     memcpy(buffer, g_disk + (size_t)lba * ATA_SECTOR_SIZE,
            (size_t)count * ATA_SECTOR_SIZE);
     return ATA_STATUS_OK;
@@ -82,9 +86,18 @@ const char* ata_status_string(ata_status_t status) {
     return status == ATA_STATUS_OK ? "ok" : "mock ATA error";
 }
 
-static void reset_boot(void) {
+static void reset_boot_async(void) {
     vfs_init();
     storage_init();
+}
+
+static void finish_storage_scan(void) {
+    while (storage_get_state() == STORAGE_STATE_SCANNING) storage_poll();
+}
+
+static void reset_boot(void) {
+    reset_boot_async();
+    finish_storage_scan();
 }
 
 int main(void) {
@@ -101,7 +114,12 @@ int main(void) {
     memset(g_disk, 0, sizeof(g_disk));
     g_device_present = true;
     g_reported_sector_count = TEST_DISK_SECTORS;
-    reset_boot();
+    reset_boot_async();
+    REQUIRE(storage_get_state() == STORAGE_STATE_SCANNING, 101);
+    storage_poll();
+    REQUIRE(storage_get_state() == STORAGE_STATE_SCANNING, 102);
+    REQUIRE(g_max_scan_read_sectors == 16U, 103);
+    finish_storage_scan();
     REQUIRE(storage_get_state() == STORAGE_STATE_BLANK, 1);
     REQUIRE(storage_can_persist(), 2);
     REQUIRE(!vfs_is_dirty(), 3);

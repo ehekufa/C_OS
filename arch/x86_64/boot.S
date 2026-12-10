@@ -16,13 +16,13 @@ mb2_header_start:
     .long mb2_header_end - mb2_header_start
     .long -(MB2_MAGIC + MB2_ARCH + (mb2_header_end - mb2_header_start))
 
-    /* Request the same 1280x720x32 linear framebuffer as the i386 build. */
+    /* Prefer a lighter 1024x600x32 framebuffer for software-rendered, emulated CPUs. */
     .align 8
     .short 5
     .short 0
     .long 20
-    .long 1280
-    .long 720
+    .long 1024
+    .long 600
     .long 32
 
     .align 8

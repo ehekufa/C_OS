@@ -88,6 +88,7 @@ bool init(void* framebuffer_ptr, int width, int height, uint32_t pitch_bytes,
 
 int screen_width() { return initialized_width; }
 int screen_height() { return initialized_height; }
+bool clip_intersects(Rect rect) { return rect.w > 0 && rect.h > 0; }
 void invalidate_all() {}
 void invalidate(Rect) {}
 void paint_dirty(void (*)(void*), void*) {}
@@ -291,6 +292,20 @@ static void test_legacy_facade_calls_raylib(void) {
     assert(string_equals(last_text, "facade"));
     assert(last_text_size == 15 && last_font == cos_gfx::FONT_MEDIUM);
     assert(last_rgb == 0x654321U);
+
+    cos_gfx::fill_round_rect({4, 5, 36, 24}, 7, 0x112233U, 210);
+    assert(last_rect.x == 4 && last_rect.y == 5 &&
+           last_rect.w == 36 && last_rect.h == 24);
+    assert(last_radius == 7 && last_rgb == 0x112233U && last_opacity == 210);
+    cos_gfx::stroke_round_rect({8, 9, 30, 20}, 6, 0xABCDEFU, 2, 180);
+    assert(last_radius == 6 && last_thickness == 2 &&
+           last_rgb == 0xABCDEFU && last_opacity == 180);
+    cos_gfx::draw_line(1, 2, 13, 14, 0x102030U, 3, 170);
+    assert(last_x0 == 1 && last_y0 == 2 && last_x1 == 13 && last_y1 == 14);
+    assert(last_thickness == 3 && last_rgb == 0x102030U && last_opacity == 170);
+    cos_gfx::draw_circle(19, 21, 8, 0x456789U, 160);
+    assert(last_x0 == 19 && last_y0 == 21 && last_radius == 8);
+    assert(last_rgb == 0x456789U && last_opacity == 160);
 }
 
 static void test_raylib_textures(void) {
@@ -337,9 +352,23 @@ static void test_raylib_ui_helpers(void) {
     assert(last_rgb == 0x112233U && last_opacity == 128);
 
     reset_triangle_capture();
-    cos_raylib_ui::fill_round_rect({5, 6, 24, 16}, 4, 0x445566U);
-    assert(triangle_calls > 0);
-    assert(last_rgb == 0x445566U);
+    cos_raylib_ui::fill_round_rect({5, 6, 24, 16}, 4, 0x445566U, 230);
+    assert(triangle_calls == 0);
+    assert(last_rect.x == 5 && last_rect.y == 6 &&
+           last_rect.w == 24 && last_rect.h == 16);
+    assert(last_radius == 4 && last_rgb == 0x445566U && last_opacity == 230);
+
+    cos_raylib_ui::stroke_round_rect({7, 8, 20, 14}, 5, 0x778899U, 2, 210);
+    assert(last_rect.x == 7 && last_rect.y == 8);
+    assert(last_radius == 5 && last_thickness == 2);
+    assert(last_rgb == 0x778899U && last_opacity == 210);
+
+    cos_raylib_ui::draw_line(2, 3, 9, 11, 0xCCAA88U, 2, 190);
+    assert(last_x0 == 2 && last_y0 == 3 && last_x1 == 9 && last_y1 == 11);
+    assert(last_thickness == 2 && last_rgb == 0xCCAA88U && last_opacity == 190);
+    cos_raylib_ui::draw_circle(14, 15, 6, 0xAABBCCU, 180);
+    assert(last_x0 == 14 && last_y0 == 15 && last_radius == 6);
+    assert(last_rgb == 0xAABBCCU && last_opacity == 180);
 
     cos_raylib_ui::draw_text(9, 10, "Raylib UI", 16, 0xAABBCCU,
                              cos_gfx::FONT_MONO);

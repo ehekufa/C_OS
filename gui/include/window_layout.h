@@ -43,6 +43,41 @@ static inline cos_window_rect_t cos_window_placement_rect(cos_window_placement_t
     return rect;
 }
 
+static inline cos_window_rect_t cos_window_clamp_rect(cos_window_rect_t rect,
+                                                       int screen_w, int screen_h,
+                                                       int panel_h, int min_visible) {
+    if (screen_w < 1) screen_w = 1;
+    if (screen_h < 1) screen_h = 1;
+    if (panel_h < 0) panel_h = 0;
+    if (rect.w < 1) rect.w = 1;
+    if (rect.h < 1) rect.h = 1;
+    if (min_visible < 1) min_visible = 1;
+    if (min_visible > screen_w) min_visible = screen_w;
+    if (min_visible > rect.w) min_visible = rect.w;
+
+    int min_x = -rect.w + min_visible;
+    int max_x = screen_w - min_visible;
+    if (rect.x < min_x) rect.x = min_x;
+    if (rect.x > max_x) rect.x = max_x;
+
+    int min_y = screen_h >= 4 ? 4 : 0;
+    int max_y = screen_h - panel_h - 52;
+    if (max_y < min_y) max_y = min_y;
+    if (rect.y < min_y) rect.y = min_y;
+    if (rect.y > max_y) rect.y = max_y;
+    return rect;
+}
+
+static inline cos_window_rect_t cos_window_drag_rect(cos_window_rect_t rect,
+                                                      int pointer_x, int pointer_y,
+                                                      int grab_x, int grab_y,
+                                                      int screen_w, int screen_h,
+                                                      int panel_h, int min_visible) {
+    rect.x = pointer_x - grab_x;
+    rect.y = pointer_y - grab_y;
+    return cos_window_clamp_rect(rect, screen_w, screen_h, panel_h, min_visible);
+}
+
 static inline cos_window_placement_t cos_window_drag_snap_target(int mouse_x, int mouse_y,
                                                                   int screen_w,
                                                                   int edge_threshold,

@@ -14,6 +14,8 @@
 #define COFS_SB_CRC_OFFSET     40U
 #define COFS_VERIFY_CHUNK      8U
 #define COFS_BLANK_SCAN_MAX_SECTORS ((64U * 1024U * 1024U) / COFS_SECTOR_SIZE)
+/* Keep synchronous PIO reads short so background blank-disk checks do not
+ * freeze pointer/keyboard handling on slow emulated CPUs. */
 #define COFS_BLANK_SCAN_CHUNK   16U
 
 static const uint8_t g_superblock_magic[8] = {'C', '_', 'O', 'S', 'F', 'S', '1', 0};
@@ -42,6 +44,9 @@ static bool g_has_volume;
 static uint8_t g_active_slot;
 static uint8_t g_active_superblock;
 static uint32_t g_generation;
+static bool g_blank_scan_pending;
+static uint32_t g_blank_scan_lba;
+static uint8_t* g_blank_scan_buffer;
 
 static uint32_t get_le32(const uint8_t* in) {
     return (uint32_t)in[0] | ((uint32_t)in[1] << 8) |
@@ -163,10 +168,14 @@ static bool load_candidate(const cofs_candidate_t* candidate, bool* io_error,
     return true;
 }
 
-static bool disk_is_blank(bool* io_error) {
+static void release_blank_scan_buffer(void) {
+    if (g_blank_scan_buffer) kfree(g_blank_scan_buffer);
+    g_blank_scan_buffer = NULL;
+}
+
+static bool begin_blank_scan(bool* memory_error) {
     const ata_drive_t* drive = ata_get_drive(g_drive_index);
-    uint8_t buffer[COFS_BLANK_SCAN_CHUNK * COFS_SECTOR_SIZE];
-    if (!io_error || !drive || g_volume_sectors < 8U ||
+    if (!memory_error || !drive || g_volume_sectors < 8U ||
         g_volume_sectors > COFS_BLANK_SCAN_MAX_SECTORS ||
         g_volume_base_lba > drive->sector_count ||
         g_volume_sectors > drive->sector_count - g_volume_base_lba) {
@@ -174,22 +183,13 @@ static bool disk_is_blank(bool* io_error) {
         return false;
     }
 
-    uint32_t scanned = 0;
-    while (scanned < g_volume_sectors) {
-        uint32_t remaining = g_volume_sectors - scanned;
-        uint32_t sectors = remaining > COFS_BLANK_SCAN_CHUNK
-            ? COFS_BLANK_SCAN_CHUNK : remaining;
-        size_t bytes = (size_t)sectors * COFS_SECTOR_SIZE;
-        if (ata_read_sectors(g_drive_index, g_volume_base_lba + scanned,
-                             sectors, buffer) != ATA_STATUS_OK) {
-            *io_error = true;
-            return false;
-        }
-        for (size_t i = 0; i < bytes; ++i) {
-            if (buffer[i] != 0) return false;
-        }
-        scanned += sectors;
+    g_blank_scan_buffer = (uint8_t*)kmalloc(COFS_BLANK_SCAN_CHUNK * COFS_SECTOR_SIZE);
+    if (!g_blank_scan_buffer) {
+        *memory_error = true;
+        return false;
     }
+    g_blank_scan_lba = 0;
+    g_blank_scan_pending = true;
     return true;
 }
 
@@ -290,6 +290,9 @@ static bool storage_commit(void) {
 }
 
 void storage_init(void) {
+    release_blank_scan_buffer();
+    g_blank_scan_pending = false;
+    g_blank_scan_lba = 0;
     g_state = STORAGE_STATE_NO_DEVICE;
     g_drive_index = -1;
     g_volume_base_lba = 0;
@@ -377,17 +380,60 @@ void storage_init(void) {
     }
 
     if (!any_candidate && !io_error) {
-        bool blank_scan_io_error = false;
-        if (disk_is_blank(&blank_scan_io_error)) {
-            g_state = STORAGE_STATE_BLANK;
-            g_volume_writable = true;
-            vfs_set_sync_hook(storage_commit);
+        if (begin_blank_scan(&memory_error)) {
+            /* Do not scan a potentially 64 MiB blank disk before the first frame. */
+            g_state = STORAGE_STATE_SCANNING;
             return;
         }
-        io_error = io_error || blank_scan_io_error;
     }
     if (io_error || memory_error) g_state = STORAGE_STATE_IO_ERROR;
     else g_state = STORAGE_STATE_UNRECOGNIZED;
+}
+
+void storage_poll(void) {
+    if (!g_blank_scan_pending) return;
+    const ata_drive_t* drive = ata_get_drive(g_drive_index);
+    if (!drive || !g_blank_scan_buffer || g_blank_scan_lba >= g_volume_sectors) {
+        g_blank_scan_pending = false;
+        g_volume_writable = false;
+        g_state = STORAGE_STATE_IO_ERROR;
+        release_blank_scan_buffer();
+        return;
+    }
+
+    const uint32_t remaining = g_volume_sectors - g_blank_scan_lba;
+    const uint32_t sectors = remaining > COFS_BLANK_SCAN_CHUNK
+        ? COFS_BLANK_SCAN_CHUNK : remaining;
+    if (ata_read_sectors(g_drive_index, g_volume_base_lba + g_blank_scan_lba,
+                         sectors, g_blank_scan_buffer) != ATA_STATUS_OK) {
+        g_blank_scan_pending = false;
+        g_volume_writable = false;
+        g_state = STORAGE_STATE_IO_ERROR;
+        release_blank_scan_buffer();
+        return;
+    }
+
+    const size_t bytes = (size_t)sectors * COFS_SECTOR_SIZE;
+    for (size_t i = 0; i < bytes; ++i) {
+        if (g_blank_scan_buffer[i] != 0) {
+            g_blank_scan_pending = false;
+            g_volume_writable = false;
+            g_state = STORAGE_STATE_UNRECOGNIZED;
+            release_blank_scan_buffer();
+            return;
+        }
+    }
+
+    g_blank_scan_lba += sectors;
+    if (g_blank_scan_lba < g_volume_sectors) return;
+
+    g_blank_scan_pending = false;
+    g_volume_writable = true;
+    g_state = STORAGE_STATE_BLANK;
+    release_blank_scan_buffer();
+    vfs_set_sync_hook(storage_commit);
+    /* Preserve writes made while the safety scan was running. */
+    if (vfs_is_dirty()) (void)vfs_sync();
 }
 
 storage_state_t storage_get_state(void) {
@@ -403,6 +449,7 @@ const char* storage_state_string(storage_state_t state) {
         case STORAGE_STATE_UNRECOGNIZED: return "unrecognized disk left untouched";
         case STORAGE_STATE_IO_ERROR: return "disk I/O error";
         case STORAGE_STATE_NO_SPACE: return "C_OSFS volume is full";
+        case STORAGE_STATE_SCANNING: return "checking blank disk";
         default: return "unknown storage state";
     }
 }

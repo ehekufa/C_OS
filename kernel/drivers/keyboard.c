@@ -197,3 +197,4 @@ bool keyboard_poll(key_event_t* out) {
 bool keyboard_is_ctrl(void)  { return ctrl_down; }
 bool keyboard_is_shift(void) { return shift_down; }
 bool keyboard_is_alt(void)   { return alt_down; }
+bool keyboard_is_super(void) { return super_down; }
