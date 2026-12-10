@@ -6,6 +6,7 @@
 #define ATA_DRQ 0x08U
 #define ATA_READY 0x40U
 #define ATA_ERROR 0x01U
+#define ATA_BUSY 0x80U
 
 static uint8_t g_disk[TEST_DISK_SECTORS * ATA_SECTOR_SIZE];
 static uint16_t g_identify[256];
@@ -16,6 +17,8 @@ static uint8_t g_registers[8];
 static uint8_t g_status;
 static uint8_t g_command;
 static uint32_t g_flush_count;
+static uint32_t g_flush_busy_polls;
+static uint32_t g_next_flush_busy_polls;
 static uint32_t g_current_lba;
 static uint32_t g_sectors_left;
 static uint32_t g_word_index;
@@ -52,6 +55,11 @@ static void finish_sector(void) {
 uint8_t ata_test_inb(uint16_t port) {
     if (port == 0x1F7U || port == 0x3F6U) {
         if (!g_present || g_selected_device != 0) return 0;
+        if (g_flush_busy_polls) {
+            --g_flush_busy_polls;
+            if (!g_flush_busy_polls) g_status = ATA_READY;
+            return ATA_BUSY;
+        }
         return g_status;
     }
     return 0;
@@ -110,6 +118,8 @@ void ata_test_outb(uint16_t port, uint8_t value) {
         } else if (value == 0xE7U) {
             ++g_flush_count;
             g_status = ATA_READY;
+            g_flush_busy_polls = g_next_flush_busy_polls;
+            g_next_flush_busy_polls = 0;
         } else {
             g_status = ATA_READY | ATA_ERROR;
         }
@@ -194,7 +204,10 @@ int main(void) {
     /* Bulk writes defer the potentially slow cache flush until the transaction is ready. */
     REQUIRE(ata_write_sectors_unflushed(0, 20, 3, write_buffer) == ATA_STATUS_OK, 8);
     REQUIRE(g_flush_count == 1, 9);
+    /* Flushes can remain BSY longer than ordinary data phases. */
+    g_next_flush_busy_polls = 1000001U;
     REQUIRE(ata_flush_cache(0) == ATA_STATUS_OK, 10);
+    REQUIRE(g_flush_busy_polls == 0, 24);
     REQUIRE(g_flush_count == 2, 11);
     REQUIRE(ata_read_sectors(0, 20, 3, read_buffer) == ATA_STATUS_OK, 12);
     REQUIRE(bytes_equal(write_buffer, read_buffer, sizeof(read_buffer)), 13);

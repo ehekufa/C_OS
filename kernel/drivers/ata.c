@@ -39,6 +39,8 @@ extern void ata_test_io_wait(void);
 
 #define ATA_CONTROL_NIEN       0x02U
 #define ATA_POLL_LIMIT         1000000U
+/* Flushing a host-backed QEMU disk can take much longer than a data phase. */
+#define ATA_FLUSH_POLL_LIMIT   30000000U
 #define ATA_SECTORS_PER_CMD    255U
 
 struct ata_channel_ports {
@@ -63,8 +65,10 @@ static void delay_400ns(const ata_drive_t* drive) {
     (void)inb(drive->control_base);
 }
 
-static ata_status_t wait_not_busy(const ata_drive_t* drive, uint8_t* last_status) {
-    for (uint32_t spins = 0; spins < ATA_POLL_LIMIT; ++spins) {
+static ata_status_t wait_not_busy_with_limit(const ata_drive_t* drive,
+                                             uint8_t* last_status,
+                                             uint32_t poll_limit) {
+    for (uint32_t spins = 0; spins < poll_limit; ++spins) {
         uint8_t status = inb((uint16_t)(drive->io_base + ATA_REG_STATUS));
         if (status == 0 || status == 0xFFU) return ATA_STATUS_NO_DEVICE;
         if (status & ATA_SR_BSY) continue;
@@ -73,6 +77,10 @@ static ata_status_t wait_not_busy(const ata_drive_t* drive, uint8_t* last_status
         return ATA_STATUS_OK;
     }
     return ATA_STATUS_TIMEOUT;
+}
+
+static ata_status_t wait_not_busy(const ata_drive_t* drive, uint8_t* last_status) {
+    return wait_not_busy_with_limit(drive, last_status, ATA_POLL_LIMIT);
 }
 
 static ata_status_t wait_data_request(const ata_drive_t* drive) {
@@ -86,12 +94,17 @@ static ata_status_t wait_data_request(const ata_drive_t* drive) {
     return ATA_STATUS_TIMEOUT;
 }
 
-static ata_status_t wait_command_complete(const ata_drive_t* drive) {
+static ata_status_t wait_command_complete_with_limit(const ata_drive_t* drive,
+                                                     uint32_t poll_limit) {
     uint8_t status = 0;
-    ata_status_t result = wait_not_busy(drive, &status);
+    ata_status_t result = wait_not_busy_with_limit(drive, &status, poll_limit);
     if (result != ATA_STATUS_OK) return result;
     if (status & ATA_SR_DRQ) return ATA_STATUS_DEVICE_ERROR;
     return ATA_STATUS_OK;
+}
+
+static ata_status_t wait_command_complete(const ata_drive_t* drive) {
+    return wait_command_complete_with_limit(drive, ATA_POLL_LIMIT);
 }
 
 static void select_device(const ata_drive_t* drive, bool lba, uint32_t address) {
@@ -303,10 +316,11 @@ static ata_status_t flush_cache_device(const ata_drive_t* drive) {
     if (!drive || !drive->flush_cache_supported) return ATA_STATUS_OK;
 
     select_device(drive, false, 0);
-    ata_status_t result = wait_not_busy(drive, NULL);
+    ata_status_t result = wait_not_busy_with_limit(drive, NULL,
+                                                   ATA_FLUSH_POLL_LIMIT);
     if (result != ATA_STATUS_OK) return result;
     outb((uint16_t)(drive->io_base + ATA_REG_COMMAND), ATA_CMD_FLUSH_CACHE);
-    return wait_command_complete(drive);
+    return wait_command_complete_with_limit(drive, ATA_FLUSH_POLL_LIMIT);
 }
 
 ata_status_t ata_flush_cache(int drive_index) {
