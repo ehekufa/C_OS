@@ -82,6 +82,16 @@ ata_status_t ata_write_sectors(int drive_index, uint32_t lba, uint32_t count,
     return ATA_STATUS_OK;
 }
 
+ata_status_t ata_write_sectors_unflushed(int drive_index, uint32_t lba,
+                                         uint32_t count, const void* buffer) {
+    return ata_write_sectors(drive_index, lba, count, buffer);
+}
+
+ata_status_t ata_flush_cache(int drive_index) {
+    return !g_device_present || drive_index != 0
+        ? ATA_STATUS_NO_DEVICE : ATA_STATUS_OK;
+}
+
 const char* ata_status_string(ata_status_t status) {
     return status == ATA_STATUS_OK ? "ok" : "mock ATA error";
 }

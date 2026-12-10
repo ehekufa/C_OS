@@ -15,6 +15,7 @@ static uint8_t g_selected_device;
 static uint8_t g_registers[8];
 static uint8_t g_status;
 static uint8_t g_command;
+static uint32_t g_flush_count;
 static uint32_t g_current_lba;
 static uint32_t g_sectors_left;
 static uint32_t g_word_index;
@@ -107,6 +108,7 @@ void ata_test_outb(uint16_t port, uint8_t value) {
                 g_status = ATA_READY | ATA_DRQ;
             }
         } else if (value == 0xE7U) {
+            ++g_flush_count;
             g_status = ATA_READY;
         } else {
             g_status = ATA_READY | ATA_ERROR;
@@ -184,24 +186,34 @@ int main(void) {
         fprintf(stderr, "ATA write status: %s\\n", ata_status_string(write_status));
         return 4;
     }
+    REQUIRE(g_flush_count == 1, 5);
     bytes_set(read_buffer, 0, sizeof(read_buffer));
-    REQUIRE(ata_read_sectors(0, 17, 3, read_buffer) == ATA_STATUS_OK, 5);
-    REQUIRE(bytes_equal(write_buffer, read_buffer, sizeof(read_buffer)), 6);
+    REQUIRE(ata_read_sectors(0, 17, 3, read_buffer) == ATA_STATUS_OK, 6);
+    REQUIRE(bytes_equal(write_buffer, read_buffer, sizeof(read_buffer)), 7);
+
+    /* Bulk writes defer the potentially slow cache flush until the transaction is ready. */
+    REQUIRE(ata_write_sectors_unflushed(0, 20, 3, write_buffer) == ATA_STATUS_OK, 8);
+    REQUIRE(g_flush_count == 1, 9);
+    REQUIRE(ata_flush_cache(0) == ATA_STATUS_OK, 10);
+    REQUIRE(g_flush_count == 2, 11);
+    REQUIRE(ata_read_sectors(0, 20, 3, read_buffer) == ATA_STATUS_OK, 12);
+    REQUIRE(bytes_equal(write_buffer, read_buffer, sizeof(read_buffer)), 13);
 
     /* The public API splits a 256-sector transfer into legal LBA28 commands. */
-    REQUIRE(ata_write_sectors(0, 100, 256, large_write) == ATA_STATUS_OK, 7);
-    REQUIRE(ata_read_sectors(0, 100, 256, large_read) == ATA_STATUS_OK, 8);
-    REQUIRE(bytes_equal(large_write, large_read, sizeof(large_write)), 9);
-    REQUIRE(ata_read_sectors(0, TEST_DISK_SECTORS, 1, read_buffer) == ATA_STATUS_OUT_OF_RANGE, 10);
-    REQUIRE(ata_read_sectors(0, 0, 0, read_buffer) == ATA_STATUS_INVALID_ARGUMENT, 11);
-    REQUIRE(ata_write_sectors(0, 0, 1, NULL) == ATA_STATUS_INVALID_ARGUMENT, 12);
+    REQUIRE(ata_write_sectors(0, 100, 256, large_write) == ATA_STATUS_OK, 14);
+    REQUIRE(g_flush_count == 3, 15);
+    REQUIRE(ata_read_sectors(0, 100, 256, large_read) == ATA_STATUS_OK, 16);
+    REQUIRE(bytes_equal(large_write, large_read, sizeof(large_write)), 17);
+    REQUIRE(ata_read_sectors(0, TEST_DISK_SECTORS, 1, read_buffer) == ATA_STATUS_OUT_OF_RANGE, 18);
+    REQUIRE(ata_read_sectors(0, 0, 0, read_buffer) == ATA_STATUS_INVALID_ARGUMENT, 19);
+    REQUIRE(ata_write_sectors(0, 0, 1, NULL) == ATA_STATUS_INVALID_ARGUMENT, 20);
 
     g_fail_next_command = true;
-    REQUIRE(ata_read_sectors(0, 1, 1, read_buffer) == ATA_STATUS_DEVICE_ERROR, 13);
+    REQUIRE(ata_read_sectors(0, 1, 1, read_buffer) == ATA_STATUS_DEVICE_ERROR, 21);
 
     g_present = false;
     ata_init();
-    REQUIRE(ata_get_drive_count() == 0, 14);
-    REQUIRE(ata_read_sectors(0, 0, 1, read_buffer) == ATA_STATUS_NO_DEVICE, 15);
+    REQUIRE(ata_get_drive_count() == 0, 22);
+    REQUIRE(ata_read_sectors(0, 0, 1, read_buffer) == ATA_STATUS_NO_DEVICE, 23);
     return 0;
 }

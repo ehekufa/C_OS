@@ -398,7 +398,8 @@ bool system_install_begin(int drive_index, system_install_arch_t arch) {
     return true;
 }
 
-static bool write_and_verify(uint32_t lba, uint32_t count, uint32_t image_offset) {
+static bool write_and_verify(uint32_t lba, uint32_t count, uint32_t image_offset,
+                             bool flush_after_write) {
     if (!g_io_buffer || !count || count > INSTALL_SCAN_CHUNK_SECTORS ||
         image_offset > g_image_size || count * INSTALL_SECTOR_BYTES > g_image_size - image_offset) {
         report_write_failure("invalid-request", lba, false, ATA_STATUS_OK);
@@ -419,7 +420,9 @@ static bool write_and_verify(uint32_t lba, uint32_t count, uint32_t image_offset
     }
     memcpy(g_io_buffer, g_image + image_offset, bytes);
     patch_architecture_defaults(image_offset, bytes);
-    status = ata_write_sectors(g_drive_index, lba, count, g_io_buffer);
+    status = flush_after_write
+        ? ata_write_sectors(g_drive_index, lba, count, g_io_buffer)
+        : ata_write_sectors_unflushed(g_drive_index, lba, count, g_io_buffer);
     if (status != ATA_STATUS_OK) {
         report_write_failure("write-command-failed", lba, true, status);
         return false;
@@ -450,7 +453,7 @@ void system_install_write_step(void) {
         uint32_t count = remaining > INSTALL_SCAN_CHUNK_SECTORS
             ? INSTALL_SCAN_CHUNK_SECTORS : remaining;
         uint32_t image_offset = g_write_next_lba * INSTALL_SECTOR_BYTES;
-        if (!write_and_verify(g_write_next_lba, count, image_offset)) {
+        if (!write_and_verify(g_write_next_lba, count, image_offset, false)) {
             set_error(SYSTEM_INSTALL_FAILED);
             return;
         }
@@ -461,8 +464,16 @@ void system_install_write_step(void) {
         return;
     }
 
+    /* Persist the verified image before publishing its boot sector. */
+    ata_status_t flush_status = ata_flush_cache(g_drive_index);
+    if (flush_status != ATA_STATUS_OK) {
+        report_write_failure("flush-before-boot-failed", 0, true, flush_status);
+        set_error(SYSTEM_INSTALL_FAILED);
+        return;
+    }
+
     /* Make the boot sector visible only after every other sector verified. */
-    if (!write_and_verify(0, 1, 0)) {
+    if (!write_and_verify(0, 1, 0, true)) {
         set_error(SYSTEM_INSTALL_FAILED);
         return;
     }

@@ -623,8 +623,11 @@ extern "C" void kmain(uint32_t mb_magic, uint32_t mb_addr) {
         vectras_boot_test_report("installed-system-detected");
     }
     vectras_boot_test_report("storage-ready");
-#ifdef STORAGE_BOOT_TEST
+#if defined(STORAGE_BOOT_TEST) || defined(VECTRAS_BOOT_TEST)
+    /* Test boots need a stable view of blank-disk persistence before setup. */
     while (storage_get_state() == STORAGE_STATE_SCANNING) storage_poll();
+#endif
+#ifdef STORAGE_BOOT_TEST
     storage_boot_self_test();
 #endif
 

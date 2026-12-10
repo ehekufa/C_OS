@@ -22,6 +22,8 @@ static uint32_t g_disk_sectors = COS_INSTALL_MIN_DISK_SECTORS;
 static uint64_t g_disk_capacity = COS_INSTALL_MIN_DISK_SECTORS;
 static uint32_t g_write_count;
 static uint32_t g_last_write_lba;
+static uint32_t g_flush_count;
+static bool g_boot_write_after_flush;
 static ata_drive_t g_fake_drive = {
     0x1F0U, 0x3F6U, 0, 0, COS_INSTALL_MIN_DISK_SECTORS, true,
     "Install test disk", COS_INSTALL_MIN_DISK_SECTORS
@@ -67,6 +69,18 @@ ata_status_t ata_write_sectors(int drive_index, uint32_t lba, uint32_t count,
            (size_t)count * ATA_SECTOR_SIZE);
     ++g_write_count;
     g_last_write_lba = lba;
+    if (lba == 0U) g_boot_write_after_flush = g_flush_count != 0;
+    return ATA_STATUS_OK;
+}
+
+ata_status_t ata_write_sectors_unflushed(int drive_index, uint32_t lba,
+                                         uint32_t count, const void* buffer) {
+    return ata_write_sectors(drive_index, lba, count, buffer);
+}
+
+ata_status_t ata_flush_cache(int drive_index) {
+    if (drive_index != 0 || !g_disk) return ATA_STATUS_NO_DEVICE;
+    ++g_flush_count;
     return ATA_STATUS_OK;
 }
 
@@ -174,6 +188,7 @@ int main(void) {
     REQUIRE(system_install_get_state() == SYSTEM_INSTALL_COMPLETE, 18);
     REQUIRE(system_install_get_progress() == 100U, 19);
     REQUIRE(g_last_write_lba == 0U, 20); /* The boot sector is the final write. */
+    REQUIRE(g_flush_count == 1U && g_boot_write_after_flush, 37);
     REQUIRE(g_disk[TEST_DEFAULT_VALUE_OFFSET] == '1', 21);
     REQUIRE(g_disk[TEST_SECOND_DEFAULT_VALUE_OFFSET] == '1', 33);
     REQUIRE(g_disk[TEST_BOUNDARY_DEFAULT_VALUE_OFFSET] == '1', 35);

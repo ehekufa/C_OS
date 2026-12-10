@@ -42,8 +42,13 @@ const char* ata_status_string(ata_status_t status);
 /* Polled, single-threaded ATA PIO; buffers contain count * 512 exact bytes. */
 ata_status_t ata_read_sectors(int drive_index, uint32_t lba, uint32_t count,
                               void* buffer);
+/* Flushes the device cache after the transfer when the drive supports it. */
 ata_status_t ata_write_sectors(int drive_index, uint32_t lba, uint32_t count,
                                const void* buffer);
+/* Bulk-write variant; caller must call ata_flush_cache before relying on persistence. */
+ata_status_t ata_write_sectors_unflushed(int drive_index, uint32_t lba, uint32_t count,
+                                         const void* buffer);
+ata_status_t ata_flush_cache(int drive_index);
 
 #ifdef __cplusplus
 }

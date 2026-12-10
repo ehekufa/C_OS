@@ -299,8 +299,29 @@ ata_status_t ata_read_sectors(int drive_index, uint32_t lba, uint32_t count,
     return result;
 }
 
-ata_status_t ata_write_sectors(int drive_index, uint32_t lba, uint32_t count,
-                               const void* buffer) {
+static ata_status_t flush_cache_device(const ata_drive_t* drive) {
+    if (!drive || !drive->flush_cache_supported) return ATA_STATUS_OK;
+
+    select_device(drive, false, 0);
+    ata_status_t result = wait_not_busy(drive, NULL);
+    if (result != ATA_STATUS_OK) return result;
+    outb((uint16_t)(drive->io_base + ATA_REG_COMMAND), ATA_CMD_FLUSH_CACHE);
+    return wait_command_complete(drive);
+}
+
+ata_status_t ata_flush_cache(int drive_index) {
+    if (!g_initialized) return ATA_STATUS_NO_DEVICE;
+    if (drive_index < 0 || drive_index >= g_drive_count) return ATA_STATUS_NO_DEVICE;
+    const ata_drive_t* drive = &g_drives[drive_index];
+    ata_status_t result = begin_request(drive);
+    if (result != ATA_STATUS_OK) return result;
+    result = flush_cache_device(drive);
+    end_request();
+    return result;
+}
+
+static ata_status_t write_sectors(int drive_index, uint32_t lba, uint32_t count,
+                                  const void* buffer, bool flush_after) {
     const ata_drive_t* drive = NULL;
     ata_status_t result = validate_request(drive_index, lba, count, &drive);
     if (result != ATA_STATUS_OK) return result;
@@ -335,17 +356,21 @@ ata_status_t ata_write_sectors(int drive_index, uint32_t lba, uint32_t count,
         remaining -= chunk;
     }
 
-    if (result == ATA_STATUS_OK && drive->flush_cache_supported) {
-        select_device(drive, false, 0);
-        result = wait_not_busy(drive, NULL);
-        if (result == ATA_STATUS_OK) {
-            outb((uint16_t)(drive->io_base + ATA_REG_COMMAND), ATA_CMD_FLUSH_CACHE);
-            result = wait_command_complete(drive);
-        }
-    }
+    if (result == ATA_STATUS_OK && flush_after)
+        result = flush_cache_device(drive);
 
     end_request();
     return result;
+}
+
+ata_status_t ata_write_sectors(int drive_index, uint32_t lba, uint32_t count,
+                               const void* buffer) {
+    return write_sectors(drive_index, lba, count, buffer, true);
+}
+
+ata_status_t ata_write_sectors_unflushed(int drive_index, uint32_t lba, uint32_t count,
+                                         const void* buffer) {
+    return write_sectors(drive_index, lba, count, buffer, false);
 }
 
 const char* ata_status_string(ata_status_t status) {
