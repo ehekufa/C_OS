@@ -23,7 +23,7 @@ CONFIG_NAME = "rom-data.json"
 def vectras_rom_config() -> dict[str, object]:
     """Return the Vectras Community DataMainRoms-compatible config."""
     return {
-        "title": "C_OS 25.10",
+        "title": "C_OS 1.0",
         "icon": "",
         "machine": 1,            # i440FX / QEMU `pc` in Vectras Community.
         "cpu": 2,                # qemu32 in the x86 CPU selector.
@@ -54,7 +54,7 @@ def vectras_rom_config() -> dict[str, object]:
         "qemu": "",
         "arch": "i386",
         "author": "C_OS",
-        "desc": "C_OS 25.10 x86 boot media with a blank 64 MiB IDE data disk.",
+        "desc": "C_OS 1.0 x86 boot media with a blank 64 MiB IDE data disk.",
         # Vectras Community currently checks for this field's presence on import.
         "versioncode": 157,
     }

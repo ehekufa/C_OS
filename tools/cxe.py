@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Create, inspect, verify, and extract C_OS .cxe application containers.
 
-CXE v2 adds explicit target-runtime metadata while remaining a transport/container format.
-APK and PE/EXE payloads are preserved byte-for-byte; this tool does not translate or execute them.
+CXE v2 adds explicit target-runtime metadata. APK/EXE payloads stay wrapped-only;
+a .bin is an explicitly selected flat i386 C_OS image, copied byte-for-byte.
+This tool does not validate or execute machine code.
 """
 from __future__ import annotations
 
@@ -27,11 +28,14 @@ COPY_CHUNK_SIZE = 1024 * 1024
 SUPPORTED_TYPES = {
     ".apk": "android",
     ".exe": "windows",
+    ".bin": "native-i386",
 }
 RUNTIME_IDS = {
     "android": "android-apk",
     "windows": "windows-exe",
+    "native-i386": "c_os-cpl3",
 }
+NATIVE_I386_MAX_BYTES = 1024 * 1024
 
 
 class CxeError(Exception):
@@ -76,7 +80,11 @@ def _source_metadata(source: Path, name: Optional[str]) -> Tuple[str, str, str]:
 
 def pack_file(source_path: Path, output_path: Optional[Path] = None,
               app_name: Optional[str] = None) -> Tuple[Path, Dict[str, object]]:
-    """Wrap an APK or EXE in a CXE v2 container without modifying its bytes."""
+    """Wrap an APK, EXE, or flat i386 .bin image in CXE v2 without changing its bytes.
+
+    A .bin is explicitly routed as C_OS native code; packaging does not validate
+    machine instructions, and the kernel currently assumes entry offset zero.
+    """
     source = Path(source_path)
     if not source.is_file():
         raise CxeError(f"input file does not exist or is not a regular file: {source}")
@@ -89,6 +97,9 @@ def pack_file(source_path: Path, output_path: Optional[Path] = None,
         raise CxeError("input and output paths must be different")
 
     payload_size, payload_digest = _sha256_file(source)
+    if platform == "native-i386" and not 1 <= payload_size <= NATIVE_I386_MAX_BYTES:
+        raise CxeError("flat native-i386 images must be between 1 byte and 1 MiB")
+    is_native = platform == "native-i386"
     manifest: Dict[str, object] = {
         "format": "cxe",
         "version": VERSION,
@@ -103,8 +114,8 @@ def pack_file(source_path: Path, output_path: Optional[Path] = None,
         "execution": {
             "target": platform,
             "runtime": RUNTIME_IDS[platform],
-            "architecture": "declared-by-payload",
-            "state": "wrapped-only",
+            "architecture": "i386" if is_native else "declared-by-payload",
+            "state": "sandboxed" if is_native else "wrapped-only",
         },
     }
     manifest_bytes = json.dumps(
@@ -215,11 +226,15 @@ def _read_manifest(package_path: Path) -> Tuple[Dict[str, object], int, int, byt
             raise CxeError("CXE v2 manifest is missing its execution target")
         if execution.get("target") != platform or execution.get("runtime") != RUNTIME_IDS[platform]:
             raise CxeError("manifest runtime does not match the source platform")
-        if (not isinstance(execution.get("architecture"), str)
-                or not execution["architecture"].strip()
-                or not isinstance(execution.get("state"), str)
-                or not execution["state"].strip()):
-            raise CxeError("manifest contains invalid runtime metadata")
+        architecture = execution.get("architecture")
+        state = execution.get("state")
+        if not isinstance(architecture, str) or not architecture.strip():
+            raise CxeError("manifest contains invalid runtime architecture")
+        if platform == "native-i386":
+            if architecture != "i386" or state != "sandboxed":
+                raise CxeError("native-i386 packages require i386 architecture and sandboxed state")
+        elif state != "wrapped-only":
+            raise CxeError("foreign APK/EXE packages must remain wrapped-only")
     if (not isinstance(source_name, str) or not source_name or "\0" in source_name
             or "/" in source_name or "\\" in source_name or source_name in (".", "..")):
         raise CxeError("manifest contains an invalid source filename")
@@ -297,7 +312,10 @@ def _cmd_convert(args: argparse.Namespace) -> int:
     application = manifest["application"]
     assert isinstance(application, dict)
     print(f"Created {output} ({application['payload_size']} payload bytes; {application['source_platform']} {application['source_extension']})")
-    print("The original binary is preserved; this is packaging, not a compatibility translation.")
+    if application["source_platform"] == "native-i386":
+        print("Flat C_OS i386 code is packaged unchanged (entry offset 0); instructions are not validated.")
+    else:
+        print("The original binary is preserved; this is packaging, not a compatibility translation.")
     return 0
 
 
@@ -316,12 +334,12 @@ def _cmd_extract(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Pack and verify C_OS .cxe application containers (APK/EXE payloads are not translated)."
+        description="Pack and verify C_OS .cxe containers (APK/EXE payloads are not translated; .bin means flat i386 C_OS code)."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    convert = subparsers.add_parser("convert", aliases=["pack"], help="wrap an .apk or .exe file as .cxe")
-    convert.add_argument("input", type=Path, help="source .apk or .exe")
+    convert = subparsers.add_parser("convert", aliases=["pack"], help="wrap .apk/.exe or flat i386 .bin as .cxe")
+    convert.add_argument("input", type=Path, help="source .apk, .exe, or flat native-i386 .bin")
     convert.add_argument("-o", "--output", type=Path, help="output .cxe path (default: input name with .cxe)")
     convert.add_argument("--name", help="display name stored in the manifest")
     convert.set_defaults(func=_cmd_convert)
@@ -330,7 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("package", type=Path)
     inspect.set_defaults(func=_cmd_inspect)
 
-    extract = subparsers.add_parser("extract", help="verify and restore the original APK/EXE payload")
+    extract = subparsers.add_parser("extract", help="verify and restore the original APK/EXE/flat-i386 payload")
     extract.add_argument("package", type=Path)
     extract.add_argument("-o", "--output", type=Path, help="destination (default: original filename in current directory)")
     extract.set_defaults(func=_cmd_extract)

@@ -511,7 +511,7 @@ static void render_settings() {
     lv_obj_set_style_pad_column(wprow, 10, 0);
     lv_obj_set_style_pad_row(wprow, 8, 0);
 
-    static const char* wp_names[5] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit", "C_OS Nightpaws"};
+    static const char* wp_names[5] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit", "C_OS Gradient"};
     for (int i = 0; i < 5; i++) {
         make_c_os_button(wprow, wp_names[i], (g_theme.wallpaper_idx == i) ? 0 : 1, on_set_wp_cb, (void*)(intptr_t)i);
     }
@@ -538,7 +538,7 @@ static void render_settings() {
     lv_obj_t* c3 = make_c_os_card(g_settings_root);
     char abt[320];
     snprintf(abt, sizeof(abt),
-        "C_OS 25.10 (Bare-Metal x86, No Linux Kernel)\n"
+        "C_OS 1.0 (Bare-Metal x86, No Linux Kernel)\n"
         "GUI Engine:  LVGL v9.6.0 + TinyTTF + PlutoVG v1.3.3 SVG\n"
         "Display:     %ux%ux%u Linear Framebuffer\n"
         "Browser:     Mozilla Firefox Built-In",
@@ -585,15 +585,30 @@ static void show_binary_file_info(const vfs_node_t* node) {
         cxe_package_view_t package;
         cxe_status_t status = cxe_open(node->data, node->size, &package);
         if (status == CXE_STATUS_OK) {
-            snprintf(message, sizeof(message),
-                     russian
-                        ? "CXE v%u проверен: длины и SHA-256 совпадают. Запуск пока недоступен: runtime приложений ещё не реализован."
-                        : "CXE v%u verified: lengths and SHA-256 match. Launch is unavailable until an app runtime is implemented.",
-                     (unsigned)package.version);
+            cxe_execution_target_t target = CXE_TARGET_UNKNOWN;
+            status = cxe_manifest_target(&package, &target);
+            if (status != CXE_STATUS_OK) {
+                snprintf(message, sizeof(message),
+                         russian ? "Манифест CXE некорректен или target не поддерживается (код %u)."
+                                 : "CXE manifest is invalid or its target is unsupported (code %u).",
+                         (unsigned)status);
+            } else if (target == CXE_TARGET_NATIVE_I386) {
+                snprintf(message, sizeof(message),
+                         russian
+                            ? "CXE v%u: native-i386; целостность и манифест проверены. Для явного запуска используйте Terminal: run-cxe <file.cxe>. SHA-256 не является подписью издателя."
+                            : "CXE v%u: native-i386; integrity and manifest verified. To launch explicitly, use Terminal: run-cxe <file.cxe>. SHA-256 is not a publisher signature.",
+                         (unsigned)package.version);
+            } else {
+                snprintf(message, sizeof(message),
+                         russian
+                            ? "CXE v%u проверен. APK/EXE остаются wrapped-only; автоматический запуск не выполняется."
+                            : "CXE v%u verified. APK/EXE remain wrapped-only; files are never auto-launched.",
+                         (unsigned)package.version);
+            }
         } else {
             snprintf(message, sizeof(message),
-                     russian ? "Пакет CXE не прошёл проверку (код %u)."
-                             : "CXE package validation failed (code %u).",
+                     russian ? "Пакет CXE не прошёл проверку заголовка/длин/SHA-256 (код %u)."
+                             : "CXE header/length/SHA-256 validation failed (code %u).",
                      (unsigned)status);
         }
     } else {
@@ -741,7 +756,7 @@ static void on_term_cmd_cb(lv_event_t* e) {
     if (strcmp(cmd, "help") == 0) {
         term_append("Commands: help, uname, lvgl, free, ls, lspci, storage, firefox, clear\n");
     } else if (strncmp(cmd, "uname", 5) == 0) {
-        term_append("C_OS 25.10 x86_32 Bare-Metal (LVGL v9.6.0 + PlutoVG 1.3.3, No Linux)\n");
+        term_append("C_OS 1.0 x86_32 Bare-Metal (LVGL v9.6.0 + PlutoVG 1.3.3, No Linux)\n");
     } else if (strcmp(cmd, "lvgl") == 0) {
         term_append("LVGL v9.6.0 active | LV_USE_DRAW_SW=1 | LV_USE_TINY_TTF=1 | PlutoVG=1.3.3\n");
     } else if (strcmp(cmd, "free") == 0) {
@@ -808,7 +823,7 @@ void build_terminal(lv_obj_t* content_root) {
     lv_obj_set_style_text_font(g_term_log, f.mono_14, 0);
     lv_obj_set_style_text_color(g_term_log, lv_color_hex(0xE6E0F8), 0);
     lv_textarea_set_text(g_term_log,
-        "C_OS 25.10 Bare-Metal Shell (LVGL v9.6.0 + TinyTTF Ubuntu Mono)\n"
+        "C_OS 1.0 Bare-Metal Shell (LVGL v9.6.0 + TinyTTF Ubuntu Mono)\n"
         "Type 'help', 'lvgl', 'lspci', 'ls', 'free', or 'firefox' and press Enter.\n\n");
 
     g_term_in = lv_textarea_create(content_root);

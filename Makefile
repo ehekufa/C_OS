@@ -1,4 +1,4 @@
-# C_OS 25.10 "Questing Quokka" — Bare-Metal x86 Build System
+# C_OS 1.0 — Bare-Metal x86 Build System
 # Assembly (.S) + Bare-Metal Kernel (.c/.cpp) + native framebuffer GUI
 
 CC      := gcc
@@ -68,7 +68,7 @@ ARCH_GRUB_CFG := iso/boot/grub/grub.cfg
 ARCH_QEMU := qemu-system-i386
 GUI_FP_FLAGS := -mno-sse -mno-sse2 -mno-mmx -m80387 -mfpmath=387
 ARCH_ASM_SRCS := $(wildcard boot/*.S) $(wildcard kernel/core/*.S) \
-                 gui/src/start_logo.S gui/src/cos_wallpaper.S gui/src/cos_furline_wallpaper.S \
+                 gui/src/start_logo.S gui/src/cos_wallpaper.S \
                  gui/src/cos_icons.S gui/src/cos_ui_sprites.S
 ARCH_KRN_C_SRCS := $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)
 else ifeq ($(ARCH),x86_64)
@@ -81,7 +81,7 @@ ARCH_QEMU := qemu-system-x86_64
 GUI_FP_FLAGS := -msse2 -mno-mmx -m80387 -mfpmath=387
 ARCH_ASM_SRCS := arch/x86_64/boot.S boot/fonts.S arch/x86_64/gdt_flush.S \
                  arch/x86_64/interrupt.S $(wildcard kernel/core/*.S) \
-                 gui/src/start_logo.S gui/src/cos_wallpaper.S gui/src/cos_furline_wallpaper.S \
+                 gui/src/start_logo.S gui/src/cos_wallpaper.S \
                  gui/src/cos_icons.S gui/src/cos_ui_sprites.S
 ARCH_KRN_C_SRCS := $(filter-out kernel/core/gdt.c kernel/core/idt.c kernel/core/paging.c,\
                        $(wildcard kernel/core/*.c) $(wildcard kernel/drivers/*.c)) \
@@ -299,7 +299,6 @@ $(CSS_GENERATED_HEADER): gui/styles/desktop.css tools/embed_css.py
 $(BUILD_DIR)/gui/src/cos_css.o: $(CSS_GENERATED_HEADER)
 
 $(BUILD_DIR)/gui/src/cos_wallpaper.o: gui/assets/runtime/cos_wallpaper.rgb565
-$(BUILD_DIR)/gui/src/cos_furline_wallpaper.o: gui/assets/runtime/cos_furline_wallpaper.rgb565
 $(BUILD_DIR)/gui/src/start_logo.o: gui/assets/runtime/icons/c_os_logo_32.rgba
 $(BUILD_DIR)/gui/src/cos_icons.o: gui/assets/runtime/cos_app_icons.rgba
 $(BUILD_DIR)/gui/src/cos_ui_sprites.o: gui/assets/runtime/cos_ui_sprites.rgba
@@ -505,8 +504,12 @@ test-paging-x86_64:
 
 test-process:
 	@mkdir -p $(BUILD_DIR)/tests
-	$(CC) -std=c11 -O2 -Wall -Wextra -DPROCESS_TEST -Ikernel/include \
-		tests/process_test.c kernel/core/process.c kernel/core/pe.c \
+	$(CC) -std=c11 -O2 -Wall -Wextra $(MBEDTLS_CONFIG) -DPROCESS_TEST \
+		-Ikernel/include \
+		-Ithird_party/mbedtls/include -Ithird_party/mbedtls/library \
+		tests/process_test.c kernel/core/process.c kernel/core/pe.c kernel/core/cxe.c \
+		third_party/mbedtls/library/sha256.c \
+		third_party/mbedtls/library/platform_util.c \
 		-o $(BUILD_DIR)/tests/process_test
 	$(BUILD_DIR)/tests/process_test
 

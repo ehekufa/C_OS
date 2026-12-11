@@ -452,6 +452,35 @@ static bool process_write_file(uint32_t handle, uint32_t buffer_address,
     return success;
 }
 
+static int32_t process_sys_write(uint32_t handle, uint32_t buffer_address,
+                                 uint32_t byte_count) {
+    uint8_t chunk[PROCESS_CONSOLE_WRITE_CHUNK_BYTES];
+    uint32_t bytes_written = 0;
+
+    if (!current_process->console_write) return -(int32_t)PROCESS_SYSCALL_ENOSYS;
+    if (handle != PROCESS_CONSOLE_STDOUT_HANDLE &&
+        handle != PROCESS_CONSOLE_STDERR_HANDLE) return -(int32_t)PROCESS_ERR_EBADF;
+    if (byte_count > PROCESS_CONSOLE_WRITE_MAX_BYTES) return -(int32_t)PROCESS_ERR_EINVAL;
+    if (byte_count == 0) return 0;
+    if (!process_user_range_valid(buffer_address, byte_count, false))
+        return -(int32_t)PROCESS_ERR_EFAULT;
+
+    while (bytes_written < byte_count) {
+        uint32_t amount = byte_count - bytes_written;
+        if (amount > PROCESS_CONSOLE_WRITE_CHUNK_BYTES)
+            amount = PROCESS_CONSOLE_WRITE_CHUNK_BYTES;
+        if (!process_copy_from_user(buffer_address + bytes_written, chunk, amount)) {
+            return bytes_written ? (int32_t)bytes_written : -(int32_t)PROCESS_ERR_EFAULT;
+        }
+        if (!current_process->console_write(handle, chunk, amount,
+                                             current_process->console_write_context)) {
+            return bytes_written ? (int32_t)bytes_written : -(int32_t)PROCESS_ERR_EIO;
+        }
+        bytes_written += amount;
+    }
+    return (int32_t)bytes_written;
+}
+
 void process_handle_user_trap(registers_t* regs) {
     if (!regs || !process_is_running()) halt_on_invalid_user_trap();
 
@@ -482,6 +511,12 @@ void process_handle_user_trap(registers_t* regs) {
                     (uint32_t)regs->ecx, (uint32_t)regs->edx,
                     (uint32_t)regs->esi, (uint32_t)regs->edi) ? 1U : 0U;
             }
+            return;
+        }
+        if (regs->eax == PROCESS_SYSCALL_WRITE) {
+            regs->eax = (uint32_t)process_sys_write((uint32_t)regs->ebx,
+                                                     (uint32_t)regs->ecx,
+                                                     (uint32_t)regs->edx);
             return;
         }
 
@@ -690,6 +725,15 @@ static bool process_run_native_internal(const void* image, uint32_t image_size,
 bool process_run_native(const void* image, uint32_t image_size, uint32_t entry_offset,
                         process_result_t* result) {
     return process_run_native_internal(image, image_size, entry_offset, NULL, NULL, result);
+}
+
+bool process_run_native_with_output(const void* image, uint32_t image_size,
+                                    uint32_t entry_offset,
+                                    process_console_write_fn output,
+                                    void* output_context,
+                                    process_result_t* result) {
+    return process_run_native_internal(image, image_size, entry_offset, output,
+                                       output_context, result);
 }
 
 bool process_run_pe32_console_with_output(const void* file, uint32_t file_size,

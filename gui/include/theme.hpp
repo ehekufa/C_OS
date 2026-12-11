@@ -58,7 +58,7 @@ static inline const AccentPalette& get_accent_palette(int idx) {
         /* Graphite */
         { 0xFF4D505DU, 0xFFFFFFFFU, 0xFFE2E2ECU, 0xFF1D1F29U, 0xFFE2E2E7U, 0xFF25252BU,
           0xFFC4C5D2U, 0xFF242532U, 0xFF3A3B49U, 0xFFE4E4F0U, 0xFF393941U, 0xFFE8E8EDU },
-        /* Furline cyan, tuned for the plum C_OS Nightpaws appearance */
+        /* Optional cyan accent in the C_OS 1.0 palette */
         { 0xFF17646AU, 0xFFFFFFFFU, 0xFFD8F6F3U, 0xFF173A3DU, 0xFFD6F1EFU, 0xFF203B3DU,
           0xFF7FF0F0U, 0xFF150B11U, 0xFF315456U, 0xFFFFECECU, 0xFF3B2B35U, 0xFFFFECECU }
     };
@@ -94,7 +94,7 @@ struct SystemTheme {
         return dark_mode ? palette.dark_on_accent_tint : palette.light_on_accent_tint;
     }
     uint32_t secondary_color() const {
-        return dark_mode ? 0xFFD8BCC6U : 0xFF70535FU;
+        return dark_mode ? 0xFFC7C2CEU : 0xFF65606BU;
     }
     uint32_t selection() const {
         const AccentPalette& palette = get_accent_palette(accent_idx);
@@ -105,17 +105,17 @@ struct SystemTheme {
         return dark_mode ? palette.dark_on_selection : palette.light_on_selection;
     }
     uint32_t tertiary_color() const {
-        return dark_mode ? 0xFFFF8CBEU : 0xFF8F3C5AU;
+        return dark_mode ? 0xFFFFB088U : 0xFFB95F2AU;
     }
-    uint32_t surface_color() const             { return dark_mode ? 0xFF150B11U : 0xFFFFF8F5U; }
-    uint32_t surface_raised() const             { return dark_mode ? 0xFF1E1218U : 0xFFF9E9EDU; }
-    uint32_t surface_high() const               { return dark_mode ? 0xFF2B1A24U : 0xFFF1D9E1U; }
-    uint32_t surface_highest() const            { return dark_mode ? 0xFF4A2F3AU : 0xFFE8C2CFU; }
-    uint32_t text_color() const                 { return dark_mode ? 0xFFFFECECU : 0xFF28151CU; }
-    uint32_t muted_text() const                 { return dark_mode ? 0xFFC8AAB4U : 0xFF75545FU; }
-    uint32_t outline() const                    { return dark_mode ? 0xFFA77C89U : 0xFFD0B1BBU; }
-    uint32_t outline_soft() const               { return dark_mode ? 0xFF593743U : 0xFFE1C9D0U; }
-    uint32_t error_color() const                { return dark_mode ? 0xFFFF8891U : 0xFFB3261EU; }
+    uint32_t surface_color() const             { return dark_mode ? 0xFF19181EU : 0xFFFFFFFFU; }
+    uint32_t surface_raised() const             { return dark_mode ? 0xFF24232BU : 0xFFF9F8FCU; }
+    uint32_t surface_high() const               { return dark_mode ? 0xFF302F38U : 0xFFF1EFF5U; }
+    uint32_t surface_highest() const            { return dark_mode ? 0xFF403E49U : 0xFFE7E4ECU; }
+    uint32_t text_color() const                 { return dark_mode ? 0xFFF5F3F7U : 0xFF211E25U; }
+    uint32_t muted_text() const                 { return dark_mode ? 0xFFC1BDC7U : 0xFF66616BU; }
+    uint32_t outline() const                    { return dark_mode ? 0xFF8B8592U : 0xFF77717CU; }
+    uint32_t outline_soft() const               { return dark_mode ? 0xFF4D4A54U : 0xFFD8D5DEU; }
+    uint32_t error_color() const                { return dark_mode ? 0xFFFF8A91U : 0xFFB3261EU; }
 
     uint32_t accent_swatch(int idx) const {
         return get_accent_palette(idx).light_accent;

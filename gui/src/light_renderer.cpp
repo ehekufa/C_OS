@@ -32,6 +32,7 @@ using namespace cos_gfx;
 namespace {
 
 static constexpr int DIRTY_MAX = 24;
+static constexpr int CLIP_STACK_MAX = 8;
 static constexpr int GLYPH_CACHE_MAX = 256;
 static constexpr int GLYPH_HASH_BUCKETS = 512;
 
@@ -66,10 +67,17 @@ static int g_height;
 static uint32_t g_pitch;
 static uint32_t g_bpp;
 static bool g_bgr;
+struct ClipFrame {
+    Rect rect;
+    bool enabled;
+};
+
 static Rect g_dirty[DIRTY_MAX];
 static int g_dirty_count;
 static Rect g_clip;
 static bool g_clip_enabled;
+static ClipFrame g_clip_stack[CLIP_STACK_MAX];
+static int g_clip_depth;
 static FontFaceData g_fonts[3];
 static GlyphEntry g_glyphs[GLYPH_CACHE_MAX];
 static uint16_t g_glyph_buckets[GLYPH_HASH_BUCKETS];
@@ -460,6 +468,7 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
     g_bgr = bgr_layout;
     g_dirty_count = 0;
     g_clip_enabled = false;
+    g_clip_depth = 0;
     memset(g_fonts, 0, sizeof(g_fonts));
     memset(g_glyphs, 0, sizeof(g_glyphs));
     memset(g_glyph_buckets, 0, sizeof(g_glyph_buckets));
@@ -483,6 +492,23 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
 int screen_width() { return g_width; }
 int screen_height() { return g_height; }
 bool clip_intersects(Rect rect) { return intersects_visible(rect); }
+
+bool push_clip(Rect rect) {
+    if (!g_fb || g_clip_depth >= CLIP_STACK_MAX) return false;
+    g_clip_stack[g_clip_depth++] = {g_clip, g_clip_enabled};
+    rect = intersect(rect, {0, 0, g_width, g_height});
+    if (g_clip_enabled) rect = intersect(rect, g_clip);
+    g_clip = rect;
+    g_clip_enabled = true;
+    return true;
+}
+
+void pop_clip() {
+    if (g_clip_depth <= 0) return;
+    const ClipFrame previous = g_clip_stack[--g_clip_depth];
+    g_clip = previous.rect;
+    g_clip_enabled = previous.enabled;
+}
 
 void invalidate_all() {
     if (g_width <= 0 || g_height <= 0) return;
@@ -526,6 +552,7 @@ void paint_dirty(void (*draw_scene)(void*), void* userdata) {
     int count = g_dirty_count;
     for (int i = 0; i < count; ++i) pending[i] = g_dirty[i];
     g_dirty_count = 0;
+    g_clip_depth = 0;
 
     for (int i = 0; i < count; ++i) {
         Rect clip = intersect(pending[i], {0, 0, g_width, g_height});
@@ -534,6 +561,7 @@ void paint_dirty(void (*draw_scene)(void*), void* userdata) {
         g_clip_enabled = true;
         draw_scene(userdata);
     }
+    g_clip_depth = 0;
     g_clip_enabled = false;
 }
 
@@ -1213,16 +1241,16 @@ struct VectorIconPalette {
 };
 
 static const VectorIconPalette VECTOR_ICON_PALETTES[cos_gfx::ICON_COUNT] = {
-    {0x1D2534U, 0x78D9E1U, 0xE8FAFFU, 0xFF91C5U, 0x293047U}, /* start */
-    {0x2E2140U, 0xC0A5FFU, 0x90F6F3U, 0xFF8CBDU, 0x463258U}, /* showcase */
-    {0x162D3BU, 0x47CAD8U, 0xB3F9F5U, 0x5ED8EAU, 0x1B4350U}, /* browser */
-    {0x163243U, 0x5FC8EFU, 0xA7E9FCU, 0xF4D77AU, 0x25455BU}, /* files */
-    {0x39213CU, 0xF18CC7U, 0xFFD7EFU, 0xFF9BCFU, 0x532546U}, /* music */
-    {0x272541U, 0xB4A6FFU, 0xEFE9FFU, 0xB9A9FFU, 0x3A3456U}, /* editor */
-    {0x1D3733U, 0x6BE0BFU, 0xD7FFF0U, 0x78EBC8U, 0x285149U}, /* app center */
-    {0x342537U, 0xDA98E8U, 0xFFE8FEU, 0xDB9FEAU, 0x50324EU}, /* settings */
-    {0x1A2D33U, 0x72EAD4U, 0xB8FFE2U, 0x74EEC7U, 0x254441U}, /* terminal */
-    {0x1D3431U, 0x7EECACU, 0xD8FFE4U, 0x85ECB3U, 0x315445U}  /* monitor */
+    {0x2E2622U, 0xD9C3AEU, 0xF8EEE1U, 0xD98974U, 0x4B3B34U}, /* start */
+    {0x352722U, 0xE3C6AFU, 0xFFF1E3U, 0xD78870U, 0x503B32U}, /* showcase */
+    {0x322823U, 0xD6C0ABU, 0xF4E6D7U, 0xC98570U, 0x4A3932U}, /* browser */
+    {0x342923U, 0xD8C2AEU, 0xFBF0E3U, 0xB98560U, 0x514138U}, /* files */
+    {0x362725U, 0xE7C7B6U, 0xFFF0E2U, 0xD9897AU, 0x523A32U}, /* music */
+    {0x302823U, 0xDCC7B4U, 0xFFF3E6U, 0xC8806AU, 0x4B3D35U}, /* editor */
+    {0x342922U, 0xDDC4AAU, 0xFFF3E5U, 0xD98870U, 0x514034U}, /* app center */
+    {0x302722U, 0xD9BFA7U, 0xF8E9D6U, 0xD58670U, 0x4E3A31U}, /* settings */
+    {0x302723U, 0xD8C0A9U, 0xF7EADEU, 0xD3856CU, 0x4B3A32U}, /* terminal */
+    {0x2D2824U, 0xD8C3AEU, 0xF6EBDDU, 0xD2846AU, 0x4A3D35U}  /* monitor */
 };
 
 static int icon_coord(int origin, int size, float design_units) {
@@ -1460,8 +1488,15 @@ Texture2D sprite_texture(cos_gfx::SpriteId sprite) {
 }
 
 void draw_icon(cos_gfx::IconId icon, int x, int y, int size, Color tint) {
-    if (size <= 0) return;
-    (void)tint; /* C_OS icon colors are part of the vector glyph palette. */
+    if (size <= 0 || icon >= cos_gfx::ICON_COUNT) return;
+    const Texture2D texture = icon_texture(icon);
+    if (IsTextureValid(texture)) {
+        DrawTexturePro(texture, {0.0f, 0.0f, (float)texture.width,
+                                 (float)texture.height},
+                       {(float)x, (float)y, (float)size, (float)size},
+                       {0.0f, 0.0f}, 0.0f, tint);
+        return;
+    }
     draw_vector_icon(icon, x, y, size);
 }
 

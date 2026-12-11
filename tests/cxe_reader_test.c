@@ -17,6 +17,37 @@ static const char k_manifest_v2[] =
     "\"execution\":{\"architecture\":\"declared-by-payload\","
     "\"runtime\":\"android-apk\",\"state\":\"wrapped-only\","
     "\"target\":\"android\"},\"format\":\"cxe\",\"version\":2}";
+static const char k_manifest_native_i386[] =
+    "{\"application\":{\"name\":\"Native test\",\"payload_sha256\":\"c17757bb604cabdd03872423be530499d1cfdf7e35454dce9eea4f62dc7cd1a8\","
+    "\"payload_size\":23,\"source_extension\":\".bin\","
+    "\"source_file\":\"test.bin\",\"source_platform\":\"native-i386\"},"
+    "\"execution\":{\"architecture\":\"i386\",\"runtime\":\"c_os-cpl3\","
+    "\"state\":\"sandboxed\",\"target\":\"native-i386\"},"
+    "\"format\":\"cxe\",\"version\":2}";
+static const char k_manifest_native_bad_runtime[] =
+    "{\"application\":{\"name\":\"Native test\",\"payload_sha256\":\"c17757bb604cabdd03872423be530499d1cfdf7e35454dce9eea4f62dc7cd1a8\","
+    "\"payload_size\":23,\"source_extension\":\".bin\","
+    "\"source_file\":\"test.bin\",\"source_platform\":\"native-i386\"},"
+    "\"execution\":{\"architecture\":\"i386\",\"runtime\":\"linux-i386\","
+    "\"state\":\"sandboxed\",\"target\":\"native-i386\"},"
+    "\"format\":\"cxe\",\"version\":2}";
+static const char k_manifest_unsupported_linux[] =
+    "{\"application\":{\"name\":\"Linux\",\"payload_sha256\":\"c17757bb604cabdd03872423be530499d1cfdf7e35454dce9eea4f62dc7cd1a8\","
+    "\"payload_size\":23,\"source_extension\":\".elf\","
+    "\"source_file\":\"test.elf\",\"source_platform\":\"linux\"},"
+    "\"execution\":{\"architecture\":\"i386\",\"runtime\":\"linux-i386\","
+    "\"state\":\"wrapped-only\",\"target\":\"linux\"},"
+    "\"format\":\"cxe\",\"version\":2}";
+static const char k_manifest_native_wrapped_only[] =
+    "{\"application\":{\"name\":\"Native test\",\"payload_sha256\":\"c17757bb604cabdd03872423be530499d1cfdf7e35454dce9eea4f62dc7cd1a8\","
+    "\"payload_size\":23,\"source_extension\":\".bin\","
+    "\"source_file\":\"test.bin\",\"source_platform\":\"native-i386\"},"
+    "\"execution\":{\"architecture\":\"i386\",\"runtime\":\"c_os-cpl3\","
+    "\"state\":\"wrapped-only\",\"target\":\"native-i386\"},"
+    "\"format\":\"cxe\",\"version\":2}";
+static const uint8_t k_manifest_invalid_utf8[] = {
+    '{', '\"', 'f', 'o', 'r', 'm', 'a', 't', '\"', ':', '\"', 0xC0U, 0xAFU, '\"', '}'
+};
 
 static int test_sha256(const uint8_t* data, size_t size, uint8_t output[32]) {
     mbedtls_sha256_context context;
@@ -66,12 +97,55 @@ int main(void) {
     if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK) return 1;
     if (view.version != CXE_FORMAT_VERSION_V1 || view.payload_size != sizeof(k_payload) - 1U ||
         memcmp(view.payload, k_payload, view.payload_size) != 0) return 2;
+    cxe_execution_target_t target = CXE_TARGET_UNKNOWN;
+    if (cxe_manifest_target(&view, &target) != CXE_STATUS_OK ||
+        target != CXE_TARGET_ANDROID) return 11;
 
     size = make_test_package(package, CXE_FORMAT_VERSION_V2,
                              k_manifest_v2, sizeof(k_manifest_v2) - 1U);
     if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK) return 3;
     if (view.version != CXE_FORMAT_VERSION_V2 || view.manifest_size != sizeof(k_manifest_v2) - 1U ||
         memcmp(view.manifest, k_manifest_v2, view.manifest_size) != 0) return 4;
+    target = CXE_TARGET_UNKNOWN;
+    if (cxe_manifest_target(&view, &target) != CXE_STATUS_OK ||
+        target != CXE_TARGET_ANDROID) return 12;
+
+    size = make_test_package(package, CXE_FORMAT_VERSION_V2,
+                             k_manifest_native_i386, sizeof(k_manifest_native_i386) - 1U);
+    if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK) return 13;
+    target = CXE_TARGET_UNKNOWN;
+    if (cxe_manifest_target(&view, &target) != CXE_STATUS_OK ||
+        target != CXE_TARGET_NATIVE_I386) return 14;
+
+    size = make_test_package(package, CXE_FORMAT_VERSION_V2,
+                             k_manifest_native_bad_runtime,
+                             sizeof(k_manifest_native_bad_runtime) - 1U);
+    if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK ||
+        cxe_manifest_target(&view, &target) != CXE_STATUS_BAD_MANIFEST) return 15;
+
+    size = make_test_package(package, CXE_FORMAT_VERSION_V2,
+                             k_manifest_native_wrapped_only,
+                             sizeof(k_manifest_native_wrapped_only) - 1U);
+    if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK ||
+        cxe_manifest_target(&view, &target) != CXE_STATUS_BAD_MANIFEST) return 18;
+
+    size = make_test_package(package, CXE_FORMAT_VERSION_V2,
+                             k_manifest_unsupported_linux,
+                             sizeof(k_manifest_unsupported_linux) - 1U);
+    if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK ||
+        cxe_manifest_target(&view, &target) != CXE_STATUS_UNSUPPORTED_TARGET) return 16;
+
+    static const char malformed_manifest[] = "{\\\"format\\\":\\\"cxe\\\",\\\"version\\\":2";
+    size = make_test_package(package, CXE_FORMAT_VERSION_V2,
+                             malformed_manifest, sizeof(malformed_manifest) - 1U);
+    if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK ||
+        cxe_manifest_target(&view, &target) != CXE_STATUS_BAD_MANIFEST) return 17;
+
+    size = make_test_package(package, CXE_FORMAT_VERSION_V2,
+                             (const char*)k_manifest_invalid_utf8,
+                             sizeof(k_manifest_invalid_utf8));
+    if (!size || cxe_open(package, size, &view) != CXE_STATUS_OK ||
+        cxe_manifest_target(&view, &target) != CXE_STATUS_BAD_MANIFEST) return 19;
 
     memcpy(damaged, package, size);
     damaged[size - 1U] ^= 0x01U;

@@ -586,23 +586,23 @@ void vfs_init(void) {
     UNUSED(usr_dir);
 
     vfs_create_file(etc_dir, "os-release",
-        "NAME=\"C_OS Questing Quokka\"\n"
-        "VERSION=\"25.10 (C_OS Prism Edition)\"\n"
+        "NAME=\"C_OS\"\n"
+        "VERSION=\"1.0\"\n"
         "ID=cos\n"
         "KERNEL=\"C_OS Custom x86 Kernel (No Linux)\"\n"
         "ARCH=\"i686 32-bit Protected Mode\"\n"
         "LANG_STACK=\"Pure x86 Assembly + C11 + C++17\"\n");
 
-    vfs_create_file(etc_dir, "hostname", "cos-quokka\n");
+    vfs_create_file(etc_dir, "hostname", "cos-1-0\n");
 
     vfs_create_file(boot_dir, "grub.cfg",
         "set timeout=0\n"
-        "menuentry \"C_OS Desktop\" {\n"
+        "menuentry \"C_OS 1.0 Desktop\" {\n"
         "    multiboot2 /boot/kernel.elf\n"
         "}\n");
 
     vfs_create_file(user_dir, "welcome.txt",
-        "Welcome to C_OS 25.10 — Prism workspace\n"
+        "Welcome to C_OS 1.0 — Gradient workspace\n"
         "=======================================\n\n"
         "C_OS is an independent bare-metal system; it does not use the Linux kernel.\n"
         "Its native workspace is built from:\n"
@@ -624,13 +624,13 @@ void vfs_init(void) {
         "- Memory: 48 MiB coalescing kernel heap allocator\n"
         "- Graphics: 32-bpp VESA VBE / Bochs BGA double-buffered compositor\n"
         "- Input: IRQ1 PS/2 Keyboard + IRQ12 PS/2 IntelliMouse\n"
-        "- Desktop: C_OS workspace with app list, taskbar, quick settings and rose-violet-blue wallpapers\n");
+        "- Desktop: C_OS workspace with a pink-to-lavender gradient, light windows, a full-width taskbar and traffic-light controls\n");
 
     vfs_create_file(pingvin, "about_pingvinus.txt",
         "C_OS Workspace Showcase\n"
         "-----------------------\n"
-        "An original x86 desktop environment built around the C_OS orbit mark,\n"
-        "a signature rose-violet-blue palette, and a practical native app workspace.\n");
+        "An original x86 desktop environment with a pink-to-lavender C_OS Gradient,\n"
+        "flat white window surfaces, colorful controls, and native app shortcuts.\n");
 
     vfs_create_file(pingvin, "todo.txt",
         "[x] Custom GDT / IDT / PIC / PIT / RTC\n"
@@ -639,8 +639,8 @@ void vfs_init(void) {
         "[x] Settings -> Appearance live wallpaper switcher\n"
         "[x] Automated bootable ISO build via GitHub Actions\n");
 
-    vfs_create_file(music, "quokka_theme.melody",
-        "Track 01: Questing Quokka Synth Arpeggio (PC Speaker PIT Ch2)\n");
+    vfs_create_file(music, "c_os_1_0_theme.melody",
+        "Track 01: C_OS 1.0 Synth Arpeggio (PC Speaker PIT Ch2)\n");
 
     vfs_create_file(user_dir, "index.html",
         "<h1>C_OS Local Web Page (VFS Live HTML)</h1>\n"

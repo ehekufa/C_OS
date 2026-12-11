@@ -48,6 +48,18 @@ static void probe_clip(void* userdata) {
     probe->outside = cos_fb::clip_intersects({40, 40, 1, 1});
 }
 
+static void draw_nested_clipped_fill(void*) {
+    if (!cos_fb::push_clip({20, 20, 40, 40})) return;
+    cos_fb::fill_rect({0, 0, TEST_WIDTH, TEST_HEIGHT}, 0xFF0000U, 255);
+    if (cos_fb::push_clip({30, 30, 10, 10})) {
+        cos_fb::fill_rect({0, 0, TEST_WIDTH, TEST_HEIGHT}, 0xFFFFFFU, 255);
+        cos_fb::pop_clip();
+    }
+    cos_fb::fill_rect({20, 20, 10, 10}, 0x00FF00U, 255);
+    cos_fb::pop_clip();
+    cos_fb::fill_rect({10, 10, 10, 10}, 0x0000FFU, 255);
+}
+
 static void draw_test_text(void*) {
     cos_fb::draw_text(10, 10, "C_OS", 24, 0xFFFFFFU, cos_gfx::FONT_REGULAR);
 }
@@ -88,6 +100,18 @@ int main() {
     cos_fb::paint_dirty(probe_clip, &clip_probe);
     if (!expect(clip_probe.calls == 1 && clip_probe.inside && !clip_probe.outside,
                 "dirty clip intersection query returned the wrong region")) return 1;
+
+    clear_framebuffer();
+    cos_fb::invalidate({10, 10, 60, 60});
+    cos_fb::paint_dirty(draw_nested_clipped_fill, nullptr);
+    if (!expect(red_at(25, 25) == 0 && green_at(25, 25) == 255 &&
+                red_at(35, 35) == 255 && green_at(35, 35) == 255 &&
+                blue_at(35, 35) == 255 && red_at(45, 45) == 255 &&
+                green_at(45, 45) == 0 && blue_at(45, 45) == 0 &&
+                red_at(15, 15) == 0 && green_at(15, 15) == 0 &&
+                blue_at(15, 15) == 255 && red_at(9, 15) == 0,
+                "nested clips failed to intersect or restore the dirty/client clip")) return 1;
+
     const int cached_text_width = cos_fb::text_width("C_OS renderer 123", 14,
                                                      cos_gfx::FONT_REGULAR);
     if (!expect(cached_text_width > 0 &&

@@ -31,24 +31,25 @@ static bool test_builtin_theme() {
                 (theme.surface_color() & 0x00FFFFFFU),
                 "desktop background did not resolve its theme variable")) return false;
     if (!expect(cos_css::style(cos_css::WINDOW_ACTIVE).background ==
-                (theme.surface_raised() & 0x00FFFFFFU),
+                (theme.surface_color() & 0x00FFFFFFU),
                 "window background did not resolve its theme variable")) return false;
     if (!expect(cos_css::style(cos_css::WINDOW_ACTIVE).border ==
-                (theme.accent_color() & 0x00FFFFFFU),
-                "active window accent was not applied")) return false;
+                (theme.text_color() & 0x00FFFFFFU),
+                "active window did not use the high-contrast frame")) return false;
     if (!expect(cos_css::style(cos_css::WINDOW_INACTIVE).border ==
-                (theme.outline() & 0x00FFFFFFU),
-                "inactive window did not retain the neutral border")) return false;
+                (theme.text_color() & 0x00FFFFFFU),
+                "inactive window did not retain the shared frame color")) return false;
     if (!expect(cos_css::style(cos_css::WINDOW_TITLE_ACTIVE).background ==
-                (theme.accent_tint() & 0x00FFFFFFU),
-                "active title bar did not resolve the accent tint")) return false;
+                (theme.surface_color() & 0x00FFFFFFU),
+                "window title bar did not resolve the neutral surface")) return false;
     if (!expect(cos_css::style(cos_css::TASK_SLOT_ACTIVE).background ==
                 (theme.accent_tint() & 0x00FFFFFFU),
                 "active task slot style was not applied")) return false;
     if (!expect(cos_css::style(cos_css::MENU).border_radius >= 12,
                 "menu radius is missing from the CSS cache")) return false;
-    if (!expect(cos_css::style(cos_css::DOCK).shadow_alpha > 0,
-                "dock shadow was not parsed")) return false;
+    if (!expect(cos_css::style(cos_css::DOCK).border_radius == 0 &&
+                cos_css::style(cos_css::DOCK).shadow_alpha == 0,
+                "taskbar should stay edge-to-edge and flat")) return false;
     return true;
 }
 
@@ -72,11 +73,11 @@ static bool test_override_and_theme_rebuild() {
     const cos_css::Style& inactive = cos_css::style(cos_css::WINDOW_INACTIVE);
     if (!expect(active.background == 0x0C2238U && inactive.background == 0x0C2238U,
                 "base .window selector did not cascade to both window states")) return false;
-    if (!expect(active.background_alpha == 209 && inactive.background_alpha == 191,
+    if (!expect(active.background_alpha == 255 && inactive.background_alpha == 191,
                 "CSS alpha parsing or selector specificity is incorrect")) return false;
     if (!expect(active.border == 0xAABBCCU && active.border_width == 3,
                 "compound active-window selector did not override the border")) return false;
-    if (!expect(inactive.border == 0x112233U && inactive.border_width == 1,
+    if (!expect(inactive.border == 0x112233U && inactive.border_width == 4,
                 "CSS class specificity/source-order cascade is incorrect")) return false;
     if (!expect(active.border_radius == 7 && inactive.border_radius == 7,
                 "CSS pixel length did not update both window radii")) return false;
@@ -137,7 +138,7 @@ static bool test_override_limits_and_fallback() {
     if (!expect(!cos_css::init(theme, oversized, sizeof(oversized)),
                 "oversized stylesheet override was accepted")) return false;
     if (!expect(cos_css::style(cos_css::WINDOW_ACTIVE).background ==
-                (theme.surface_raised() & 0x00FFFFFFU),
+                (theme.surface_color() & 0x00FFFFFFU),
                 "oversized override did not fall back to the embedded stylesheet")) return false;
 
     static const char embedded_nul[] = {'.', 'm', 'e', 'n', 'u', ' ', '{', '\0', 'x', '}', '\0'};

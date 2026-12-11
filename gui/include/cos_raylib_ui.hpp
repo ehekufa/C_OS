@@ -120,6 +120,8 @@ inline int font_line_height(int size,
 void invalidate_all();
 void invalidate(cos_gfx::Rect rect);
 bool clip_intersects(cos_gfx::Rect rect);
+inline bool push_clip(cos_gfx::Rect rect) { return cos_fb::push_clip(rect); }
+inline void pop_clip() { cos_fb::pop_clip(); }
 void paint_dirty(void (*draw_scene)(void*), void* userdata);
 
 Texture2D icon_texture(cos_gfx::IconId icon);

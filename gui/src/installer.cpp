@@ -370,7 +370,7 @@ static void draw_setup(bool draw_background, int mouse_x, int mouse_y) {
     cos_raylib_ui::stroke_round_rect({card_x, card_y, card_w, card_h}, 8, 0xD4C7E5U, 1);
 
     cos_raylib_ui::draw_icon(cos_gfx::ICON_START, card_x + 32, card_y + 28, 42);
-    cos_raylib_ui::draw_text(card_x + 92, card_y + 27, "C_OS Setup", 23, 0x211B2FU, cos_gfx::FONT_MEDIUM);
+    cos_raylib_ui::draw_text(card_x + 92, card_y + 27, "C_OS 1.0 Setup", 23, 0x211B2FU, cos_gfx::FONT_MEDIUM);
     cos_raylib_ui::draw_text(card_x + 92, card_y + 58,
                        g_flow == INSTALL_FLOW ? tr("Предварительная Live-сборка", "Preview live build")
                                               : tr("Первоначальная настройка", "First-run setup"),
@@ -1065,7 +1065,7 @@ static void pump(bool installer) {
     if (!mode || !mode->fb_ptr) return;
     g_screen_w = (int)mode->width;
     g_screen_h = (int)mode->height;
-    InitWindow(g_screen_w, g_screen_h, installer ? "C_OS Installer" : "C_OS Welcome");
+    InitWindow(g_screen_w, g_screen_h, installer ? "C_OS 1.0 Installer" : "C_OS 1.0 Welcome");
     if (!IsWindowReady()) {
 #ifdef SYSTEM_INSTALL_BOOT_TEST
         vectras_boot_test_report("system-install-test-window-unavailable");

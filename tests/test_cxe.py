@@ -37,6 +37,57 @@ class CxeContainerTests(unittest.TestCase):
     def test_exe_round_trip_is_byte_exact(self):
         self._round_trip(".exe", b"MZ\x90\x00Windows executable\x00payload", "windows")
 
+    def test_native_i386_flat_image_round_trip(self):
+        payload = bytes((0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80))
+        source = self.root / "hello.bin"
+        package = self.root / "hello.cxe"
+        restored = self.root / "restored.bin"
+        source.write_bytes(payload)
+
+        output, manifest = pack_file(source, package)
+        self.assertEqual(output, package)
+        self.assertEqual(manifest["application"]["source_extension"], ".bin")
+        self.assertEqual(manifest["application"]["source_platform"], "native-i386")
+        self.assertEqual(manifest["execution"], {
+            "target": "native-i386",
+            "runtime": "c_os-cpl3",
+            "architecture": "i386",
+            "state": "sandboxed",
+        })
+        self.assertEqual(verify_package(package), manifest)
+        extract_file(package, restored)
+        self.assertEqual(restored.read_bytes(), payload)
+
+    def test_native_i386_image_size_is_bounded(self):
+        source = self.root / "empty.bin"
+        source.write_bytes(b"")
+        with self.assertRaisesRegex(CxeError, "between 1 byte and 1 MiB"):
+            pack_file(source, self.root / "empty.cxe")
+
+        source.write_bytes(b"x" * (1024 * 1024 + 1))
+        with self.assertRaisesRegex(CxeError, "between 1 byte and 1 MiB"):
+            pack_file(source, self.root / "oversized.cxe")
+
+    def test_native_i386_manifest_must_not_claim_wrapped_only(self):
+        source = self.root / "app.bin"
+        package = self.root / "app.cxe"
+        source.write_bytes(b"flat i386")
+        pack_file(source, package)
+
+        contents = package.read_bytes()
+        magic, version, flags, manifest_size, payload_size, _manifest_hash, payload_hash = HEADER.unpack_from(contents)
+        manifest_start = HEADER.size
+        manifest = json.loads(contents[manifest_start:manifest_start + manifest_size])
+        manifest["execution"]["state"] = "wrapped-only"
+        manifest_bytes = json.dumps(manifest, ensure_ascii=False, sort_keys=True,
+                                    separators=(",", ":")).encode("utf-8")
+        package.write_bytes(HEADER.pack(
+            magic, version, flags, len(manifest_bytes), payload_size,
+            hashlib.sha256(manifest_bytes).digest(), payload_hash,
+        ) + manifest_bytes + contents[manifest_start + manifest_size:])
+        with self.assertRaisesRegex(CxeError, "native-i386 packages require"):
+            verify_package(package)
+
     def test_reads_legacy_v1_container(self):
         payload = b"legacy APK payload"
         package = self.root / "legacy.cxe"

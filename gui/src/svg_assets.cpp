@@ -618,14 +618,14 @@ void rebuild_wallpaper(int scr_w, int scr_h, int wp_idx, bool dark_mode) {
         {0xF19ABFU, 0x9F7DAAU, 0xCE78A6U, 0x8F5B85U, 0xF5B2D0U, 0xFFF3F5U}, /* Pink Orbit */
         {0xD990CFU, 0x558BA2U, 0xA77CBDU, 0x526F94U, 0xEAB3E0U, 0xF4E7F2U}, /* Violet Lift */
         {0xD8A2F0U, 0x63889BU, 0xA978E5U, 0x527A91U, 0xF7B6DAU, 0xE7E0FFU}, /* C_OS Orbit */
-        {0xF6B6CDU, 0x7D9B9EU, 0xD07692U, 0x547C7CU, 0xFFBCD2U, 0xFFF2F2U}  /* C_OS Nightpaws */
+        {0xF38BDDU, 0xCA8EEAU, 0xCF76D7U, 0xAC78D4U, 0xF4B7EAU, 0xF8D1F1U}, /* C_OS Gradient */
     };
     static const WpPalette dark_palettes[5] = {
         {0x7F2947U, 0x1E6F78U, 0x9A3F67U, 0x2D555AU, 0xA0436DU, 0xFF8CBEU}, /* C_OS Prism */
         {0x8A2F55U, 0x4C384FU, 0x9A4A70U, 0x452F46U, 0xB64C76U, 0xFF8CBEU}, /* Pink Orbit */
         {0x65386AU, 0x2E6677U, 0x775084U, 0x354B66U, 0x904D83U, 0xD5C5FFU}, /* Violet Lift */
         {0x693C70U, 0x2D5875U, 0x754573U, 0x2B415FU, 0xB35488U, 0xF7A7D0U}, /* C_OS Orbit */
-        {0x8E3449U, 0x23747AU, 0x9A3C58U, 0x225457U, 0xC64C74U, 0x7FF0F0U}  /* C_OS Nightpaws */
+        {0x7A426FU, 0x50416FU, 0x994A7BU, 0x4C3C72U, 0xB55F9BU, 0xF3A9DFU}, /* C_OS Gradient */
     };
     const int palette_index = (wp_idx >= 0 && wp_idx < 5) ? wp_idx : 0;
     const WpPalette& p = dark_mode ? dark_palettes[palette_index]

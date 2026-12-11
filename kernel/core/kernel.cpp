@@ -35,6 +35,9 @@ extern "C" void vectras_boot_test_report(const char* event) {
 #ifdef PROCESS_BOOT_TEST
 #include "process.h"
 #include "pe.h"
+#include "cxe_format.h"
+#include "mbedtls/sha256.h"
+#include "stdio.h"
 
 extern "C" {
 extern const uint8_t process_smoke_exit_start[];
@@ -383,6 +386,149 @@ static void process_boot_pe32_console_case(void) {
     }
 }
 
+static bool process_boot_sha256(const uint8_t* bytes, size_t length,
+                                uint8_t digest[32]) {
+    mbedtls_sha256_context context;
+    mbedtls_sha256_init(&context);
+    int rc = mbedtls_sha256_starts_ret(&context, 0);
+    if (rc == 0) rc = mbedtls_sha256_update_ret(&context, bytes, length);
+    if (rc == 0) rc = mbedtls_sha256_finish_ret(&context, digest);
+    mbedtls_sha256_free(&context);
+    return rc == 0;
+}
+
+static void process_boot_digest_hex(const uint8_t digest[32], char output[65]) {
+    static const char digits[] = "0123456789abcdef";
+    for (uint32_t i = 0; i < 32U; ++i) {
+        output[i * 2U] = digits[digest[i] >> 4];
+        output[i * 2U + 1U] = digits[digest[i] & 0x0FU];
+    }
+    output[64] = '\0';
+}
+
+static bool process_boot_native_console_write(uint32_t handle, const uint8_t* bytes,
+                                               uint32_t length, void* context) {
+    static const char expected[] = "Hello CXE native!\n";
+    process_boot_console_capture_t* capture = (process_boot_console_capture_t*)context;
+    if (!capture || (!bytes && length != 0)) return false;
+    capture->calls++;
+    capture->bytes += length;
+    if (handle != PROCESS_CONSOLE_STDOUT_HANDLE ||
+        length != sizeof(expected) - 1U || memcmp(bytes, expected, sizeof(expected) - 1U) != 0)
+        capture->valid = false;
+    process_boot_serial_puts("[native-i386 stdout] ");
+    for (uint32_t i = 0; i < length; ++i) process_boot_serial_putc((char)bytes[i]);
+    process_boot_serial_puts("\r\n");
+    return true;
+}
+
+static void process_boot_cxe_native_case(void) {
+    static const uint32_t message_offset = 64U;
+    static const char message[] = "Hello CXE native!\n";
+    uint8_t payload[96];
+    uint8_t package_bytes[1024];
+    char manifest[512];
+    char payload_hash_hex[65];
+    uint8_t manifest_hash[32];
+    uint8_t payload_hash[32];
+    memset(payload, 0, sizeof(payload));
+    memset(package_bytes, 0, sizeof(package_bytes));
+
+    payload[0] = 0xB8U; /* mov eax, PROCESS_SYSCALL_WRITE */
+    process_boot_put32(payload, 1U, PROCESS_SYSCALL_WRITE);
+    payload[5] = 0xBBU; /* mov ebx, stdout */
+    process_boot_put32(payload, 6U, PROCESS_CONSOLE_STDOUT_HANDLE);
+    payload[10] = 0xB9U; /* mov ecx, pointer to the embedded message */
+    process_boot_put32(payload, 11U, PAGING_USER_BASE + message_offset);
+    payload[15] = 0xBAU; /* mov edx, message length */
+    process_boot_put32(payload, 16U, sizeof(message) - 1U);
+    payload[20] = 0xCDU; payload[21] = 0x80U; /* int 0x80: write */
+    payload[22] = 0xB8U; /* mov eax, PROCESS_SYSCALL_EXIT */
+    process_boot_put32(payload, 23U, PROCESS_SYSCALL_EXIT);
+    payload[27] = 0xBBU; /* mov ebx, exit code 7 */
+    process_boot_put32(payload, 28U, 7U);
+    payload[32] = 0xCDU; payload[33] = 0x80U; /* int 0x80: exit */
+    memcpy(payload + message_offset, message, sizeof(message) - 1U);
+    const uint32_t payload_size = message_offset + (uint32_t)sizeof(message) - 1U;
+
+    if (!process_boot_sha256(payload, payload_size, payload_hash)) {
+        process_boot_serial_puts("[CPL3] CXE native setup: SHA-256 failed\r\n");
+        process_boot_finish(false);
+    }
+    process_boot_digest_hex(payload_hash, payload_hash_hex);
+    int manifest_length = snprintf(manifest, sizeof(manifest),
+        "{\"format\":\"cxe\",\"version\":2,"
+        "\"application\":{\"name\":\"CPL3 smoke\","
+        "\"source_file\":\"smoke.bin\",\"source_extension\":\".bin\","
+        "\"source_platform\":\"native-i386\",\"payload_size\":%u,"
+        "\"payload_sha256\":\"%s\"},"
+        "\"execution\":{\"target\":\"native-i386\","
+        "\"runtime\":\"c_os-cpl3\",\"architecture\":\"i386\","
+        "\"state\":\"sandboxed\"}}",
+        payload_size, payload_hash_hex);
+    if (manifest_length <= 0 || (size_t)manifest_length >= sizeof(manifest) ||
+        !process_boot_sha256((const uint8_t*)manifest, (size_t)manifest_length,
+                             manifest_hash)) {
+        process_boot_serial_puts("[CPL3] CXE native setup: manifest failed\r\n");
+        process_boot_finish(false);
+    }
+
+    cxe_disk_header_t* header = (cxe_disk_header_t*)package_bytes;
+    header->magic[0] = CXE_MAGIC_0;
+    header->magic[1] = CXE_MAGIC_1;
+    header->magic[2] = CXE_MAGIC_2;
+    header->magic[3] = CXE_MAGIC_3;
+    header->version = CXE_FORMAT_VERSION_V2;
+    header->flags = CXE_FLAGS_V2;
+    header->manifest_size = (uint32_t)manifest_length;
+    header->payload_size = payload_size;
+    memcpy(header->manifest_sha256, manifest_hash, sizeof(manifest_hash));
+    memcpy(header->payload_sha256, payload_hash, sizeof(payload_hash));
+    uint8_t* manifest_bytes = package_bytes + CXE_HEADER_BYTES;
+    memcpy(manifest_bytes, manifest, (size_t)manifest_length);
+    memcpy(manifest_bytes + manifest_length, payload, payload_size);
+    const size_t package_size = CXE_HEADER_BYTES + (size_t)manifest_length + payload_size;
+
+    cxe_package_view_t view;
+    cxe_execution_target_t target = CXE_TARGET_UNKNOWN;
+    cxe_status_t status = cxe_open(package_bytes, package_size, &view);
+    if (status == CXE_STATUS_OK) status = cxe_manifest_target(&view, &target);
+    if (status != CXE_STATUS_OK || target != CXE_TARGET_NATIVE_I386 ||
+        view.payload_size != payload_size) {
+        process_boot_serial_puts("[CPL3] CXE native validation: FAIL status=");
+        process_boot_serial_hex((uint32_t)status);
+        process_boot_serial_puts("\r\n");
+        process_boot_finish(false);
+    }
+
+    process_boot_console_capture_t capture = { 0, 0, true };
+    process_result_t result;
+    process_boot_serial_puts("[CPL3] starting case: verified native-i386 CXE sys_write\r\n");
+    const bool started = process_run_native_with_output(view.payload, payload_size, 0,
+        process_boot_native_console_write, &capture, &result);
+    const bool passed = started && result.reason == PROCESS_STOP_EXITED &&
+        result.exit_code == 7 && capture.valid && capture.calls == 1U &&
+        capture.bytes == sizeof(message) - 1U;
+    process_boot_serial_puts(passed ? "[CPL3] native CXE sys_write/exit: PASS\r\n"
+                                    : "[CPL3] native CXE sys_write/exit: FAIL\r\n");
+    if (!passed) {
+        process_boot_serial_puts("  reason="); process_boot_serial_hex((uint32_t)result.reason);
+        process_boot_serial_puts(" start_error="); process_boot_serial_hex((uint32_t)result.start_error);
+        process_boot_serial_puts(" exit="); process_boot_serial_hex((uint32_t)result.exit_code);
+        process_boot_serial_puts(" output_calls="); process_boot_serial_hex(capture.calls);
+        process_boot_serial_puts(" output_bytes="); process_boot_serial_hex(capture.bytes);
+        process_boot_serial_puts("\r\n");
+        process_boot_finish(false);
+    }
+
+    package_bytes[package_size - 1U] ^= 0x01U;
+    status = cxe_open(package_bytes, package_size, &view);
+    process_boot_serial_puts(status == CXE_STATUS_BAD_PAYLOAD_HASH
+        ? "[CPL3] CXE tamper rejection: PASS\r\n"
+        : "[CPL3] CXE tamper rejection: FAIL\r\n");
+    if (status != CXE_STATUS_BAD_PAYLOAD_HASH) process_boot_finish(false);
+}
+
 static void process_boot_self_test(void) {
     process_boot_serial_init();
     process_boot_serial_puts("[CPL3] starting hardware smoke tests\r\n");
@@ -421,6 +567,7 @@ static void process_boot_self_test(void) {
     process_boot_pe32_case();
     process_boot_pe32_exitprocess_case();
     process_boot_pe32_console_case();
+    process_boot_cxe_native_case();
 
     process_boot_serial_puts("[CPL3] all hardware smoke tests passed\r\n");
     process_boot_finish(true);

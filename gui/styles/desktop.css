@@ -1,6 +1,5 @@
 /*
- * C_OS native desktop theme.
- * This is a deliberately small, precompiled CSS subset for framebuffer surfaces.
+ * C_OS 1.0 desktop skin, tuned to the supplied pink-to-lavender reference.
  * Geometry, text layout, hit testing and controls remain native C++ code.
  */
 
@@ -10,116 +9,105 @@
 }
 
 .window {
-  background-color: var(--surface-raised);
+  background-color: var(--surface);
   color: var(--text);
-  border-color: var(--outline);
-  border-width: 1px;
-  border-radius: 20px;
-  box-shadow: 8px 10px 20px rgba(14, 8, 11, 0.32);
-  --background-alpha: 0.78;
-  --border-alpha: 0.68;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.14;
+  border-color: var(--text);
+  border-width: 4px;
+  border-radius: 8px;
+  box-shadow: 9px 11px 16px rgba(66, 47, 88, 48%);
+  --background-alpha: 100%;
+  --border-alpha: 100%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
-.window.active {
-  border-color: var(--accent);
-  --background-alpha: 0.82;
-  --border-alpha: 0.86;
-  --sheen-alpha: 0.18;
-}
-.window.inactive {
-  color: var(--text-muted);
-  --background-alpha: 0.68;
-  --border-alpha: 0.52;
-  --sheen-alpha: 0.08;
+.window.active, .window.inactive {
+  color: var(--text);
+  --background-alpha: 100%;
+  --border-alpha: 100%;
+  --sheen-alpha: 0%;
 }
 
 .window-title {
-  background-color: var(--surface-high);
-  color: var(--text-muted);
-  border-color: var(--outline-soft);
-  border-width: 1px;
-  border-radius: 12px;
-  --background-alpha: 0.66;
-  --border-alpha: 0.28;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.08;
-}
-.window-title.active {
-  background-color: var(--accent-tint);
+  background-color: var(--surface);
   color: var(--text);
-  border-color: var(--accent);
-  --background-alpha: 0.60;
-  --border-alpha: 0.52;
-  --sheen-alpha: 0.18;
+  border-color: var(--surface);
+  border-width: 0;
+  border-radius: 3px;
+  --background-alpha: 100%;
+  --border-alpha: 0%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
-.window-title.inactive {
-  --background-alpha: 0.50;
-  --border-alpha: 0.20;
-  --sheen-alpha: 0.06;
+.window-title.active, .window-title.inactive {
+  background-color: var(--surface);
+  color: var(--text);
+  border-color: var(--surface);
+  --background-alpha: 100%;
+  --border-alpha: 0%;
+  --sheen-alpha: 0%;
 }
 
 .dock {
-  background-color: var(--surface-raised);
+  background-color: var(--surface);
   color: var(--text);
-  border-color: var(--outline-soft);
-  border-width: 1px;
-  border-radius: 20px;
-  box-shadow: 2px 5px 16px rgba(14, 8, 11, 0.25);
-  --background-alpha: 0.76;
-  --border-alpha: 0.52;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.12;
+  border-color: var(--surface);
+  border-width: 0;
+  border-radius: 0;
+  --background-alpha: 100%;
+  --border-alpha: 0%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
 
 .menu, .quick-panel, .widgets-panel {
   background-color: var(--surface-raised);
   color: var(--text);
-  border-color: var(--outline);
+  border-color: var(--outline-soft);
   border-width: 1px;
-  border-radius: 18px;
-  box-shadow: 4px 8px 22px rgba(14, 8, 11, 0.36);
-  --background-alpha: 0.84;
-  --border-alpha: 0.72;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.13;
+  border-radius: 12px;
+  box-shadow: 4px 8px 18px rgba(50, 39, 68, 28%);
+  --background-alpha: 100%;
+  --border-alpha: 100%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
 
 .system-card {
   background-color: var(--surface-raised);
   color: var(--text);
-  border-color: var(--outline);
+  border-color: var(--outline-soft);
   border-width: 1px;
-  border-radius: 14px;
-  box-shadow: 3px 5px 12px rgba(14, 8, 11, 0.24);
-  --background-alpha: 0.82;
-  --border-alpha: 0.68;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.10;
+  border-radius: 10px;
+  box-shadow: 2px 4px 10px rgba(50, 39, 68, 18%);
+  --background-alpha: 100%;
+  --border-alpha: 100%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
 
 .search {
-  background-color: var(--surface-high);
+  background-color: var(--surface-raised);
   color: var(--text-muted);
-  border-color: var(--outline-soft);
-  border-width: 1px;
-  border-radius: 12px;
-  --background-alpha: 0.74;
-  --border-alpha: 0.42;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.06;
+  border-color: var(--surface-raised);
+  border-width: 0;
+  border-radius: 13px;
+  --background-alpha: 100%;
+  --border-alpha: 0%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
 .search.hover {
-  border-color: var(--accent);
-  --background-alpha: 0.88;
-  --border-alpha: 0.70;
+  background-color: var(--surface-high);
+  color: var(--text);
+  --background-alpha: 100%;
+  --border-alpha: 0%;
 }
 .search.focused {
   color: var(--text);
   border-color: var(--accent);
   border-width: 2px;
-  --background-alpha: 0.90;
-  --border-alpha: 0.88;
+  --background-alpha: 100%;
+  --border-alpha: 100%;
 }
 
 .card {
@@ -127,21 +115,21 @@
   color: var(--text);
   border-color: var(--outline-soft);
   border-width: 1px;
-  border-radius: 10px;
-  --background-alpha: 0.68;
-  --border-alpha: 0.24;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.05;
+  border-radius: 9px;
+  --background-alpha: 100%;
+  --border-alpha: 100%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
 .card.hover {
   background-color: var(--surface-highest);
-  --background-alpha: 0.82;
+  --background-alpha: 100%;
 }
 .card.connected {
   background-color: var(--accent-tint);
   border-color: var(--accent);
-  --background-alpha: 0.76;
-  --border-alpha: 0.46;
+  --background-alpha: 100%;
+  --border-alpha: 100%;
 }
 
 .control-button {
@@ -149,72 +137,70 @@
   color: var(--text);
   border-color: var(--outline-soft);
   border-width: 1px;
-  border-radius: 10px;
-  --background-alpha: 0.66;
-  --border-alpha: 0.44;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.06;
+  border-radius: 8px;
+  --background-alpha: 100%;
+  --border-alpha: 100%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
 .control-button.active {
   background-color: var(--accent);
   color: var(--on-accent);
   border-color: var(--accent);
-  --background-alpha: 0.84;
-  --border-alpha: 0.74;
-  --sheen-alpha: 0.16;
+  --background-alpha: 100%;
+  --border-alpha: 100%;
 }
 
 .task-slot {
-  background-color: var(--surface-highest);
+  background-color: var(--surface-high);
   border-color: var(--outline-soft);
   border-width: 1px;
-  border-radius: 10px;
-  --background-alpha: 0.46;
-  --border-alpha: 0.30;
-  --sheen-color: #ffffff;
-  --sheen-alpha: 0.05;
+  border-radius: 8px;
+  --background-alpha: 0%;
+  --border-alpha: 0%;
+  --sheen-color: #FFFFFF;
+  --sheen-alpha: 0%;
 }
 .task-slot.running {
-  --background-alpha: 0.64;
-  --border-alpha: 0.42;
+  --background-alpha: 24%;
+  --border-alpha: 0%;
 }
 .task-slot.active {
   background-color: var(--accent-tint);
   border-color: var(--accent);
-  --background-alpha: 0.76;
-  --border-alpha: 0.72;
-  --sheen-alpha: 0.16;
+  --background-alpha: 100%;
+  --border-alpha: 100%;
 }
 
 .tray {
-  background-color: var(--surface-high);
-  border-color: var(--outline-soft);
-  border-width: 1px;
-  border-radius: 11px;
-  --background-alpha: 0;
-  --border-alpha: 0;
+  background-color: var(--surface);
+  border-color: var(--surface);
+  border-width: 0;
+  border-radius: 0;
+  --background-alpha: 0%;
+  --border-alpha: 0%;
 }
 .tray.active {
-  --background-alpha: 0.60;
-  --border-alpha: 0.28;
+  --background-alpha: 0%;
+  --border-alpha: 0%;
 }
 
 .menu-item {
   background-color: var(--surface-high);
   color: var(--text);
-  border-radius: 9px;
-  --background-alpha: 0;
+  border-radius: 8px;
+  --background-alpha: 0%;
 }
 .menu-item.hover {
   background-color: var(--surface-highest);
-  --background-alpha: 0.52;
+  --background-alpha: 100%;
 }
 .menu-item.selected {
   background-color: var(--selection);
   color: var(--on-selection);
-  --background-alpha: 0.74;
+  --background-alpha: 100%;
 }
 
 .desktop-icon {
-  color: var(--text);
+  color: #FFFFFF;
 }

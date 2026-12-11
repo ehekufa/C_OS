@@ -2,14 +2,14 @@ document.documentElement.classList.add("js");
 
 const copy = {
   ru: {
-    "meta.title": "C_OS — своя система, свой взгляд",
-    "meta.description": "C_OS — экспериментальная bare-metal операционная система для x86: собственное ядро, рабочий стол и встроенные приложения.",
+    "meta.title": "C_OS 1.0 — своя система, свой взгляд",
+    "meta.description": "C_OS 1.0 — экспериментальная bare-metal операционная система для x86: собственное ядро, рабочий стол и встроенные приложения.",
     "nav.experience": "Оболочка",
     "nav.principles": "Принципы",
     "nav.architecture": "Архитектура",
     "nav.builds": "Сборки",
     "nav.label": "Основная навигация",
-    "brand.home": "C_OS — наверх",
+    "brand.home": "C_OS 1.0 — наверх",
     "hero.statsLabel": "Ключевые характеристики",
     "hero.eyebrow": "Открытый эксперимент с ОС",
     "hero.titleA": "От первой инструкции",
@@ -21,7 +21,7 @@ const copy = {
     "hero.stat1": "архитектуры",
     "hero.stat2": "свой рабочий стол",
     "hero.stat3": "пространство для идей",
-    "preview.label": "C_OS · ОСНОВНОЙ РАБОЧИЙ СТОЛ",
+    "preview.label": "C_OS 1.0 · ОСНОВНОЙ РАБОЧИЙ СТОЛ",
     "preview.demoLabel": "Предпросмотр оболочки C_OS: обои, ярлыки и нижняя панель",
     "preview.shortcutsLabel": "Ярлыки рабочего стола",
     "preview.taskbarLabel": "Панель задач C_OS",
@@ -38,7 +38,8 @@ const copy = {
     "preview.settings": "Настройки",
     "preview.openSettings": "Открыть настройки",
     "preview.settingsWindow": "Настройки",
-    "preview.settingsTitle": "Настройки C_OS",
+    "preview.windowLabel": "Окно рабочего стола C_OS",
+    "preview.settingsTitle": "Настройки C_OS 1.0",
     "preview.closeWindow": "Закрыть окно",
     "preview.appearanceTab": "Внешний вид",
     "preview.aboutTab": "О системе",
@@ -62,7 +63,7 @@ const copy = {
     "preview.welcomeFile": "welcome.txt",
     "preview.recent": "Недавнее",
     "preview.user": "Пользователь",
-    "preview.session": "Сеанс C_OS",
+    "preview.session": "Сеанс C_OS 1.0",
     "preview.caption": "Обои, ярлыки и нижняя панель в макете повторяют рабочий стол C_OS.",
     "manifesto.index": "ИДЕЯ",
     "manifesto.eyebrow": "Всё начинается с малого",
@@ -85,15 +86,15 @@ const copy = {
     "wallpaper.index": "НАСТРОЕНИЕ",
     "wallpaper.eyebrow": "Настроено под тебя",
     "wallpaper.title": "Рабочий стол,<br><em>который дышит.</em>",
-    "wallpaper.copy": "Сливовый фон, розовый неон и циановые акценты задают новый характер C_OS. Пять обоев и светлая или тёмная тема — без лишнего шума.",
+    "wallpaper.copy": "Розово-лавандовый градиент C_OS Gradient задаёт настроение C_OS 1.0. Пять вариантов обоев и светлая или тёмная тема помогают настроить рабочее место.",
     "wallpaper.cycle": "Показать другую палитру",
-    "wallpaper.alt": "Обои C_OS Nightpaws: оригинальный лис-маскот в тёмном худи на сливовом фоне с розовыми и циановыми акцентами",
+    "wallpaper.alt": "Обои C_OS Orbit: светящаяся лента в форме C на фоне ночного индиго",
     "wallpaper.prismAlt": "Обои C_OS Prism: тёмный плавный градиент от сливового к синему",
     "wallpaper.pinkAlt": "Обои Pink Orbit: тёмный розово-фиолетовый градиент",
     "wallpaper.violetAlt": "Обои Violet Lift: тёмный фиолетово-синий градиент",
     "wallpaper.orbitAlt": "Оригинальные обои C_OS Orbit: светящаяся орбитальная лента на фоне ночного индиго",
-    "wallpaper.nightpawsAlt": "Обои C_OS Nightpaws: оригинальный лис-маскот в тёмном худи на сливово-бордовом фоне с розовыми и циановыми акцентами",
-    "wallpaper.signature": "Создано для C_OS",
+    "wallpaper.gradientAlt": "Обои C_OS Gradient: розово-лавандовый вертикальный градиент",
+    "wallpaper.signature": "Создано для C_OS 1.0",
     "principles.index": "ПРИНЦИПЫ",
     "principles.title": "Интересно не только<br><em>как выглядит.</em>",
     "principles.oneTitle": "Открыто изнутри",
@@ -135,14 +136,14 @@ const copy = {
     "wallpaper.label": "Выбрать обои"
   },
   en: {
-    "meta.title": "C_OS — a system of its own",
-    "meta.description": "C_OS is an experimental bare-metal operating system for x86, with its own kernel, desktop and built-in apps.",
+    "meta.title": "C_OS 1.0 — a system of its own",
+    "meta.description": "C_OS 1.0 is an experimental bare-metal operating system for x86, with its own kernel, desktop and built-in apps.",
     "nav.experience": "Desktop",
     "nav.principles": "Principles",
     "nav.architecture": "Architecture",
     "nav.builds": "Builds",
     "nav.label": "Main navigation",
-    "brand.home": "C_OS — back to top",
+    "brand.home": "C_OS 1.0 — back to top",
     "hero.statsLabel": "Key details",
     "hero.eyebrow": "An open experiment in operating systems",
     "hero.titleA": "From the first instruction",
@@ -154,7 +155,7 @@ const copy = {
     "hero.stat1": "architectures",
     "hero.stat2": "original desktop",
     "hero.stat3": "room for ideas",
-    "preview.label": "C_OS · NATIVE DESKTOP PREVIEW",
+    "preview.label": "C_OS 1.0 · NATIVE DESKTOP PREVIEW",
     "preview.demoLabel": "C_OS desktop preview: wallpaper, shortcuts and taskbar",
     "preview.shortcutsLabel": "Desktop shortcuts",
     "preview.taskbarLabel": "C_OS taskbar",
@@ -171,7 +172,8 @@ const copy = {
     "preview.settings": "Settings",
     "preview.openSettings": "Open Settings",
     "preview.settingsWindow": "Settings",
-    "preview.settingsTitle": "C_OS Settings",
+    "preview.windowLabel": "C_OS desktop window",
+    "preview.settingsTitle": "C_OS 1.0 Settings",
     "preview.closeWindow": "Close window",
     "preview.appearanceTab": "Appearance",
     "preview.aboutTab": "About",
@@ -195,7 +197,7 @@ const copy = {
     "preview.welcomeFile": "welcome.txt",
     "preview.recent": "Recent",
     "preview.user": "User",
-    "preview.session": "C_OS session",
+    "preview.session": "C_OS 1.0 session",
     "preview.caption": "The wallpaper, shortcuts and dock in this preview mirror the C_OS desktop.",
     "manifesto.index": "THE IDEA",
     "manifesto.eyebrow": "Everything starts small",
@@ -218,15 +220,15 @@ const copy = {
     "wallpaper.index": "THE MOOD",
     "wallpaper.eyebrow": "Make it feel like yours",
     "wallpaper.title": "A desktop<br><em>with room to breathe.</em>",
-    "wallpaper.copy": "A deep plum base, pink neon and cyan accents give C_OS a playful new character. Five wallpaper moods, plus light and dark themes — without the noise.",
+    "wallpaper.copy": "The pink-to-lavender C_OS Gradient sets the tone for C_OS 1.0. Five wallpaper presets and light or dark mode let you tune the workspace.",
     "wallpaper.cycle": "Preview another palette",
-    "wallpaper.alt": "C_OS Nightpaws wallpaper: an original fox mascot in a dark hoodie on a plum background with cyan and pink accents",
+    "wallpaper.alt": "C_OS Orbit wallpaper: a luminous C-shaped mark against midnight indigo",
     "wallpaper.prismAlt": "C_OS Prism wallpaper: a dark, quiet gradient from plum to blue",
     "wallpaper.pinkAlt": "Pink Orbit wallpaper: a dark rose and violet gradient",
     "wallpaper.violetAlt": "Violet Lift wallpaper: a dark violet-to-blue gradient",
     "wallpaper.orbitAlt": "Original C_OS Orbit wallpaper: a luminous orbital ribbon against midnight indigo",
-    "wallpaper.nightpawsAlt": "C_OS Nightpaws wallpaper: an original fox mascot in a dark hoodie on a plum-burgundy background with pink and cyan accents",
-    "wallpaper.signature": "Made for C_OS",
+    "wallpaper.gradientAlt": "C_OS Gradient wallpaper: a pink-to-lavender vertical gradient",
+    "wallpaper.signature": "Made for C_OS 1.0",
     "principles.index": "PRINCIPLES",
     "principles.title": "Curiosity goes beyond<br><em>the way it looks.</em>",
     "principles.oneTitle": "Open by design",
@@ -289,7 +291,7 @@ const wallpaperArt = document.getElementById("wallpaperArt");
 const wallpaperArtIndex = document.getElementById("wallpaperArtIndex");
 const wallpaperCycle = document.getElementById("wallpaperCycle");
 const scrollProgress = document.getElementById("scrollProgress");
-const paletteOrder = ["prism", "pink", "violet", "orbit", "furline"];
+const paletteOrder = ["prism", "pink", "violet", "orbit", "gradient"];
 let language = "ru";
 
 try {
@@ -374,20 +376,20 @@ function setPalette(palette) {
     pink: "Pink Orbit",
     violet: "Violet Lift",
     orbit: "C_OS Orbit",
-    furline: "C_OS Nightpaws"
+    gradient: "C_OS Gradient"
   };
   if (wallpaperArtIndex) {
-    const index = { prism: "01", pink: "02", violet: "03", orbit: "04", furline: "05" }[palette];
+    const index = { prism: "01", pink: "02", violet: "03", orbit: "04", gradient: "05" }[palette];
     wallpaperArtIndex.textContent = `WALLPAPER ${index}`;
   }
   if (wallpaperCurrent) wallpaperCurrent.textContent = wallpaperNames[palette];
   const wallpaperImage = wallpaperArt.querySelector("img");
-  if (wallpaperImage && (palette === "orbit" || palette === "furline")) {
-    wallpaperImage.src = palette === "furline"
-      ? "assets/cos-furline-wallpaper.webp"
-      : "assets/cos-orbit-wallpaper.webp";
+  if (wallpaperImage && palette === "orbit") {
+    wallpaperImage.src = "assets/cos-orbit-wallpaper.webp";
+  } else if (wallpaperImage && palette === "gradient") {
+    wallpaperImage.src = "assets/cos-gradient-wallpaper.svg";
   }
-  const altKey = palette === "furline" ? "wallpaper.nightpawsAlt" : `wallpaper.${palette}Alt`;
+  const altKey = `wallpaper.${palette}Alt`;
   if (wallpaperImage && copy[language][altKey]) wallpaperImage.alt = copy[language][altKey];
   document.querySelectorAll("[data-palette]").forEach((button) => {
     if (button.tagName !== "BUTTON") return;
@@ -418,6 +420,7 @@ function openSettingsPreview() {
   if (windowPaletteList) windowPaletteList.hidden = true;
   wallpaperRow?.setAttribute("aria-expanded", "false");
   previewWindow.hidden = false;
+  previewWindow.classList.add("is-settings");
   closePreviewWindow?.focus();
 }
 

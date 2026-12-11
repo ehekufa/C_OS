@@ -918,7 +918,7 @@ static void render_viewport_content() {
         lv_obj_set_style_pad_all(hero, 26, 0);
 
         lv_obj_t* h1 = lv_label_create(hero);
-        lv_label_set_text(h1, "Ubuntu 25.10 'Questing Quokka' Open-Source Heritage");
+        lv_label_set_text(h1, "Ubuntu 25.10 and Open-Source Heritage");
         lv_obj_set_style_text_font(h1, f.med_28, 0);
         lv_obj_set_style_text_color(h1, lv_color_hex(0xFFFFFF), 0);
 

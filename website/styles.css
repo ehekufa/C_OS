@@ -190,33 +190,33 @@ h1 em, h2 em { color: transparent; background: linear-gradient(112deg, #f0b1c9 3
   position: absolute;
   z-index: -1;
   inset: 0;
-  background-color: #150b11;
-  background-image: url("assets/cos-furline-wallpaper.webp");
+  background-color: #171513;
+  background-image: url("assets/cos-orbit-wallpaper.webp");
   background-position: center;
   background-size: 100% 100%;
   transition: background-color .35s, filter .35s;
 }
 .desktop-preview[data-wallpaper="orbit"] .preview-wallpaper { background-image: url("assets/cos-orbit-wallpaper.webp"); }
-.desktop-preview[data-wallpaper="furline"] .preview-wallpaper { background-image: url("assets/cos-furline-wallpaper.webp"); }
 .desktop-preview[data-wallpaper="prism"] .preview-wallpaper { background-image: linear-gradient(180deg, #512337 0%, #351c2a 50%, #1a1016 100%); }
 .desktop-preview[data-wallpaper="pink"] .preview-wallpaper { background-image: linear-gradient(180deg, #5a2035 0%, #391826 50%, #1a1016 100%); }
 .desktop-preview[data-wallpaper="violet"] .preview-wallpaper { background-image: linear-gradient(180deg, #41243e 0%, #29192c 50%, #150b11 100%); }
 .desktop-preview[data-theme="light"][data-wallpaper="prism"] .preview-wallpaper { background-image: linear-gradient(180deg, #fff0f1 0%, #efc1d2 50%, #a6dfd9 100%); }
 .desktop-preview[data-theme="light"][data-wallpaper="pink"] .preview-wallpaper { background-image: linear-gradient(180deg, #ffe0e8 0%, #f19abc 50%, #bd5977 100%); }
 .desktop-preview[data-theme="light"][data-wallpaper="violet"] .preview-wallpaper { background-image: linear-gradient(180deg, #f0e2f1 0%, #c89dcb 50%, #7883a7 100%); }
+.desktop-preview[data-wallpaper="gradient"] .preview-wallpaper { background-image: url("assets/cos-gradient-wallpaper.svg"); background-size: cover; }
 .desktop-icons {
   position: absolute;
   z-index: 1;
-  top: 2.03cqw;
+  top: 15.3%;
   left: 2.81cqw;
   display: grid;
-  grid-template-columns: repeat(2, 8.4375cqw);
-  grid-auto-rows: 7.8125cqw;
+  grid-template-columns: repeat(2, 11cqw);
+  grid-auto-rows: 7cqw;
 }
 .desktop-shortcut {
   display: flex;
-  width: 6.875cqw;
-  height: 6.09375cqw;
+  width: 5.3cqw;
+  height: 5.3cqw;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
@@ -232,7 +232,8 @@ h1 em, h2 em { color: transparent; background: linear-gradient(112deg, #f0b1c9 3
   cursor: default;
 }
 .desktop-shortcut:hover, .desktop-shortcut:focus-visible { background: var(--desktop-selection); }
-.desktop-shortcut small { max-width: 100%; overflow: hidden; font-size: .703125cqw; font-weight: 500; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-shortcut small { display: none; max-width: 100%; overflow: hidden; font-size: .703125cqw; font-weight: 500; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-shortcut .app-glyph { width: 4.1cqw; height: 4.1cqw; }
 .app-glyph {
   display: block;
   width: 3.75cqw;
@@ -244,11 +245,11 @@ h1 em, h2 em { color: transparent; background: linear-gradient(112deg, #f0b1c9 3
 .preview-window {
   position: absolute;
   z-index: 3;
-  top: 16.46%;
+  top: 16%;
   left: 21.02%;
   display: flex;
   width: 64.14%;
-  height: 58.47%;
+  height: 60.7%;
   flex-direction: column;
   overflow: hidden;
   border: .39cqw solid #6f5660;

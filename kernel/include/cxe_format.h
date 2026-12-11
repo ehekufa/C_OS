@@ -42,8 +42,20 @@ typedef enum cxe_status {
     CXE_STATUS_BAD_LENGTH,
     CXE_STATUS_BAD_MANIFEST_HASH,
     CXE_STATUS_BAD_PAYLOAD_HASH,
-    CXE_STATUS_HASH_ERROR
+    CXE_STATUS_HASH_ERROR,
+    CXE_STATUS_BAD_MANIFEST,
+    CXE_STATUS_UNSUPPORTED_TARGET
 } cxe_status_t;
+
+typedef enum cxe_execution_target {
+    CXE_TARGET_UNKNOWN = 0,
+    CXE_TARGET_NATIVE_I386,
+    CXE_TARGET_ANDROID,
+    CXE_TARGET_WINDOWS
+} cxe_execution_target_t;
+
+#define CXE_NATIVE_I386_RUNTIME "c_os-cpl3"
+#define CXE_NATIVE_I386_STATE "sandboxed"
 
 typedef struct cxe_package_view {
     uint16_t version;
@@ -51,6 +63,7 @@ typedef struct cxe_package_view {
     uint32_t manifest_size;
     const uint8_t* payload;
     size_t payload_size;
+    uint8_t payload_sha256[32];
 } cxe_package_view_t;
 
 #ifdef __cplusplus
@@ -59,6 +72,9 @@ extern "C" {
 
 /* Validate a complete in-memory v1/v2 package and expose its manifest/payload. */
 cxe_status_t cxe_open(const void* bytes, size_t size, cxe_package_view_t* out_view);
+/* Validate the JSON schema and route a verified package to its declared target. */
+cxe_status_t cxe_manifest_target(const cxe_package_view_t* view,
+                                 cxe_execution_target_t* out_target);
 
 #ifdef __cplusplus
 }

@@ -46,7 +46,7 @@ static void draw_progress_bar(int x, int y, int width, int fill) {
 bool run(int scr_w, int scr_h) {
     const vbe_mode_t* mode = vbe_get_mode();
     if (!mode || !mode->fb_ptr) return false;
-    InitWindow(scr_w, scr_h, "C_OS");
+    InitWindow(scr_w, scr_h, "C_OS 1.0");
     if (!IsWindowReady()) return false;
 
     BeginDrawing();
@@ -54,12 +54,12 @@ bool run(int scr_w, int scr_h) {
     DrawCircle(scr_w / 2, scr_h / 2 - 50, (float)(scr_h * 2 / 5),
                ui_color(0x623B91U, 82));
     draw_mark(scr_w / 2, scr_h / 2 - 116, 78);
-    const char* title = "C_OS";
+    const char* title = "C_OS 1.0";
     const int title_size = 34;
     const int title_width = cos_raylib_ui::text_width(title, title_size);
     cos_raylib_ui::draw_text(scr_w / 2 - title_width / 2,
                              scr_h / 2 - 40, title, title_size, 0xFFF7FFU);
-    const char* subtitle = g_theme.russian_ui ? "Запуск C_OS" : "Starting C_OS";
+    const char* subtitle = g_theme.russian_ui ? "Запуск C_OS 1.0" : "Starting C_OS 1.0";
     const int subtitle_size = 15;
     const int subtitle_width = cos_raylib_ui::text_width(subtitle, subtitle_size);
     cos_raylib_ui::draw_text(scr_w / 2 - subtitle_width / 2,

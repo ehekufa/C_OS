@@ -17,6 +17,7 @@
 #include "stdio.h"
 #include "mini_python.h"
 #include "process.h"
+#include "cxe_format.h"
 
 namespace cos_apps {
 namespace {
@@ -302,8 +303,8 @@ static void mini_python_emit(void* context, const char* bytes, size_t length) {
 }
 #endif
 
-static bool terminal_pe32_console_write(uint32_t handle, const uint8_t* bytes,
-                                        uint32_t length, void* context) {
+static bool terminal_console_write(uint32_t handle, const uint8_t* bytes,
+                                    uint32_t length, void* context) {
     UNUSED(handle);
     UNUSED(context);
     if (!bytes && length != 0) return false;
@@ -483,7 +484,64 @@ static void run_pe32_file(const char* path) {
     terminal_line("Loading limited i386 PE console image in the CPL3 sandbox...");
     process_result_t result;
     if (!process_run_pe32_console_with_output(node->data, node->size,
-            terminal_pe32_console_write, nullptr, &result)) {
+            terminal_console_write, nullptr, &result)) {
+        terminal_report_native_result(result);
+        return;
+    }
+    terminal_report_native_result(result);
+}
+
+static void run_cxe_file(const char* path) {
+    if (!path || !path[0]) {
+        terminal_line("usage: run-cxe file.cxe");
+        return;
+    }
+    const vfs_node_t* node = vfs_get_node(resolve_relative(path));
+    if (!node || node->type != VFS_TYPE_FILE || !(node->flags & VFS_NODE_FLAG_BINARY)) {
+        terminal_line("run-cxe: expected a binary .cxe file in the VFS");
+        return;
+    }
+    const size_t maximum_container_size = (size_t)CXE_HEADER_BYTES +
+        (size_t)CXE_MANIFEST_MAX_BYTES + PROCESS_NATIVE_IMAGE_MAX;
+    if ((size_t)node->size > maximum_container_size) {
+        terminal_line("run-cxe: package exceeds the 1 MiB native-image/container limit");
+        return;
+    }
+
+    cxe_package_view_t package;
+    cxe_status_t status = cxe_open(node->data, node->size, &package);
+    if (status != CXE_STATUS_OK) {
+        char message[112];
+        snprintf(message, sizeof(message),
+                 "run-cxe: container header, lengths, or SHA-256 validation failed (code %u).",
+                 (unsigned)status);
+        terminal_line(message);
+        return;
+    }
+    cxe_execution_target_t target = CXE_TARGET_UNKNOWN;
+    status = cxe_manifest_target(&package, &target);
+    if (status != CXE_STATUS_OK) {
+        const char* reason = status == CXE_STATUS_UNSUPPORTED_TARGET
+            ? "unsupported target" : "invalid or inconsistent JSON manifest";
+        char message[112];
+        snprintf(message, sizeof(message), "run-cxe: %s (code %u).",
+                 reason, (unsigned)status);
+        terminal_line(message);
+        return;
+    }
+    if (target != CXE_TARGET_NATIVE_I386) {
+        terminal_line("run-cxe: APK/EXE payloads remain wrapped-only; only native-i386 runs here.");
+        return;
+    }
+    if (package.payload_size == 0 || package.payload_size > PROCESS_NATIVE_IMAGE_MAX) {
+        terminal_line("run-cxe: native-i386 payload size is outside the 1 MiB sandbox limit");
+        return;
+    }
+
+    terminal_line("Starting verified native-i386 CXE payload in the CPL3 sandbox...");
+    process_result_t result;
+    if (!process_run_native_with_output(package.payload, (uint32_t)package.payload_size,
+            0, terminal_console_write, nullptr, &result)) {
         terminal_report_native_result(result);
         return;
     }
@@ -587,10 +645,10 @@ static void run_terminal_command(const char* raw) {
     if (strcmp(cmd, "help") == 0) {
         terminal_line("help ls cd pwd cat touch mkdir rm date uname mem ip ps history echo clear open");
 #ifdef COS_ENABLE_MINIPYTHON
-        terminal_line("python script.py (rnython alias) | run-native file.bin | run-pe32 file.exe | run-demo");
+        terminal_line("python script.py (rnython alias) | run-native file.bin | run-pe32 file.exe | run-cxe file.cxe | run-demo");
         terminal_line("kill <app|sandbox>");
 #else
-        terminal_line("run-native file.bin | run-pe32 file.exe | run-demo | kill <app|sandbox>");
+        terminal_line("run-native file.bin | run-pe32 file.exe | run-cxe file.cxe | run-demo | kill <app|sandbox>");
 #endif
         terminal_line("reboot | poweroff");
     } else if (strcmp(cmd, "pwd") == 0) {
@@ -630,7 +688,7 @@ static void run_terminal_command(const char* raw) {
                  now.year, now.month, now.day, now.hour, now.minute, now.second);
         terminal_line(date);
     } else if (strcmp(cmd, "uname") == 0) {
-        terminal_line("C_OS Questing Quokka i386 (freestanding)");
+        terminal_line("C_OS 1.0 i386 (freestanding)");
     } else if (strcmp(cmd, "mem") == 0) {
         char mem[96];
         snprintf(mem, sizeof(mem), "RAM %u MiB · heap in use %u KiB",
@@ -688,6 +746,8 @@ static void run_terminal_command(const char* raw) {
         run_native_file(args);
     } else if (strcmp(cmd, "run-pe32") == 0) {
         run_pe32_file(args);
+    } else if (strcmp(cmd, "run-cxe") == 0) {
+        run_cxe_file(args);
     } else if (strcmp(cmd, "open") == 0) {
         if (strcmp(args, "files") == 0) cos_desktop::open_or_focus_app(ICON_FILES);
         else if (strcmp(args, "browser") == 0) cos_desktop::open_or_focus_app(ICON_BROWSER);
@@ -979,7 +1039,7 @@ static void draw_about_system(int x, int y, int w) {
 #else
     const char* architecture = "i386";
 #endif
-    snprintf(value, sizeof(value), "C_OS 25.10 · %s · %s / generation %u",
+    snprintf(value, sizeof(value), "C_OS 1.0 · %s · %s / generation %u",
              architecture, storage_state_string(storage_get_state()), storage_get_generation());
     cos_raylib_ui::draw_text(left_x + 14, row_y + 32, value, 11, text_primary());
 }
@@ -1001,7 +1061,7 @@ static void draw_settings(int x, int y, int w, int h) {
     const int row_h = 58;
     const char* mode = g_theme.dark_mode ? tr("Включена", "On") : tr("Выключена", "Off");
     const char* language = g_theme.russian_ui ? "Русский" : "English";
-    const char* wallpaper_names[5] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit", "C_OS Nightpaws"};
+    const char* wallpaper_names[5] = {"C_OS Prism", "Pink Orbit", "Violet Lift", "C_OS Orbit", "C_OS Gradient"};
     const char* accent_names[ACCENT_COUNT] = {
         "Prism", "Fuchsia", "Lavender", "Cobalt", "Coral", "Crimson", "Gold", "Graphite", "Cyan"
     };

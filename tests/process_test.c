@@ -1,5 +1,5 @@
 /*
- * Hosted control-flow tests for process_run_native and the PE32 loader integration.
+ * Hosted control-flow tests for process_run_native, PE32, and CXE launch integration.
  * These exercise setup/cleanup, import resolution and trap policy with mocked
  * architecture/paging hooks; they do NOT execute CPL3 instructions or validate
  * real page tables, IDT gates, TSS stack switches, SYSENTER, or privileged-register behavior.
@@ -16,6 +16,8 @@
 #include "pmm.h"
 #include "pe.h"
 #include "process.h"
+#include "cxe_format.h"
+#include "mbedtls/sha256.h"
 
 #define TEST_EFLAGS_IF       (1U << 9)
 #define TEST_CR0_EM          (1U << 2)
@@ -55,7 +57,8 @@ typedef enum user_action {
     USER_TIMEOUT,
     USER_CANCEL,
     USER_RETURNED,
-    USER_PE32_CONSOLE_WRITE
+    USER_PE32_CONSOLE_WRITE,
+    USER_NATIVE_CONSOLE_WRITE
 } user_action_t;
 
 typedef struct map_record {
@@ -116,6 +119,7 @@ static uint32_t         fake_seen_entry;
 static uint32_t         fake_seen_user_stack;
 static uint8_t          fake_kernel_stack[TEST_KERNEL_STACK] __attribute__((aligned(4096)));
 static uint8_t          sample_image[5001];
+static uint8_t          sample_cxe[CXE_HEADER_BYTES + 512U + sizeof(sample_image)];
 
 static paging_space_t* kernel_space(void) {
     return (paging_space_t*)&fake_kernel_space_storage;
@@ -153,6 +157,66 @@ static void put_pe32(uint8_t* bytes, uint32_t offset, uint32_t value) {
     bytes[offset + 1U] = (uint8_t)(value >> 8);
     bytes[offset + 2U] = (uint8_t)(value >> 16);
     bytes[offset + 3U] = (uint8_t)(value >> 24);
+}
+
+static bool test_cxe_sha256(const uint8_t* bytes, size_t length,
+                            uint8_t digest[32]) {
+    mbedtls_sha256_context context;
+    mbedtls_sha256_init(&context);
+    int rc = mbedtls_sha256_starts_ret(&context, 0);
+    if (rc == 0) rc = mbedtls_sha256_update_ret(&context, bytes, length);
+    if (rc == 0) rc = mbedtls_sha256_finish_ret(&context, digest);
+    mbedtls_sha256_free(&context);
+    return rc == 0;
+}
+
+static size_t make_native_cxe(const uint8_t* payload, uint32_t payload_size) {
+    static const char digits[] = "0123456789abcdef";
+    char payload_hash_hex[65];
+    char manifest[512];
+    uint8_t payload_hash[32];
+    uint8_t manifest_hash[32];
+    if (!payload || payload_size == 0 || payload_size > sizeof(sample_image) ||
+        !test_cxe_sha256(payload, payload_size, payload_hash)) return 0;
+
+    for (uint32_t i = 0; i < 32U; ++i) {
+        payload_hash_hex[i * 2U] = digits[payload_hash[i] >> 4];
+        payload_hash_hex[i * 2U + 1U] = digits[payload_hash[i] & 0x0FU];
+    }
+    payload_hash_hex[64] = '\0';
+
+    int manifest_length = snprintf(manifest, sizeof(manifest),
+        "{\"format\":\"cxe\",\"version\":2,"
+        "\"application\":{\"name\":\"process test\","
+        "\"source_file\":\"process.bin\",\"source_extension\":\".bin\","
+        "\"source_platform\":\"native-i386\",\"payload_size\":%u,"
+        "\"payload_sha256\":\"%s\"},"
+        "\"execution\":{\"target\":\"native-i386\","
+        "\"runtime\":\"c_os-cpl3\",\"architecture\":\"i386\","
+        "\"state\":\"sandboxed\"}}",
+        payload_size, payload_hash_hex);
+    if (manifest_length <= 0 || (size_t)manifest_length >= sizeof(manifest) ||
+        !test_cxe_sha256((const uint8_t*)manifest, (size_t)manifest_length,
+                         manifest_hash)) return 0;
+
+    size_t total_size = CXE_HEADER_BYTES + (size_t)manifest_length + payload_size;
+    if (total_size > sizeof(sample_cxe)) return 0;
+    memset(sample_cxe, 0, total_size);
+    cxe_disk_header_t* header = (cxe_disk_header_t*)sample_cxe;
+    header->magic[0] = CXE_MAGIC_0;
+    header->magic[1] = CXE_MAGIC_1;
+    header->magic[2] = CXE_MAGIC_2;
+    header->magic[3] = CXE_MAGIC_3;
+    header->version = CXE_FORMAT_VERSION_V2;
+    header->flags = CXE_FLAGS_V2;
+    header->manifest_size = (uint32_t)manifest_length;
+    header->payload_size = payload_size;
+    memcpy(header->manifest_sha256, manifest_hash, sizeof(manifest_hash));
+    memcpy(header->payload_sha256, payload_hash, sizeof(payload_hash));
+    uint8_t* manifest_bytes = sample_cxe + CXE_HEADER_BYTES;
+    memcpy(manifest_bytes, manifest, (size_t)manifest_length);
+    memcpy(manifest_bytes + manifest_length, payload, payload_size);
+    return total_size;
 }
 
 static void make_pe32_return_fixture(void) {
@@ -647,6 +711,12 @@ void arch_enter_user_mode(uint32_t entry_point, uint32_t user_stack) {
             regs.eax = PROCESS_SYSCALL_WRITE_FILE;
             user_trap(&regs);
             assert(regs.eax == (uint32_t)(0U - PROCESS_SYSCALL_ENOSYS));
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ebx = PROCESS_CONSOLE_STDOUT_HANDLE;
+            regs.ecx = PAGING_USER_BASE;
+            regs.edx = 1U;
+            user_trap(&regs);
+            assert(regs.eax == (uint32_t)(0U - PROCESS_SYSCALL_ENOSYS));
             regs.eax = PROCESS_SYSCALL_EXIT;
             regs.ebx = (uint32_t)-7;
             user_trap(&regs);
@@ -795,6 +865,73 @@ void arch_enter_user_mode(uint32_t entry_point, uint32_t user_stack) {
 
             regs.eax = PROCESS_SYSCALL_EXIT;
             regs.ebx = 7U;
+            user_trap(&regs);
+            break;
+        }
+        case USER_NATIVE_CONSOLE_WRITE: {
+            static const uint8_t message[] = "Native i386 output\n";
+            registers_t regs = {0};
+            regs.cs = GDT_USER_CODE_SELECTOR;
+            regs.int_no = 128U;
+            memcpy(fake_copied_image + 0x100U, message, sizeof(message) - 1U);
+
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ebx = PROCESS_CONSOLE_STDOUT_HANDLE;
+            regs.ecx = PAGING_USER_BASE + 0x100U;
+            regs.edx = sizeof(message) - 1U;
+            user_trap(&regs);
+            assert(regs.eax == sizeof(message) - 1U);
+            assert(fake_console_output_length == sizeof(message) - 1U);
+            assert(fake_console_output_handle == PROCESS_CONSOLE_STDOUT_HANDLE);
+            assert(memcmp(fake_console_output, message, sizeof(message) - 1U) == 0);
+
+            for (uint32_t i = 0; i < 600U; ++i)
+                fake_copied_image[0x1100U + i] = (uint8_t)(i * 13U + 5U);
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ebx = PROCESS_CONSOLE_STDERR_HANDLE;
+            regs.ecx = PAGING_USER_BASE + 0x1100U;
+            regs.edx = 600U;
+            user_trap(&regs);
+            assert(regs.eax == 600U);
+            assert(fake_console_output_calls == 4U); /* 19 bytes, then 256 + 256 + 88. */
+            assert(fake_console_output_length == sizeof(message) - 1U + 600U);
+            assert(fake_console_output_handle == PROCESS_CONSOLE_STDERR_HANDLE);
+            for (uint32_t i = 0; i < 600U; ++i)
+                assert(fake_console_output[sizeof(message) - 1U + i] ==
+                       (uint8_t)(i * 13U + 5U));
+
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ebx = 99U;
+            regs.ecx = PAGING_USER_BASE;
+            regs.edx = 1U;
+            user_trap(&regs);
+            assert(regs.eax == (uint32_t)(0U - PROCESS_ERR_EBADF));
+            assert(fake_console_output_calls == 4U);
+
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ebx = PROCESS_CONSOLE_STDOUT_HANDLE;
+            regs.ecx = PAGING_USER_LIMIT;
+            user_trap(&regs);
+            assert(regs.eax == (uint32_t)(0U - PROCESS_ERR_EFAULT));
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ecx = PAGING_USER_BASE + 0x1FFCU;
+            regs.edx = 8U;
+            user_trap(&regs);
+            assert(regs.eax == (uint32_t)(0U - PROCESS_ERR_EFAULT));
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ecx = PAGING_USER_BASE;
+            regs.edx = PROCESS_CONSOLE_WRITE_MAX_BYTES + 1U;
+            user_trap(&regs);
+            assert(regs.eax == (uint32_t)(0U - PROCESS_ERR_EINVAL));
+            regs.eax = PROCESS_SYSCALL_WRITE;
+            regs.ecx = PAGING_USER_LIMIT;
+            regs.edx = 0U;
+            user_trap(&regs);
+            assert(regs.eax == 0U);
+            assert(fake_console_output_calls == 4U);
+
+            regs.eax = PROCESS_SYSCALL_EXIT;
+            regs.ebx = 13U;
             user_trap(&regs);
             break;
         }
@@ -1015,6 +1152,54 @@ static void test_unknown_syscall_returns_enosys(void) {
     assert_clean_return(0x13572468U, 0x80010001U, TEST_CR4_RESTRICTED | 0x01U);
 }
 
+static void test_native_cxe_run_pipeline(void) {
+    reset_fakes();
+    process_result_t result;
+    fake_user_action = USER_NATIVE_CONSOLE_WRITE;
+
+    size_t package_size = make_native_cxe(sample_image, sizeof(sample_image));
+    assert(package_size > CXE_HEADER_BYTES);
+    cxe_package_view_t package;
+    assert(cxe_open(sample_cxe, package_size, &package) == CXE_STATUS_OK);
+    cxe_execution_target_t target = CXE_TARGET_UNKNOWN;
+    assert(cxe_manifest_target(&package, &target) == CXE_STATUS_OK);
+    assert(target == CXE_TARGET_NATIVE_I386);
+    assert(package.payload_size == sizeof(sample_image));
+    assert(memcmp(package.payload, sample_image, sizeof(sample_image)) == 0);
+
+    assert(process_run_native_with_output(package.payload,
+        (uint32_t)package.payload_size, 0, capture_console_output, NULL, &result));
+    assert(result.reason == PROCESS_STOP_EXITED && result.exit_code == 13);
+    assert(fake_seen_entry == PAGING_USER_BASE);
+    assert(memcmp(fake_copied_image, sample_image, 0x100U) == 0);
+    assert(memcmp(fake_copied_image + 0x113U, sample_image + 0x113U,
+                  0x1100U - 0x113U) == 0);
+    assert(memcmp(fake_copied_image + 0x1358U, sample_image + 0x1358U,
+                  sizeof(sample_image) - 0x1358U) == 0);
+    assert(fake_console_output_length == 619U);
+    assert(fake_console_output_calls == 4U);
+
+    sample_cxe[package_size - 1U] ^= 1U;
+    cxe_package_view_t rejected_package;
+    assert(cxe_open(sample_cxe, package_size, &rejected_package) ==
+           CXE_STATUS_BAD_PAYLOAD_HASH);
+    assert_clean_return(0x13572468U, 0x80010001U, TEST_CR4_RESTRICTED | 0x01U);
+}
+
+static void test_native_console_write(void) {
+    reset_fakes();
+    process_result_t result;
+    fake_user_action = USER_NATIVE_CONSOLE_WRITE;
+
+    assert(process_run_native_with_output(sample_image, sizeof(sample_image), 0,
+        capture_console_output, NULL, &result));
+    assert(result.reason == PROCESS_STOP_EXITED);
+    assert(result.exit_code == 13);
+    assert(fake_console_output_length == 619U);
+    assert(fake_console_output_calls == 4U);
+    assert_clean_return(0x13572468U, 0x80010001U, TEST_CR4_RESTRICTED | 0x01U);
+}
+
 static void test_user_fault_capture(void) {
     reset_fakes();
     process_result_t result;
@@ -1191,6 +1376,8 @@ int main(void) {
     test_successful_exit_and_mapping();
     test_pe32_console_runner();
     test_unknown_syscall_returns_enosys();
+    test_native_console_write();
+    test_native_cxe_run_pipeline();
     test_user_fault_capture();
     test_other_fault_and_sysenter_violation();
     test_tick_budget_and_unexpected_return();

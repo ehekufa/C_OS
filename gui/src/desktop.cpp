@@ -26,14 +26,12 @@
 extern "C" {
 extern const uint16_t cos_wallpaper_rgb565_start[];
 extern const uint16_t cos_wallpaper_rgb565_end[];
-extern const uint16_t cos_furline_wallpaper_rgb565_start[];
-extern const uint16_t cos_furline_wallpaper_rgb565_end[];
 }
 
 SystemTheme g_theme = {
-    true, /* dark appearance */
-    ACCENT_CYAN,
-    4, /* C_OS Nightpaws wallpaper */
+    false, /* light appearance matching the C_OS 1.0 desktop */
+    ACCENT_CORAL,
+    4, /* C_OS Gradient wallpaper */
     42,
     false,
     false,
@@ -46,31 +44,21 @@ namespace cos_desktop {
 namespace {
 
 static constexpr int APP_COUNT = 9;
-static constexpr int PANEL_H = 72;
-static constexpr int WINDOW_TITLE_H = 72;
-static constexpr int WINDOW_CONTROL_SIZE = 48;
-static constexpr int WINDOW_CONTROL_GAP = 10;
+static constexpr int WINDOW_CONTROL_SIZE = 42;
+static constexpr int WINDOW_CONTROL_GAP = 16;
 static constexpr int MENU_W = 620;
 static constexpr int MENU_H = 560;
-static constexpr int TASKBAR_START_W = 72;
-static constexpr int TASKBAR_START_H = 60;
-static constexpr int TASKBAR_WIDGETS_W = 48;
+static constexpr int TASKBAR_START_W = 76;
+static constexpr int TASKBAR_START_H = 76;
 static constexpr int TASKBAR_START_SEARCH_GAP = 24;
 static constexpr int TASKBAR_SEARCH_PIN_GAP = 24;
-static constexpr int TASKBAR_SLOT_W = 44;
+static constexpr int TASKBAR_SLOT_W = 48;
 static constexpr int TASKBAR_PINNED_COUNT = 5;
-static constexpr int TASKBAR_MAX_SLOTS = 7;
+static constexpr int TASKBAR_MAX_SLOTS = 6;
 static constexpr int QUICK_PANEL_W = 360;
 static constexpr int QUICK_PANEL_H = 380;
 static constexpr int WIDGETS_PANEL_W = 360;
 static constexpr int WIDGETS_PANEL_H = 410;
-static constexpr int DESKTOP_ICON_COLUMN_X = 36;
-static constexpr int DESKTOP_ICON_COLUMN_PITCH = 108;
-static constexpr int DESKTOP_ICON_ROW_PITCH = 100;
-static constexpr int DESKTOP_ICON_CELL_W = 88;
-static constexpr int DESKTOP_ICON_CELL_H = 78;
-static constexpr int DESKTOP_ICON_HIT_X = DESKTOP_ICON_COLUMN_X - 8;
-static constexpr int DESKTOP_ICON_HIT_W = DESKTOP_ICON_COLUMN_PITCH * 2;
 static constexpr int MAX_ZORDER = APP_COUNT;
 
 struct WindowState {
@@ -177,6 +165,38 @@ static void widgets_button_bounds(int* x_out, int* y_out, int* w_out, int* h_out
 static int min_i(int a, int b) { return a < b ? a : b; }
 static int max_i(int a, int b) { return a > b ? a : b; }
 
+static int panel_height() {
+    int height = g_screen_h * 86 / 1000;
+    if (height < 56) height = 56;
+    if (height > 86) height = 86;
+    return height;
+}
+
+static int window_title_height() {
+    int height = g_screen_h * 88 / 1000;
+    if (height < 64) height = 64;
+    if (height > 88) height = 88;
+    return height;
+}
+
+static int desktop_icon_size() {
+    int size = g_screen_h * 72 / 1000;
+    if (size < 44) size = 44;
+    if (size > 72) size = 72;
+    return size;
+}
+
+static int desktop_icon_column_x() { return max_i(24, g_screen_w * 36 / 1000); }
+static int desktop_icon_top() { return max_i(50, g_screen_h * 153 / 1000); }
+static int desktop_icon_cell_width() { return desktop_icon_size() + 16; }
+static int desktop_icon_cell_height() { return desktop_icon_size() + 16; }
+static int desktop_icon_column_pitch() {
+    return max_i(desktop_icon_size() + 38, g_screen_w * 11 / 100);
+}
+static int desktop_icon_row_pitch() {
+    return max_i(desktop_icon_size() + 38, g_screen_h * 12 / 100);
+}
+
 static const AppIconId g_app_order[APP_COUNT] = {
     ICON_SHOWCASE, ICON_BROWSER, ICON_FILES, ICON_MUSIC, ICON_EDITOR,
     ICON_APPCENTER, ICON_SETTINGS, ICON_TERMINAL, ICON_SYSMON
@@ -187,7 +207,7 @@ static const AppIconId g_taskbar_apps[TASKBAR_PINNED_COUNT] = {
 };
 
 static int taskbar_search_width() {
-    int width = g_screen_w / 6;
+    int width = g_screen_w * 17 / 100;
     if (width < 112) width = 112;
     if (width > 200) width = 200;
     if (width > g_screen_w / 3) width = g_screen_w / 3;
@@ -195,20 +215,16 @@ static int taskbar_search_width() {
 }
 
 static int taskbar_tray_width() {
-    int width = g_screen_w / 6;
-    if (width < 150) width = 150;
-    if (width > 220) width = 220;
+    int width = g_screen_w * 14 / 100;
+    if (width < 112) width = 112;
+    if (width > 180) width = 180;
     if (width > g_screen_w / 2) width = g_screen_w / 2;
     return width > 0 ? width : g_screen_w;
 }
 
 static int taskbar_tray_x() { return g_screen_w - taskbar_tray_width() - 12; }
 
-static int taskbar_widgets_width() {
-    if (g_screen_w >= 700) return TASKBAR_WIDGETS_W;
-    if (g_screen_w >= 560) return 32;
-    return 0;
-}
+static int taskbar_widgets_width() { return 0; }
 
 static bool taskbar_is_pinned(AppIconId app) {
     for (int i = 0; i < TASKBAR_PINNED_COUNT; ++i)
@@ -256,8 +272,8 @@ static int taskbar_cluster_width() {
 }
 
 static int taskbar_cluster_x() {
-    /* A small right bias balances the left utility button and the system tray. */
-    int x = (g_screen_w - taskbar_cluster_width()) / 2 + 20;
+    /* Keep the launch button, search field and pinned apps aligned as one cluster. */
+    int x = (g_screen_w - taskbar_cluster_width()) / 2 + 14;
     const int max_x = taskbar_tray_x() - 5 - taskbar_cluster_width();
     if (x > max_x) x = max_x;
     return x > 8 ? x : 8;
@@ -265,7 +281,13 @@ static int taskbar_cluster_x() {
 
 static int taskbar_start_x() { return taskbar_cluster_x(); }
 static int taskbar_start_y() {
-    return g_screen_h - PANEL_H + (PANEL_H - TASKBAR_START_H) / 2;
+    int y = g_screen_h - panel_height() + (panel_height() - TASKBAR_START_H) / 2;
+    if (y < 0) y = 0;
+    if (y + TASKBAR_START_H > g_screen_h) y = g_screen_h - TASKBAR_START_H;
+    return y;
+}
+static int taskbar_button_y() {
+    return g_screen_h - panel_height() + max_i(10, panel_height() / 5);
 }
 static int taskbar_search_x() {
     return taskbar_start_x() + TASKBAR_START_W + TASKBAR_START_SEARCH_GAP;
@@ -319,13 +341,13 @@ static bool point_in(int x, int y, int rx, int ry, int rw, int rh) {
 }
 
 static int window_control_x(const WindowState& window, int control) {
-    const int right_padding = 30;
+    const int right_padding = 33;
     return window.x + window.w - right_padding - WINDOW_CONTROL_SIZE -
            (2 - control) * (WINDOW_CONTROL_SIZE + WINDOW_CONTROL_GAP);
 }
 
 static int window_control_y(const WindowState& window) {
-    return window.y + (WINDOW_TITLE_H - WINDOW_CONTROL_SIZE) / 2;
+    return window.y + (window_title_height() - WINDOW_CONTROL_SIZE) / 2 + 3;
 }
 
 static bool window_control_hit(const WindowState& window, int control, int x, int y) {
@@ -336,34 +358,15 @@ static bool window_control_hit(const WindowState& window, int control, int x, in
 }
 
 static void draw_window_control(int x, int y, int control, bool hovered) {
+    static const uint32_t colors[3] = {0xFFCA2DU, 0x20D04FU, 0xFF5D55U};
+    if (control < 0 || control >= 3) return;
     const int center_x = x + WINDOW_CONTROL_SIZE / 2;
     const int center_y = y + WINDOW_CONTROL_SIZE / 2;
-    const bool close = control == 2;
-
-    if (hovered) {
-        cos_raylib_ui::fill_round_rect({x + 7, y + 7,
-                                        WINDOW_CONTROL_SIZE - 14,
-                                        WINDOW_CONTROL_SIZE - 14},
-                                       11, close ? 0xD94F79U :
-                                           rgb(g_theme.surface_highest()), 238);
-    }
-
-    const uint32_t glyph = hovered && close ? 0xFFF8FCU :
-                           (hovered ? text_primary() : text_secondary());
-    const int half = 7;
-    if (control == 0) {
-        cos_raylib_ui::draw_line(center_x - half, center_y + 2,
-                                 center_x + half, center_y + 2, glyph, 2);
-    } else if (control == 1) {
-        cos_raylib_ui::stroke_round_rect({center_x - half, center_y - half,
-                                          half * 2, half * 2},
-                                         2, glyph, 2);
-    } else {
-        cos_raylib_ui::draw_line(center_x - half, center_y - half,
-                                 center_x + half, center_y + half, glyph, 2);
-        cos_raylib_ui::draw_line(center_x + half, center_y - half,
-                                 center_x - half, center_y + half, glyph, 2);
-    }
+    if (hovered)
+        cos_raylib_ui::draw_circle(center_x, center_y, WINDOW_CONTROL_SIZE / 2 + 3,
+                                   0xFFFFFFU, 110);
+    cos_raylib_ui::draw_circle(center_x, center_y, WINDOW_CONTROL_SIZE / 2 - 1,
+                               colors[control]);
 }
 
 static const char* app_title(AppIconId id) {
@@ -645,25 +648,30 @@ static void open_window(AppIconId app) {
     WindowState& w = g_windows[idx];
     if (!w.open) {
         int work_w = max_i(1, g_screen_w - 16);
-        int work_h = max_i(1, g_screen_h - PANEL_H - 16);
+        int work_h = max_i(1, g_screen_h - panel_height() - 16);
         int default_w = work_w * 13 / 20;
-        int default_h = work_h * 2 / 3;
+        int default_h = work_h * 17 / 25;
         if (default_w > 960) default_w = 960;
         if (default_h > 680) default_h = 680;
         if (default_w < 360) default_w = work_w - 16;
-        if (default_h < 240) default_h = g_screen_h - PANEL_H - 24;
+        if (default_h < 240) default_h = g_screen_h - panel_height() - 24;
         if (default_w < 1 || default_w > work_w) default_w = work_w;
         if (default_h < 1 || default_h > work_h) default_h = work_h;
+        if (app == ICON_APPCENTER) {
+            /* Leave room for the catalog's four rows on typical desktop modes. */
+            const int catalog_height = min_i(work_h, 440);
+            if (default_h < catalog_height) default_h = catalog_height;
+        }
         int stagger = min_i(g_zcount, 3) * 24;
         w.w = default_w;
         w.h = default_h;
         w.x = 8 + (work_w - w.w) / 2 + stagger + 40;
-        w.y = (g_screen_h - PANEL_H - w.h) / 2 + stagger + 5;
+        w.y = (g_screen_h - panel_height() - w.h) / 2 + stagger + 5;
         if (w.x < 8) w.x = 8;
         int max_x = max_i(8, g_screen_w - 8 - w.w);
         if (w.x > max_x) w.x = max_x;
         if (w.y < 4) w.y = 4;
-        int max_y = max_i(4, g_screen_h - PANEL_H - 8 - w.h);
+        int max_y = max_i(4, g_screen_h - panel_height() - 8 - w.h);
         if (w.y > max_y) w.y = max_y;
         w.saved_x = w.x; w.saved_y = w.y; w.saved_w = w.w; w.saved_h = w.h;
         w.open = true;
@@ -772,7 +780,7 @@ static void apply_window_placement(int idx, cos_window_placement_t placement) {
     const WindowState old = window;
     if (window.placement == COS_WINDOW_PLACE_NORMAL) save_normal_geometry(window);
     const cos_window_rect_t rect = cos_window_placement_rect(
-        placement, g_screen_w, g_screen_h, PANEL_H, 8);
+        placement, g_screen_w, g_screen_h, panel_height(), 8);
     window.x = rect.x;
     window.y = rect.y;
     window.w = rect.w;
@@ -804,15 +812,10 @@ static void draw_wallpaper() {
         wallpaper_data = cos_wallpaper_rgb565_start;
         wallpaper_pixels = (size_t)(cos_wallpaper_rgb565_end - cos_wallpaper_rgb565_start);
         texture_index = 0;
-    } else if (g_theme.wallpaper_idx == 4) {
-        wallpaper_data = cos_furline_wallpaper_rgb565_start;
-        wallpaper_pixels = (size_t)(cos_furline_wallpaper_rgb565_end -
-                                    cos_furline_wallpaper_rgb565_start);
-        texture_index = 1;
     }
     bool wallpaper_drawn = false;
     if (texture_index >= 0 && wallpaper_pixels == 1280U * 720U) {
-        static Texture2D wallpaper_textures[2] = {};
+        static Texture2D wallpaper_textures[1] = {};
         Texture2D& wallpaper_texture = wallpaper_textures[texture_index];
         if (!wallpaper_texture.id) {
             Image image = {const_cast<uint16_t*>(wallpaper_data),
@@ -832,15 +835,15 @@ static void draw_wallpaper() {
             {0xFFF0F1U, 0xEFC1D2U, 0xA6DFD9U}, /* C_OS Prism */
             {0xFFE0E8U, 0xF19ABCU, 0xBD5977U}, /* Pink Orbit */
             {0xF0E2F1U, 0xC89DCBU, 0x7883A7U}, /* Violet Lift */
-            {0xE8D8EDU, 0xB7A0C4U, 0x7B8BA9U}, /* C_OS Orbit */
-            {0xF4CBD8U, 0xD57A91U, 0x6F788CU}  /* C_OS Nightpaws */
+            {0xE8D8EDU, 0xB7A0C4U, 0x7B8BA9U}, /* C_OS Orbit fallback */
+            {0xF38BDDU, 0xCA8EEAU, 0xA18AF0U}, /* C_OS Gradient */
         };
         static const GradientPalette dark_palettes[5] = {
-            {0x512337U, 0x351C2AU, 0x1A1016U}, /* C_OS Prism */
-            {0x5A2035U, 0x391826U, 0x1A1016U}, /* Pink Orbit */
-            {0x41243EU, 0x29192CU, 0x150B11U}, /* Violet Lift */
-            {0x472743U, 0x2F1D32U, 0x19111BU}, /* C_OS Orbit */
-            {0x48212DU, 0x271723U, 0x150B11U}  /* C_OS Nightpaws */
+            {0x4A3341U, 0x302938U, 0x20232EU}, /* C_OS Prism */
+            {0x593447U, 0x3B2B3AU, 0x24232EU}, /* Pink Orbit */
+            {0x453748U, 0x302D42U, 0x232432U}, /* Violet Lift */
+            {0x45364DU, 0x302B43U, 0x232332U}, /* C_OS Orbit */
+            {0x67435FU, 0x45395FU, 0x292941U}, /* C_OS Gradient */
         };
         int palette_index = g_theme.wallpaper_idx;
         if (palette_index < 0 || palette_index >= 5) palette_index = 0;
@@ -850,52 +853,49 @@ static void draw_wallpaper() {
         cos_raylib_ui::fill_vertical_gradient({0, 0, g_screen_w, desktop_h},
                                               palette.top, palette.middle,
                                               palette.bottom, half, true);
+        if (g_theme.wallpaper_idx == 4) {
+            const int horizon_y = g_screen_h * 118 / 1000;
+            cos_raylib_ui::fill_rect({0, horizon_y, g_screen_w, 1}, 0xFFFFFFU, 24);
+        }
     }
 
     if (!g_theme.show_desktop_icons) return;
-    const cos_css::Style& icon_style = cos_css::style(cos_css::DESKTOP_ICON);
-    struct DesktopIcon { const char* label; cos_gfx::IconId icon; };
-    const DesktopIcon icons[5] = {
-        {tr("Браузер", "Browser"), cos_gfx::ICON_BROWSER},
-        {tr("Файлы", "Files"), cos_gfx::ICON_FILES},
-        {tr("Редактор", "Editor"), cos_gfx::ICON_EDITOR},
-        {tr("Приложения", "Apps"), cos_gfx::ICON_STORE},
-        {tr("Настройки", "Settings"), cos_gfx::ICON_SETTINGS}
+    const cos_gfx::IconId icons[5] = {
+        cos_gfx::ICON_BROWSER, cos_gfx::ICON_FILES, cos_gfx::ICON_EDITOR,
+        cos_gfx::ICON_STORE, cos_gfx::ICON_SETTINGS
     };
+    const int icon_size = desktop_icon_size();
+    const int cell_w = desktop_icon_cell_width();
+    const int cell_h = desktop_icon_cell_height();
+    const int column_pitch = desktop_icon_column_pitch();
+    const int row_pitch = desktop_icon_row_pitch();
     for (int i = 0; i < 5; ++i) {
         const int column = i % 2;
         const int row = i / 2;
-        const int cell_x = DESKTOP_ICON_COLUMN_X + column * DESKTOP_ICON_COLUMN_PITCH;
-        const int cell_y = 26 + row * DESKTOP_ICON_ROW_PITCH;
-        if (!cos_raylib_ui::clip_intersects({cell_x, cell_y,
-                                             DESKTOP_ICON_CELL_W,
-                                             DESKTOP_ICON_CELL_H})) continue;
-        const int icon_size = 48;
-        const int icon_x = cell_x + (DESKTOP_ICON_CELL_W - icon_size) / 2;
-        cos_raylib_ui::draw_icon(icons[i].icon, icon_x, cell_y, icon_size);
-        const int tw = cos_raylib_ui::text_width(icons[i].label, 9, cos_gfx::FONT_MEDIUM);
-        const int label_x = cell_x + (DESKTOP_ICON_CELL_W - tw) / 2;
-        cos_raylib_ui::draw_text(label_x + 1, cell_y + 54, icons[i].label, 9,
-                           0x30364AU, cos_gfx::FONT_MEDIUM);
-        cos_raylib_ui::draw_text_alpha(label_x, cell_y + 53, icons[i].label, 9,
-                           icon_style.foreground, icon_style.foreground_alpha,
-                           cos_gfx::FONT_MEDIUM);
+        const int cell_x = desktop_icon_column_x() + column * column_pitch;
+        const int cell_y = desktop_icon_top() + row * row_pitch;
+        if (!cos_raylib_ui::clip_intersects({cell_x, cell_y, cell_w, cell_h})) continue;
+        const int icon_x = cell_x + (cell_w - icon_size) / 2;
+        cos_raylib_ui::draw_icon(icons[i], icon_x, cell_y, icon_size);
     }
 }
 
 static int desktop_icon_at(int x, int y) {
     if (!g_theme.show_desktop_icons) return -1;
-    const int rel_x = x - DESKTOP_ICON_HIT_X;
-    const int rel_y = y - 24;
-    if (rel_x < 0 || rel_x >= DESKTOP_ICON_HIT_W || rel_y < 0 ||
-        rel_y >= DESKTOP_ICON_ROW_PITCH * 3) return -1;
+    const int column_pitch = desktop_icon_column_pitch();
+    const int row_pitch = desktop_icon_row_pitch();
+    const int cell_w = desktop_icon_cell_width();
+    const int cell_h = desktop_icon_cell_height();
+    const int rel_x = x - (desktop_icon_column_x() - 8);
+    const int rel_y = y - desktop_icon_top();
+    if (rel_x < 0 || rel_x >= column_pitch * 2 || rel_y < 0 ||
+        rel_y >= row_pitch * 3) return -1;
 
-    const int column = rel_x / DESKTOP_ICON_COLUMN_PITCH;
-    const int row = rel_y / DESKTOP_ICON_ROW_PITCH;
-    const int cell_x = rel_x % DESKTOP_ICON_COLUMN_PITCH;
-    const int cell_y = rel_y % DESKTOP_ICON_ROW_PITCH;
-    if (column >= 2 || cell_x >= DESKTOP_ICON_CELL_W ||
-        cell_y >= DESKTOP_ICON_CELL_H) return -1;
+    const int column = rel_x / column_pitch;
+    const int row = rel_y / row_pitch;
+    const int cell_x = rel_x % column_pitch;
+    const int cell_y = rel_y % row_pitch;
+    if (column >= 2 || cell_x >= cell_w || cell_y >= cell_h) return -1;
     const int icon = row * 2 + column;
     return icon < 5 ? icon : -1;
 }
@@ -911,51 +911,39 @@ static void draw_window(int idx) {
     const cos_css::Style& title_style = cos_css::style(
         active ? cos_css::WINDOW_TITLE_ACTIVE : cos_css::WINDOW_TITLE_INACTIVE);
     const int inset = 5;
+    const int title_h = window_title_height();
 
     draw_glass_panel({w.x, w.y, w.w, w.h}, frame_style);
     const bool title_visible = cos_raylib_ui::clip_intersects(
-        {w.x, w.y, w.w, WINDOW_TITLE_H + 2});
+        {w.x, w.y, w.w, title_h + 2});
     if (title_visible) {
         draw_glass_panel({w.x + inset, w.y + inset,
-                          w.w - inset * 2, WINDOW_TITLE_H - inset}, title_style);
-        cos_raylib_ui::draw_line(w.x + inset, w.y + WINDOW_TITLE_H,
-                           w.x + w.w - inset, w.y + WINDOW_TITLE_H,
-                           title_style.border, max_i(1, title_style.border_width),
-                           title_style.border_alpha);
+                          w.w - inset * 2, title_h - inset}, title_style);
+        cos_raylib_ui::draw_line(w.x + inset, w.y + title_h,
+                                 w.x + w.w - inset, w.y + title_h,
+                                 text_primary(), 3);
 
+        /* The reference desktop uses a quiet, title-free chrome with traffic lights. */
         for (int i = 0; i < 3; ++i) {
             const bool hovered = window_control_hit(w, i, g_mouse_x, g_mouse_y);
             draw_window_control(window_control_x(w, i), window_control_y(w),
                                 i, hovered);
         }
-
-        const int title_icon_size = 26;
-        const int title_icon_y = w.y + (WINDOW_TITLE_H - title_icon_size) / 2;
-        const int title_x = w.x + 54;
-        const int available_title_w = window_control_x(w, 0) - title_x - 12;
-        const char* title = app_title((AppIconId)idx);
-        int title_size = 14;
-        if (cos_raylib_ui::text_width(title, title_size, cos_gfx::FONT_MEDIUM) > available_title_w) {
-            title = app_short_title((AppIconId)idx);
-            title_size = 12;
-        }
-        cos_raylib_ui::draw_icon((cos_gfx::IconId)(idx + 1), w.x + 17,
-                                 title_icon_y, title_icon_size);
-        cos_raylib_ui::draw_text_alpha(title_x,
-                           w.y + (WINDOW_TITLE_H - title_size) / 2,
-                           title, title_size, title_style.foreground,
-                           title_style.foreground_alpha, cos_gfx::FONT_MEDIUM);
     }
 
     const int content_x = w.x + inset;
-    const int content_y = w.y + WINDOW_TITLE_H + 2;
+    const int content_y = w.y + title_h + 2;
     const int content_w = w.w - inset * 2;
-    const int content_h = w.h - WINDOW_TITLE_H - inset - 2;
-    if (cos_raylib_ui::clip_intersects({content_x, content_y, content_w, content_h})) {
-        if ((AppIconId)idx == ICON_BROWSER)
-            cos_browser::draw(content_x, content_y, content_w, content_h);
-        else
-            cos_apps::draw((AppIconId)idx, content_x, content_y, content_w, content_h);
+    const int content_h = w.h - title_h - inset - 2;
+    const cos_gfx::Rect content_clip = {content_x, content_y, content_w, content_h};
+    if (cos_raylib_ui::push_clip(content_clip)) {
+        if (cos_raylib_ui::clip_intersects(content_clip)) {
+            if ((AppIconId)idx == ICON_BROWSER)
+                cos_browser::draw(content_x, content_y, content_w, content_h);
+            else
+                cos_apps::draw((AppIconId)idx, content_x, content_y, content_w, content_h);
+        }
+        cos_raylib_ui::pop_clip();
     }
 }
 
@@ -997,10 +985,10 @@ static int filtered_app_at(int selected) {
 static void menu_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
     int w = min_i(MENU_W, g_screen_w - 24);
     if (w < 1) w = g_screen_w;
-    int h = min_i(MENU_H, g_screen_h - PANEL_H - 24);
-    if (h < 1) h = g_screen_h - PANEL_H;
+    int h = min_i(MENU_H, g_screen_h - panel_height() - 24);
+    if (h < 1) h = g_screen_h - panel_height();
     int x = (g_screen_w - w) / 2;
-    int y = g_screen_h - PANEL_H - h - 12;
+    int y = g_screen_h - panel_height() - h - 12;
     if (x < 0) x = 0;
     if (y < 8) y = 8;
     if (x_out) *x_out = x;
@@ -1207,11 +1195,11 @@ static void draw_panel_button(int x, int y, int w, int h, const char* label, boo
 
 static void quick_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
     int w = min_i(QUICK_PANEL_W, g_screen_w - 20);
-    int h = min_i(QUICK_PANEL_H, g_screen_h - PANEL_H - 16);
+    int h = min_i(QUICK_PANEL_H, g_screen_h - panel_height() - 16);
     if (w < 1) w = g_screen_w;
-    if (h < 1) h = g_screen_h - PANEL_H;
+    if (h < 1) h = g_screen_h - panel_height();
     int x = g_screen_w - w - 12;
-    int y = g_screen_h - PANEL_H - h - 12;
+    int y = g_screen_h - panel_height() - h - 12;
     if (x < 4) x = 4;
     if (y < 8) y = 8;
     if (x_out) *x_out = x;
@@ -1222,11 +1210,11 @@ static void quick_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
 
 static void widgets_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
     int w = min_i(WIDGETS_PANEL_W, g_screen_w - 20);
-    int h = min_i(WIDGETS_PANEL_H, g_screen_h - PANEL_H - 16);
+    int h = min_i(WIDGETS_PANEL_H, g_screen_h - panel_height() - 16);
     if (w < 1) w = g_screen_w;
-    if (h < 1) h = g_screen_h - PANEL_H;
+    if (h < 1) h = g_screen_h - panel_height();
     int x = g_screen_w - w - 12;
-    int y = g_screen_h - PANEL_H - h - 12;
+    int y = g_screen_h - panel_height() - h - 12;
     if (x < 4) x = 4;
     if (y < 8) y = 8;
     if (x_out) *x_out = x;
@@ -1238,7 +1226,7 @@ static void widgets_panel_bounds(int* x_out, int* y_out, int* w_out, int* h_out)
 static void widgets_button_bounds(int* x_out, int* y_out, int* w_out, int* h_out) {
     const int w = taskbar_widgets_width();
     if (x_out) *x_out = 18;
-    if (y_out) *y_out = g_screen_h - PANEL_H + 14;
+    if (y_out) *y_out = g_screen_h - panel_height() + 14;
     if (w_out) *w_out = w;
     if (h_out) *h_out = 40;
 }
@@ -1257,7 +1245,7 @@ static void desktop_system_widget_bounds(int* x_out, int* y_out, int* w_out, int
     int clock_x, clock_y, w, clock_h;
     desktop_clock_widget_bounds(&clock_x, &clock_y, &w, &clock_h);
     int y = clock_y + clock_h + 12;
-    int h = min_i(194, g_screen_h - PANEL_H - 18 - y);
+    int h = min_i(194, g_screen_h - panel_height() - 18 - y);
     if (h < 150) w = 0;
     if (x_out) *x_out = clock_x;
     if (y_out) *y_out = y;
@@ -1274,7 +1262,7 @@ static const char* system_network_label() {
 }
 
 static uint32_t system_network_color() {
-    if (g_system_status.network_ready) return 0x78E6A0U;
+    if (g_system_status.network_ready) return accent();
     if (g_system_status.network_available) return 0xFFBE5AU;
     return rgb(g_theme.muted_text());
 }
@@ -1294,7 +1282,7 @@ static const char* system_storage_label(storage_state_t state) {
 }
 
 static uint32_t system_storage_color(storage_state_t state) {
-    if (state == STORAGE_STATE_MOUNTED) return 0x78E6A0U;
+    if (state == STORAGE_STATE_MOUNTED) return accent();
     if (state == STORAGE_STATE_SCANNING) return rgb(g_theme.accent_color());
     if (state == STORAGE_STATE_BLANK || state == STORAGE_STATE_UNSUPPORTED_DEVICE ||
         state == STORAGE_STATE_UNRECOGNIZED) return 0xFFBE5AU;
@@ -1610,14 +1598,17 @@ static void draw_desktop_widgets() {
 }
 
 static void draw_panel() {
-    const int y = g_screen_h - PANEL_H;
-    const int btn_y = y + 11;
-    const int dock_x = min_i(12, max_i(0, (g_screen_w - 1) / 2));
-    const int dock_w = max_i(1, g_screen_w - dock_x * 2);
-    const cos_gfx::Rect dock = {dock_x, y + 5, dock_w, 60};
+    const int panel_h = panel_height();
+    const int y = g_screen_h - panel_h;
+    const int btn_y = taskbar_button_y();
     const cos_css::Style& dock_style = cos_css::style(cos_css::DOCK);
-    const uint32_t panel = dock_style.background;
-    draw_glass_panel(dock, dock_style);
+    const uint32_t panel = g_theme.dark_mode ? rgb(g_theme.surface_color()) : 0xFFFFFFU;
+    const uint32_t panel_edge = g_theme.dark_mode ? 0x958DA0U : 0x4D4659U;
+
+    /* Full-width taskbar with the dark top rule and soft purple edge shadow. */
+    cos_raylib_ui::fill_rect({0, y, g_screen_w, panel_h}, panel);
+    cos_raylib_ui::fill_rect({0, y - 7, g_screen_w, 7}, 0x655582U, 52);
+    cos_raylib_ui::draw_line(0, y, g_screen_w, y, panel_edge, 4);
 
     const int start_x = taskbar_start_x();
     const int start_y = taskbar_start_y();
@@ -1626,15 +1617,13 @@ static void draw_panel() {
     const int start_cx = start_x + TASKBAR_START_W / 2;
     const int start_cy = start_y + TASKBAR_START_H / 2;
     if (g_menu_open || start_hover)
-        cos_raylib_ui::draw_circle(start_cx, start_cy, 34,
-                                   rgb(g_theme.accent_tint()), 196);
-    cos_raylib_ui::draw_circle(start_cx, start_cy, 32, dock_style.border,
-                               dock_style.border_alpha);
-    cos_raylib_ui::draw_circle(start_cx, start_cy, 30,
-                               rgb(g_theme.accent_tint()),
-                               (g_menu_open || start_hover) ? 180 : 92);
-    cos_raylib_ui::draw_icon(cos_gfx::ICON_START, start_cx - 29,
-                             start_cy - 29, 58);
+        cos_raylib_ui::draw_circle(start_cx, start_cy, 40, 0xFFF0D2U, 255);
+    cos_raylib_ui::draw_circle(start_cx, start_cy, 37, 0xA57943U, 255);
+    cos_raylib_ui::draw_circle(start_cx, start_cy, 35, 0xFFE1A5U, 255);
+    cos_raylib_ui::draw_text(start_cx - 18, start_cy - 23, "C", 34,
+                             0xF15B24U, cos_gfx::FONT_MEDIUM);
+    cos_raylib_ui::draw_text(start_cx + 6, start_cy + 5, "OS", 8,
+                             0xE85A24U, cos_gfx::FONT_MEDIUM);
 
     const int search_x = taskbar_search_x();
     const int search_w = taskbar_search_width();
@@ -1700,52 +1689,27 @@ static void draw_panel() {
                 (running ? cos_css::TASK_SLOT_RUNNING : cos_css::TASK_SLOT);
             draw_glass_panel(slot, cos_css::style(slot_element));
         }
-        cos_raylib_ui::draw_icon((cos_gfx::IconId)((int)id + 1), xx + 8, btn_y + 8, 28);
+        cos_raylib_ui::draw_icon((cos_gfx::IconId)((int)id + 1), xx + 8, btn_y + 8, 32);
         if (running) {
             const int indicator_w = active ? 20 : 8;
             cos_raylib_ui::fill_round_rect({xx + (TASKBAR_SLOT_W - indicator_w) / 2,
-                                      y + PANEL_H - 5, indicator_w, 3},
+                                      y + panel_height() - 5, indicator_w, 3},
                                      2, active ? accent() : text_secondary());
         }
     }
 
     const int tray_x = taskbar_tray_x();
-    const int tray_w = taskbar_tray_width();
-    const int tray_h = 46;
-    const bool tray_hover = point_in(g_mouse_x, g_mouse_y, tray_x, btn_y, tray_w, tray_h);
-    if (g_quick_open || tray_hover)
-        draw_glass_panel({tray_x, btn_y, tray_w, tray_h},
-                         cos_css::style(cos_css::TRAY_ACTIVE));
-
-    const uint32_t net_color = network_is_ready() ? 0x78E6A0U : text_secondary();
-    cos_raylib_ui::draw_circle(tray_x + 16, btn_y + 23, 6, net_color);
-    cos_raylib_ui::draw_circle(tray_x + 16, btn_y + 23, 2, panel);
-    cos_raylib_ui::draw_text_alpha(tray_x + 31, btn_y + 16,
-                       speaker_is_muted() ? "×" : "♪", 14,
-                       dock_style.foreground, dock_style.foreground_alpha,
-                       cos_gfx::FONT_MEDIUM);
-    cos_raylib_ui::draw_text_alpha(tray_x + 55, btn_y + 17,
+    const int clock_x = tray_x + 50;
+    cos_raylib_ui::draw_text_alpha(tray_x + 12, btn_y + 17,
                        g_theme.russian_ui ? "RU" : "EN", 10,
                        dock_style.foreground, dock_style.foreground_alpha,
                        cos_gfx::FONT_MEDIUM);
-
-    const int clock_x = tray_x + (tray_w >= 200 ? 91 : 82);
-    cos_raylib_ui::draw_text_alpha(clock_x, btn_y + 8, g_clock, 12,
+    cos_raylib_ui::draw_text_alpha(clock_x, btn_y + 6, g_clock, 12,
                        dock_style.foreground, dock_style.foreground_alpha,
                        cos_gfx::FONT_MEDIUM);
-    if (tray_w >= 150)
-        cos_raylib_ui::draw_text(clock_x, btn_y + 27, g_date, 9, text_secondary());
-
-    const int quick_x = tray_x + tray_w - 20;
-    const uint32_t quick_color = g_quick_open ? accent() : text_secondary();
-    cos_raylib_ui::draw_line(quick_x + 3, btn_y + 16, quick_x + 17, btn_y + 16,
-                       quick_color, 2);
-    cos_raylib_ui::draw_circle(quick_x + 8, btn_y + 16, 3, panel);
-    cos_raylib_ui::draw_circle(quick_x + 8, btn_y + 16, 2, quick_color);
-    cos_raylib_ui::draw_line(quick_x + 3, btn_y + 24, quick_x + 17, btn_y + 24,
-                       quick_color, 2);
-    cos_raylib_ui::draw_circle(quick_x + 13, btn_y + 24, 3, panel);
-    cos_raylib_ui::draw_circle(quick_x + 13, btn_y + 24, 2, quick_color);
+    cos_raylib_ui::draw_text_alpha(clock_x, btn_y + 28, g_date, 9,
+                       dock_style.foreground, dock_style.foreground_alpha,
+                       cos_gfx::FONT_REGULAR);
 }
 
 static cos_gfx::PointerShape pointer_shape_at(int x, int y) {
@@ -1770,8 +1734,8 @@ static cos_gfx::PointerShape pointer_shape_at(int x, int y) {
             return cos_gfx::POINTER_HAND;
     }
 
-    const int panel_y = g_screen_h - PANEL_H;
-    const int button_y = panel_y + 11;
+    const int panel_y = g_screen_h - panel_height();
+    const int button_y = taskbar_button_y();
     if (y >= panel_y) {
         int widgets_x, widgets_y, widgets_w, widgets_h;
         widgets_button_bounds(&widgets_x, &widgets_y, &widgets_w, &widgets_h);
@@ -1822,7 +1786,7 @@ static void draw_scene(void*) {
         draw_window(idx);
     }
     if (cos_raylib_ui::clip_intersects(
-            {0, g_screen_h - PANEL_H, g_screen_w, PANEL_H}))
+            {0, g_screen_h - panel_height(), g_screen_w, panel_height()}))
         draw_panel();
     if (g_menu_open) {
         int x, y, w, h;
@@ -1894,7 +1858,7 @@ static void invalidate_hover_at(int x, int y) {
         int idx = g_zorder[z];
         const WindowState& window = g_windows[idx];
         if (!window.open || window.minimized) continue;
-        if (point_in(x, y, window.x, window.y, window.w, WINDOW_TITLE_H))
+        if (point_in(x, y, window.x, window.y, window.w, window_title_height()))
             invalidate_window_chrome(idx);
     }
 }
@@ -1915,11 +1879,11 @@ static void invalidate_window_chrome(int index) {
     const WindowState& window = g_windows[index];
     if (!window.open || window.minimized) return;
     cos_raylib_ui::invalidate({window.x - 2, window.y - 2,
-                         window.w + 4, WINDOW_TITLE_H + 4});
-    cos_raylib_ui::invalidate({window.x - 2, window.y + WINDOW_TITLE_H - 2,
-                         4, window.h - WINDOW_TITLE_H + 4});
-    cos_raylib_ui::invalidate({window.x + window.w - 2, window.y + WINDOW_TITLE_H - 2,
-                         4, window.h - WINDOW_TITLE_H + 4});
+                         window.w + 4, window_title_height() + 4});
+    cos_raylib_ui::invalidate({window.x - 2, window.y + window_title_height() - 2,
+                         4, window.h - window_title_height() + 4});
+    cos_raylib_ui::invalidate({window.x + window.w - 2, window.y + window_title_height() - 2,
+                         4, window.h - window_title_height() + 4});
     cos_raylib_ui::invalidate({window.x - 2, window.y + window.h - 2,
                          window.w + 4, 4});
 }
@@ -1928,25 +1892,23 @@ static void invalidate_taskbar_app_slots(void) {
     const int capacity = taskbar_slot_capacity();
     if (capacity <= 0) return;
     const int x = taskbar_pin_x();
-    const int y = g_screen_h - PANEL_H;
+    const int y = g_screen_h - panel_height();
     cos_raylib_ui::invalidate({x - 2, y + 8, capacity * TASKBAR_SLOT_W + 4, 60});
 }
 
 static void invalidate_start_button(void) {
-    cos_raylib_ui::invalidate({taskbar_start_x() - 2, g_screen_h - PANEL_H + 2,
-                         TASKBAR_START_W + 4, 66});
+    cos_raylib_ui::invalidate({taskbar_start_x() - 3, taskbar_start_y() - 3,
+                         TASKBAR_START_W + 6, TASKBAR_START_H + 6});
 }
 
 static void invalidate_quick_indicator(void) {
-    const int panel_y = g_screen_h - PANEL_H;
-    const int tray_x = taskbar_tray_x();
-    const int tray_w = taskbar_tray_width();
-    cos_raylib_ui::invalidate({tray_x - 2, panel_y + 9, tray_w + 4, 50});
+    const int panel_y = g_screen_h - panel_height();
+    cos_raylib_ui::invalidate({taskbar_tray_x() - 2, panel_y - 2,
+                         taskbar_tray_width() + 4, panel_height() + 4});
 }
 
 static void invalidate_speaker_indicator(void) {
-    const int panel_y = g_screen_h - PANEL_H;
-    cos_raylib_ui::invalidate({taskbar_tray_x() + 27, panel_y + 21, 28, 30});
+    invalidate_quick_indicator();
 }
 
 static void invalidate_menu_area(void) {
@@ -1968,8 +1930,8 @@ static void invalidate_widgets_panel_area(void) {
 }
 
 static int taskbar_hover_target(int x, int y) {
-    const int panel_y = g_screen_h - PANEL_H;
-    const int button_y = panel_y + 11;
+    const int panel_y = g_screen_h - panel_height();
+    const int button_y = taskbar_button_y();
     if (y < panel_y || y >= g_screen_h) return 0;
 
     if (point_in(x, y, taskbar_start_x(), taskbar_start_y(), TASKBAR_START_W, TASKBAR_START_H)) return 1;
@@ -2004,8 +1966,8 @@ static void invalidate_widgets_close_button(void) {
 }
 
 static void invalidate_taskbar_hover_at(int x, int y) {
-    const int panel_y = g_screen_h - PANEL_H;
-    const int button_y = panel_y + 11;
+    const int panel_y = g_screen_h - panel_height();
+    const int button_y = taskbar_button_y();
     if (y < panel_y || y >= g_screen_h) return;
 
     const int start_x = taskbar_start_x();
@@ -2036,17 +1998,13 @@ static void invalidate_taskbar_hover_at(int x, int y) {
 }
 
 static void invalidate_taskbar_clock(void) {
-    const int panel_y = g_screen_h - PANEL_H;
-    const int tray_x = taskbar_tray_x();
-    const int tray_w = taskbar_tray_width();
-    const int clock_x = tray_x + (tray_w >= 200 ? 91 : 82);
-    cos_raylib_ui::invalidate({clock_x - 2, panel_y + 15, 82, 36});
+    const int panel_y = g_screen_h - panel_height();
+    const int clock_x = taskbar_tray_x() + 50;
+    cos_raylib_ui::invalidate({clock_x - 2, panel_y + 18, 92, 42});
 }
 
 static void invalidate_taskbar_network_indicator(void) {
-    const int panel_y = g_screen_h - PANEL_H;
-    const int tray_x = taskbar_tray_x();
-    cos_raylib_ui::invalidate({tray_x + 7, panel_y + 25, 19, 19});
+    invalidate_quick_indicator();
 }
 
 static void invalidate_quick_clock(void) {
@@ -2309,7 +2267,7 @@ static bool handle_window_click(int x, int y) {
         WindowState& w = g_windows[idx];
         if (!w.open || w.minimized || !point_in(x, y, w.x, w.y, w.w, w.h)) continue;
         if (g_active_app != idx) bring_to_front(idx);
-        if (y < w.y + WINDOW_TITLE_H) {
+        if (y < w.y + window_title_height()) {
             if (window_control_hit(w, 0, x, y)) {
                 minimize_window(idx);
             } else if (window_control_hit(w, 1, x, y)) {
@@ -2350,9 +2308,9 @@ static bool handle_window_click(int x, int y) {
             return true;
         }
         int content_x = x - (w.x + 1);
-        int content_y = y - (w.y + WINDOW_TITLE_H);
+        int content_y = y - (w.y + window_title_height());
         int content_w = w.w - 2;
-        int content_h = w.h - WINDOW_TITLE_H - 1;
+        int content_h = w.h - window_title_height() - 1;
         if ((AppIconId)idx == ICON_BROWSER)
             (void)cos_browser::mouse_down(content_x, content_y, content_w, content_h);
         else
@@ -2381,8 +2339,8 @@ static void handle_mouse_press(int x, int y) {
         if (inside) return;
     }
 
-    const int panel_y = g_screen_h - PANEL_H;
-    const int button_y = panel_y + 11;
+    const int panel_y = g_screen_h - panel_height();
+    const int button_y = taskbar_button_y();
     if (y >= panel_y) {
         const int start_x = taskbar_start_x();
         if (point_in(x, y, start_x, taskbar_start_y(), TASKBAR_START_W, TASKBAR_START_H)) {
@@ -2453,7 +2411,7 @@ static void move_dragged_window_to(int x, int y) {
     const int old_h = window.h;
     cos_window_rect_t dragged = {window.x, window.y, window.w, window.h};
     dragged = cos_window_drag_rect(dragged, x, y, g_drag_dx, g_drag_dy,
-                                   g_screen_w, g_screen_h, PANEL_H, 90);
+                                   g_screen_w, g_screen_h, panel_height(), 90);
     window.x = dragged.x;
     window.y = dragged.y;
 
@@ -2494,8 +2452,8 @@ static void handle_mouse() {
 
     if (state.scroll_delta && g_active_app >= 0) {
         WindowState& w = g_windows[g_active_app];
-        if (!w.minimized && point_in(state.x, state.y, w.x + 1, w.y + WINDOW_TITLE_H,
-                                     w.w - 2, w.h - WINDOW_TITLE_H)) {
+        if (!w.minimized && point_in(state.x, state.y, w.x + 1, w.y + window_title_height(),
+                                     w.w - 2, w.h - window_title_height())) {
             if ((AppIconId)g_active_app == ICON_BROWSER)
                 cos_browser::scroll(state.scroll_delta);
             else
@@ -2717,7 +2675,7 @@ void init(int scr_w, int scr_h) {
         serial_log("GUI", "desktop-init-renderer-failed");
         return;
     }
-    InitWindow(g_screen_w, g_screen_h, "C_OS Desktop");
+    InitWindow(g_screen_w, g_screen_h, "C_OS 1.0 Desktop");
     if (!IsWindowReady()) {
         serial_log("GUI", "desktop-init-renderer-failed");
         return;

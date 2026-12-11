@@ -11,7 +11,12 @@ extern "C" {
 #define PROCESS_SYSCALL_EXIT           1U
 #define PROCESS_SYSCALL_GET_STD_HANDLE 2U
 #define PROCESS_SYSCALL_WRITE_FILE     3U
+#define PROCESS_SYSCALL_WRITE          4U /* C_OS stdout/stderr write(fd, buf, count) */
 #define PROCESS_SYSCALL_ENOSYS         38U
+#define PROCESS_ERR_EIO                 5U
+#define PROCESS_ERR_EBADF               9U
+#define PROCESS_ERR_EFAULT             14U
+#define PROCESS_ERR_EINVAL             22U
 #define PROCESS_NATIVE_IMAGE_MAX       (1024U * 1024U)
 #define PROCESS_CONSOLE_STDOUT_HANDLE  1U
 #define PROCESS_CONSOLE_STDERR_HANDLE  2U
@@ -69,11 +74,18 @@ typedef bool (*process_console_write_fn)(uint32_t handle, const uint8_t* bytes,
  * pages and may terminate via int 0x80 (EAX=PROCESS_SYSCALL_EXIT, EBX=code) or
  * return from its entrypoint (EAX becomes the exit code); faults, cancellation,
  * and the PIT tick budget also stop it. Unknown calls return -PROCESS_SYSCALL_ENOSYS.
- * This flat-image interface has no pointer-taking I/O syscall. Returns false only
- * if setup fails.
+ * With the output variant, syscall 4 uses EAX=4, EBX=fd (1 stdout, 2 stderr),
+ * ECX=user buffer, EDX=byte count; user ranges and lengths are checked and output
+ * is forwarded in bounded chunks. Without an output callback, syscall 4 returns
+ * -ENOSYS. Returns false only if setup fails.
  */
 bool process_run_native(const void* image, uint32_t image_size, uint32_t entry_offset,
                         process_result_t* result);
+bool process_run_native_with_output(const void* image, uint32_t image_size,
+                                    uint32_t entry_offset,
+                                    process_console_write_fn output,
+                                    void* output_context,
+                                    process_result_t* result);
 /*
  * Initial PE32 console subset: i386 images up to the 1 MiB process limit. Imports
  * may be absent, limited to KERNEL32.DLL!ExitProcess, or (when output is supplied)

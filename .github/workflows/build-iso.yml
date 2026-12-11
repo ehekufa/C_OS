@@ -290,7 +290,7 @@ jobs:
         if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-32bit-i386-iso
+          name: c_os-1.0-i386-iso
           path: |
             c_os.iso
             build/kernel.elf
@@ -301,7 +301,7 @@ jobs:
         if: ${{ env.BUILD_ARCH == 'x86_64' || env.BUILD_ARCH == 'both' }}
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-x86_64-iso
+          name: c_os-1.0-x86_64-iso
           path: |
             c_os-x86_64.iso
             build/x86_64/kernel.elf
@@ -312,7 +312,7 @@ jobs:
         if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-25.10-questing-quokka-vectras-cvbi
+          name: c_os-1.0-vectras-cvbi
           path: build/c_os-vectras.cvbi
           if-no-files-found: error
           retention-days: 30

@@ -10,8 +10,11 @@ bool init(void* framebuffer, int width, int height, uint32_t pitch_bytes,
           uint32_t bits_per_pixel, bool bgr_layout);
 int screen_width();
 int screen_height();
-/* True when a rectangle overlaps the clip currently being painted. */
+/* True when a rectangle overlaps the current damage/content clip. */
 bool clip_intersects(cos_gfx::Rect rect);
+/* Stack a client-area clip; true means a matching pop_clip() is required. */
+bool push_clip(cos_gfx::Rect rect);
+void pop_clip();
 void invalidate_all();
 void invalidate(cos_gfx::Rect rect);
 void paint_dirty(void (*draw_scene)(void*), void* userdata);
