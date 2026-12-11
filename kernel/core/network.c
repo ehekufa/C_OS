@@ -31,6 +31,46 @@ typedef enum {
 static network_driver_t g_driver;
 static uint32_t g_rand_state = 0xC05A11CEU;
 
+#ifdef VECTRAS_BOOT_TEST
+static bool g_internet_smoke_started;
+static bool g_internet_smoke_finished;
+static uint32_t g_internet_smoke_start_tick;
+
+static void network_internet_smoke_poll(void) {
+    if (g_internet_smoke_finished) return;
+    if (!g_internet_smoke_started) {
+        if (!network_is_ready()) return;
+        g_internet_smoke_started = true;
+        g_internet_smoke_start_tick = pit_get_ticks();
+        serial_log("NET", "internet-http-started");
+        if (!http_client_start("http://example.com/")) {
+            serial_log("NET", "internet-http-failed");
+            serial_log("NET", http_client_state_text());
+            g_internet_smoke_finished = true;
+        }
+        return;
+    }
+
+    http_client_state_t state = http_client_state();
+    if (state == HTTP_CLIENT_COMPLETE) {
+        size_t body_length = 0;
+        const char* body = http_client_response_body(&body_length);
+        bool page_matches = body && strstr(body, "Example Domain") != NULL;
+        (void)body_length;
+        serial_log("NET", http_client_response_code() == 200 && page_matches
+            ? "internet-http-ready" : "internet-http-failed");
+        g_internet_smoke_finished = true;
+    } else if (state == HTTP_CLIENT_ERROR) {
+        serial_log("NET", "internet-http-failed");
+        serial_log("NET", http_client_state_text());
+        g_internet_smoke_finished = true;
+    } else if ((uint32_t)(pit_get_ticks() - g_internet_smoke_start_tick) >= 90000U) {
+        serial_log("NET", "internet-http-timeout");
+        g_internet_smoke_finished = true;
+    }
+}
+#endif
+
 static const uint8_t* ethernet_mac(void) {
     if (g_driver == NETWORK_DRIVER_E1000) return e1000_get_mac();
     if (g_driver == NETWORK_DRIVER_NE2K) return ne2k_get_mac();
@@ -176,6 +216,9 @@ void network_poll(void) {
         g_online_reported = true;
         serial_log("NET", "dhcp-ready");
     }
+#ifdef VECTRAS_BOOT_TEST
+    network_internet_smoke_poll();
+#endif
 }
 
 bool network_can_attempt(void) {

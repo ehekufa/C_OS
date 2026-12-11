@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the first-run UI in QEMU with the Vectras Community profile."""
+"""Exercise Vectras-profile boot, DHCP, and outbound lwIP HTTP in QEMU."""
 
 from __future__ import annotations
 
@@ -106,6 +106,29 @@ def wait_for_marker(marker: str, serial_log: Path, process: subprocess.Popen[byt
     wait_for_text(f"[VECTRAS-BOOT] {marker}", marker, serial_log, process, timeout)
 
 
+def wait_for_internet_smoke(serial_log: Path, process: subprocess.Popen[bytes],
+                            timeout: float) -> None:
+    success = "[C_OS:NET] internet-http-ready"
+    failures = (
+        "[C_OS:NET] internet-http-failed",
+        "[C_OS:NET] internet-http-timeout",
+    )
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        serial = read_text(serial_log)
+        if success in serial:
+            print("  reached outbound HTTP/DNS smoke test", flush=True)
+            return
+        if any(marker in serial for marker in failures):
+            raise RuntimeError("lwIP could not fetch the Example Domain page")
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"QEMU exited before the outbound HTTP smoke test (status {process.returncode})"
+            )
+        time.sleep(0.1)
+    raise TimeoutError("timed out waiting for the outbound HTTP/DNS smoke test")
+
+
 def stop_process(process: subprocess.Popen[bytes] | None) -> None:
     if process is None or process.poll() is not None:
         return
@@ -193,6 +216,7 @@ def run_boot_phase(iso: Path, qemu: str, bios: Path | None, disk_path: Path, roo
                               serial_log, process, timeout)
                 wait_for_text("[C_OS:NET] dhcp-ready", "DHCP lease through the E1000 device",
                               serial_log, process, timeout)
+                wait_for_internet_smoke(serial_log, process, timeout)
                 serial = read_text(serial_log)
                 if "[C_OS:GUI] desktop-first-frame" not in serial:
                     raise RuntimeError("serial diagnostics did not report the first desktop frame")
