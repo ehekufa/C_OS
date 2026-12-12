@@ -53,6 +53,7 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn("install_packages $SWAY_PACKAGES", launcher)
         self.assertIn('mkdir -p /home "/home/$LIVE_INSTALL_USER"', launcher)
         self.assertIn('chmod 0755 / /bin /bin/ash /bin/busybox /usr /usr/bin /usr/local /usr/local/bin /home', launcher)
+        self.assertIn('WLR_LIBINPUT_NO_DEVICES=1', launcher)
         self.assertIn('su -s /bin/ash "$LIVE_INSTALL_USER" -c "$command"', launcher)
         sway_packages = re.search(r'SWAY_PACKAGES="([^"]+)"', launcher)
         self.assertIsNotNone(sway_packages)
