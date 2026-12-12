@@ -35,14 +35,31 @@ class AlpineNetworkingTests(unittest.TestCase):
         self.assertIn("C_OS_NETWORK_NO_IPV4", smoke_test)
         self.assertIn("C_OS_NETWORK_IPV4=", smoke_test)
 
-    def test_launcher_reports_whether_dhcp_really_assigned_an_address(self):
+    def test_local_apk_repository_root_does_not_duplicate_the_architecture(self):
+        for relative_path in (
+            "tools/alpine/c-os-launcher",
+            "tools/alpine/c-os-app-center",
+        ):
+            with self.subTest(script=relative_path):
+                script = (ROOT / relative_path).read_text()
+                self.assertIn('"$mount/apks/$arch/APKINDEX.tar.gz"', script)
+                self.assertIn("printf '%s\\n' \"$mount/apks\"", script)
+                self.assertNotIn(
+                    'printf \'%s\\n\' "$mount/apks/$arch"', script
+                )
+
+    def test_launcher_reports_dhcp_without_restarting_a_live_connection(self):
         launcher = (ROOT / "tools/alpine/c-os-launcher").read_text()
 
-        self.assertIn("rc-service networking restart", launcher)
+        self.assertIn("current_ipv4_addresses()", launcher)
         self.assertIn("ip -o -4 addr show scope global", launcher)
         self.assertIn("DHCP did not provide an IPv4 address", launcher)
         self.assertNotIn("Wired DHCP was requested", launcher)
         self.assertNotIn("rc-service dhcpcd restart", launcher)
+        self.assertLess(
+            launcher.index("addresses=$(current_ipv4_addresses || true)"),
+            launcher.index("rc-service networking restart"),
+        )
 
 
 if __name__ == "__main__":

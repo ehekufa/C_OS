@@ -26,7 +26,8 @@ find_iso_repo() {
     arch=$(apk --print-arch 2>/dev/null || printf '%s' x86_64)
     for mount in /media/cdrom /run/media/cdrom /media/usb /run/media/usb; do
         if [ -f "$mount/apks/$arch/APKINDEX.tar.gz" ]; then
-            printf '%s\n' "$mount/apks/$arch"
+            # apk appends the architecture subdirectory to local repository roots.
+            printf '%s\n' "$mount/apks"
             return 0
         fi
     done
@@ -38,11 +39,14 @@ install_packages() {
     if [ -n "$local_repo" ]; then
         repos_file=$(mktemp)
         printf '%s\n' "$local_repo" > "$repos_file"
-        run_apk --repositories-file "$repos_file" add --no-progress "$@"
-        result=$?
+        if run_apk --repositories-file "$repos_file" add --no-progress "$@"; then
+            rm -f "$repos_file"
+            return 0
+        fi
         rm -f "$repos_file"
-        return "$result"
     fi
+
+    run_apk update || return 1
     run_apk add --no-progress "$@"
 }
 

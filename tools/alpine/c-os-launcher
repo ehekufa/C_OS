@@ -66,7 +66,8 @@ find_iso_repo() {
     arch=$(apk --print-arch 2>/dev/null || printf '%s' x86_64)
     for mount in /media/cdrom /run/media/cdrom /media/usb /run/media/usb; do
         if [ -f "$mount/apks/$arch/APKINDEX.tar.gz" ]; then
-            printf '%s\n' "$mount/apks/$arch"
+            # apk appends the architecture subdirectory to local repository roots.
+            printf '%s\n' "$mount/apks"
             return 0
         fi
     done
@@ -78,11 +79,16 @@ install_packages() {
     if [ -n "$local_repo" ]; then
         repos_file=$(mktemp)
         printf '%s\n' "$local_repo" > "$repos_file"
-        run_apk --repositories-file "$repos_file" add --no-progress "$@"
-        result=$?
+        if run_apk --repositories-file "$repos_file" add --no-progress "$@"; then
+            rm -f "$repos_file"
+            return 0
+        fi
         rm -f "$repos_file"
-        return "$result"
     fi
+
+    # Some optional packages may not be bundled on the boot medium; fall back
+    # to the configured online Alpine repositories when available.
+    run_apk update || return 1
     run_apk add --no-progress "$@"
 }
 
@@ -130,7 +136,7 @@ run_sway() {
 
 start_desktop() {
     if ! command -v sway >/dev/null 2>&1; then
-        show_message "The desktop packages will be installed from Alpine repositories. This needs a working network connection."
+        show_message "The desktop packages will be installed from the ISO's local repository when available; Internet access is only needed for packages not bundled in the image."
         if ! install_packages $SWAY_PACKAGES; then
             show_message "Could not install the Sway desktop. Check the network connection and Alpine repositories."
             return 1
@@ -170,17 +176,28 @@ start_desktop() {
     run_sway software
 }
 
+current_ipv4_addresses() {
+    ip -o -4 addr show scope global 2>/dev/null | \
+        awk '{printf "%s: %s\n", $2, $4}'
+}
+
 configure_network() {
+    addresses=$(current_ipv4_addresses || true)
+    if [ -n "$addresses" ]; then
+        show_message "$(printf 'Wired networking already has an IPv4 address:\n%s\n\nNo network restart is needed.' "$addresses")"
+        return 0
+    fi
+
     if is_root; then
         rc-update add networking default >/dev/null 2>&1 || true
         if ! rc-service networking restart && ! rc-service networking start; then
-            show_message "The wired networking service could not start. Check its status from the shell and confirm that a virtual Ethernet adapter is present."
+            show_message "The wired networking service could not start. Check that a virtual Ethernet adapter is present."
             return 1
         fi
     else
         doas rc-update add networking default >/dev/null 2>&1 || true
         if ! doas rc-service networking restart && ! doas rc-service networking start; then
-            show_message "The wired networking service could not start. Check its status from the shell and confirm that a virtual Ethernet adapter is present."
+            show_message "The wired networking service could not start. Check that a virtual Ethernet adapter is present."
             return 1
         fi
     fi
@@ -188,8 +205,7 @@ configure_network() {
     # Give DHCP a moment to finish, then report the actual guest-side result
     # instead of claiming success when networking failed silently.
     sleep 3
-    addresses=$(ip -o -4 addr show scope global 2>/dev/null | \
-        awk '{printf "%s: %s\n", $2, $4}' || true)
+    addresses=$(current_ipv4_addresses || true)
     if [ -n "$addresses" ]; then
         show_message "$(printf 'Wired networking obtained an IPv4 address:\n%s\n\nWi-Fi hardware may need a device-specific kernel driver and firmware.' "$addresses")"
     else
