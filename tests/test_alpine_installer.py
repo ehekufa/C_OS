@@ -48,6 +48,7 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn("C_OS_GRAPHICS_READY", launcher)
         self.assertIn("C_OS_GRAPHICS_RENDERER_RETRY=software", launcher)
         self.assertIn("live_sway_error_details()", launcher)
+        self.assertIn("live_sway_error_log_b64()", launcher)
         self.assertIn('sway_log="/run/c-os-live-sway-$renderer.log"', launcher)
         self.assertIn("install_packages $SWAY_PACKAGES", launcher)
         sway_packages = re.search(r'SWAY_PACKAGES="([^"]+)"', launcher)
@@ -94,6 +95,7 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
 
         self.assertIn("C_OS_KDE_DOWNLOAD_SESSION_READY", smoke)
         self.assertIn('"virtio"', smoke)
+        self.assertIn("base64.b64decode", smoke)
         self.assertIn("C_OS_GRAPHICS_MISSING=", smoke)
         self.assertIn("C_OS_GRAPHICS_ERROR=", smoke)
         self.assertIn("C_OS_KDE_DOWNLOAD_SCRIPT_STARTED", smoke)

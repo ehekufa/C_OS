@@ -227,6 +227,17 @@ live_sway_error_details() {
     done | tr '\r\n' ' ' | cut -c 1-1200
 }
 
+live_sway_error_log_b64() {
+    {
+        for renderer in auto software; do
+            log_file="/run/c-os-live-sway-$renderer.log"
+            [ -f "$log_file" ] || continue
+            printf '%s renderer log:\n' "$renderer"
+            tail -n 12 "$log_file" 2>/dev/null
+        done
+    } | base64 | tr -d '\r\n' | cut -c 1-4000
+}
+
 start_graphical_installer() {
     if ! is_root; then
         if [ "$(id -un 2>/dev/null || true)" != "$LIVE_INSTALL_USER" ]; then
@@ -346,7 +357,8 @@ start_live_kde_desktop() {
     if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
         if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
             details=$(live_sway_error_details)
-            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details"
+            log_b64=$(live_sway_error_log_b64)
+            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details LOG_B64=$log_b64"
             show_message "Could not start Sway with the software renderer. $details"
             return 1
         fi
@@ -355,7 +367,8 @@ start_live_kde_desktop() {
         printf '%s\n' "The graphics driver did not start automatically; retrying with software rendering." >&2
         if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
             details=$(live_sway_error_details)
-            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details"
+            log_b64=$(live_sway_error_log_b64)
+            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details LOG_B64=$log_b64"
             show_message "Could not start Sway with the software renderer. $details"
             return 1
         fi
