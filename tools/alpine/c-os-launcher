@@ -213,10 +213,13 @@ run_live_installer_sway() {
 }
 
 live_sway_error_details() {
+    escape=$(printf '\033')
     for renderer in auto software; do
         log_file="/run/c-os-live-sway-$renderer.log"
         [ -f "$log_file" ] || continue
-        details=$(tail -n 8 "$log_file" 2>/dev/null | tr '\r\n' ' ' | tr -cd '[:print:]' | cut -c 1-600)
+        details=$(tail -n 8 "$log_file" 2>/dev/null | \
+            sed "s/${escape}\\[[0-9;?]*[ -/]*[@-~]//g" | \
+            tr '\r\n' ' ' | tr -cd '[:print:]' | cut -c 1-600)
         [ -n "$details" ] || continue
         printf '%s: %s\n' "$renderer" "$details"
     done | tr '\r\n' ' ' | cut -c 1-1200
