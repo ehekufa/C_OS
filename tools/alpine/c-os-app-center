@@ -134,22 +134,29 @@ main() {
                 install_selected
                 ;;
             internet)
-                choose_packages "Web and email" "Select applications to install:" \
-                    firefox "Firefox web browser" off \
-                    thunderbird "Thunderbird mail client" off || continue
+                choose_packages "Web and email" "Lightweight picks are marked; Falkon still uses the QtWebEngine runtime." \
+                    netsurf "NetSurf — light browser (limited modern-site support)" off \
+                    falkon "Falkon — Qt browser (WebEngine runtime is sizeable)" off \
+                    firefox "Firefox — full-featured browser (larger install)" off \
+                    aerc "aerc — light terminal email client" off \
+                    thunderbird "Thunderbird — full email client (larger install)" off || continue
                 install_selected
                 ;;
             messaging)
-                choose_packages "Messengers and chat" "Select applications to install:" \
-                    dino "Jabber/XMPP client" off \
-                    nheko "Matrix client" off \
-                    mumble "Voice chat" off \
-                    weechat "Terminal IRC client" off || continue
+                choose_packages "Messengers and chat" "Terminal clients are lightweight alternatives to the graphical apps." \
+                    profanity "Profanity — light terminal XMPP client" off \
+                    irssi "Irssi — light terminal IRC client" off \
+                    dino "Dino — graphical XMPP client" off \
+                    nheko "Nheko — graphical Matrix client" off \
+                    mumble "Mumble — voice chat" off \
+                    weechat "WeeChat — terminal IRC client" off || continue
                 install_selected
                 ;;
             video)
-                choose_packages "Video and streaming" "Select applications to install:" \
-                    obs-studio "OBS Studio" off || continue
+                choose_packages "Video tools" "Choose a small focused tool or the full streaming suite:" \
+                    mpv "mpv — lightweight video player" off \
+                    wf-recorder "wf-recorder — lightweight Wayland screen recorder" off \
+                    obs-studio "OBS Studio — full streaming suite (larger install)" off || continue
                 install_selected
                 ;;
             opengl)

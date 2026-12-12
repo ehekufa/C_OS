@@ -46,13 +46,14 @@ printf '%s\n' "$repo_base/main" "$repo_base/community" > "$APK_REPOSITORIES"
 # branch) before installing tools or attempting the image build.
 apk --repositories-file "$APK_REPOSITORIES" update
 apk --repositories-file "$APK_REPOSITORIES" add --no-cache \
-    alpine-conf alpine-sdk apk-tools git \
+    alpine-conf alpine-sdk apk-tools git python3 \
     fakeroot grub-efi mtools mkinitfs squashfs-tools xorriso
 
 # Resolve the packages exposed by App Center against the real selected
 # repositories without installing the large desktop/video/GPU catalog.
 apk --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
-    firefox thunderbird obs-studio dino nheko mumble weechat \
+    firefox falkon netsurf thunderbird aerc obs-studio \
+    dino nheko mumble weechat profanity irssi mpv wf-recorder \
     mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm \
     mesa-vulkan-swrast mesa-vulkan-ati mesa-vulkan-intel \
     mesa-vulkan-nouveau mesa-vulkan-virtio vulkan-loader vulkan-tools \
