@@ -75,15 +75,19 @@ MKSQUASHFS_OPTS="-processors $MKSQUASHFS_PROCESSORS"
 export MKSQUASHFS_OPTS
 
 if [ -d "$APORTS_DIR/.git" ]; then
-    # Restore the cached upstream script before moving the shallow clone forward.
-    git -C "$APORTS_DIR" checkout -- scripts/mkimage.sh
+    # Cached bind-mount files belong to the host runner, so allow this exact
+    # checkout explicitly when root refreshes it inside the Alpine container.
+    git -c "safe.directory=$APORTS_DIR" -C "$APORTS_DIR" \
+        checkout -- scripts/mkimage.sh
 fi
 if [ ! -d "$APORTS_DIR/.git" ]; then
     git clone --depth 1 --branch "$ALPINE_BRANCH" \
         https://github.com/alpinelinux/aports.git "$APORTS_DIR"
 else
-    git -C "$APORTS_DIR" fetch --depth 1 origin "$ALPINE_BRANCH"
-    git -C "$APORTS_DIR" checkout -B "$ALPINE_BRANCH" FETCH_HEAD
+    git -c "safe.directory=$APORTS_DIR" -C "$APORTS_DIR" \
+        fetch --depth 1 origin "$ALPINE_BRANCH"
+    git -c "safe.directory=$APORTS_DIR" -C "$APORTS_DIR" \
+        checkout -B "$ALPINE_BRANCH" FETCH_HEAD
 fi
 
 install -m 0644 "$ROOT_DIR/tools/alpine/mkimg.zz_c_os.sh" \
