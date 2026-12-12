@@ -207,7 +207,19 @@ run_live_installer_sway() {
     else
         command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway -c \"$sway_config\""
     fi
-    su -l "$LIVE_INSTALL_USER" -s /bin/ash -c "$command"
+    sway_log="/run/c-os-live-sway-$renderer.log"
+    : > "$sway_log"
+    su -l "$LIVE_INSTALL_USER" -s /bin/ash -c "$command" > "$sway_log" 2>&1
+}
+
+live_sway_error_details() {
+    for renderer in auto software; do
+        log_file="/run/c-os-live-sway-$renderer.log"
+        [ -f "$log_file" ] || continue
+        details=$(tail -n 8 "$log_file" 2>/dev/null | tr '\r\n' ' ' | tr -cd '[:print:]' | cut -c 1-600)
+        [ -n "$details" ] || continue
+        printf '%s: %s\n' "$renderer" "$details"
+    done | tr '\r\n' ' ' | cut -c 1-1200
 }
 
 start_graphical_installer() {
@@ -328,14 +340,18 @@ start_live_kde_desktop() {
     rm -f "$live_kde_marker"
     if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
         if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
-            report_graphics_status C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman
+            details=$(live_sway_error_details)
+            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details"
+            show_message "Could not start Sway with the software renderer. $details"
             return 1
         fi
     elif ! run_live_installer_sway auto /etc/sway/c-os-live-kde.conf; then
         report_graphics_status C_OS_GRAPHICS_RENDERER_RETRY=software
         printf '%s\n' "The graphics driver did not start automatically; retrying with software rendering." >&2
         if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
-            report_graphics_status C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman
+            details=$(live_sway_error_details)
+            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details"
+            show_message "Could not start Sway with the software renderer. $details"
             return 1
         fi
     fi
