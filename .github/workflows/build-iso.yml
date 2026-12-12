@@ -342,7 +342,19 @@ jobs:
 
       - name: Build Alpine-based C_OS image in the official Alpine container (300 MB maximum)
         id: build_alpine
-        run: make alpine-iso ALPINE_VERSION=3.24 ALPINE_BRANCH=3.24-stable
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/alpine-build.log"
+          if make alpine-iso ALPINE_VERSION=3.24 ALPINE_BRANCH=3.24-stable 2>&1 | tee "$log"; then
+            :
+          else
+            status=$?
+            diagnostics="$(tail -n 20 "$log" | paste -sd ' ' -)"
+            diagnostics="${diagnostics//%/%25}"
+            echo "::error title=Alpine build failed::Exit $status; $diagnostics"
+            exit "$status"
+          fi
 
       - name: Report and re-check the measured Alpine ISO size
         id: size_check
