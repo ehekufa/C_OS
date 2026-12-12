@@ -1,0 +1,4 @@
+#!/bin/sh
+# Download KDE into the diskless live session, then keep a recovery shell.
+/usr/local/bin/c-os-launcher --live-desktop
+exec /bin/ash -l

@@ -53,12 +53,16 @@ class AlpineNetworkingTests(unittest.TestCase):
 
         self.assertIn("current_ipv4_addresses()", launcher)
         self.assertIn("ip -o -4 addr show scope global", launcher)
-        self.assertIn("DHCP did not provide an IPv4 address", launcher)
+        self.assertIn("Could not obtain an IPv4 connection", launcher)
+        self.assertIn('doas "$ROOT_HELPER" --configure-network', launcher)
         self.assertNotIn("Wired DHCP was requested", launcher)
         self.assertNotIn("rc-service dhcpcd restart", launcher)
+        network_config = launcher.split("configure_network() {", 1)[1].split(
+            "run_system_setup() {", 1
+        )[0]
         self.assertLess(
-            launcher.index("addresses=$(current_ipv4_addresses || true)"),
-            launcher.index("rc-service networking restart"),
+            network_config.index("addresses=$(current_ipv4_addresses || true)"),
+            network_config.index("--configure-network"),
         )
 
 

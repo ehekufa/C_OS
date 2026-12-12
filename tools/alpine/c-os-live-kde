@@ -1,0 +1,66 @@
+#!/bin/sh
+# Download the KDE desktop into the diskless live session before showing Plasma.
+set -u
+
+TITLE="Загрузка KDE Plasma — C_OS"
+ROOT_HELPER=/usr/local/sbin/c-os-install-root
+INSTALLER=/usr/local/bin/c-os-installer
+UI_TMP=$(mktemp -d "${TMPDIR:-/tmp}/c-os-live-kde.XXXXXX") || exit 1
+trap 'rm -rf "$UI_TMP"' EXIT HUP INT TERM
+
+show_error() {
+    zenity --error --no-markup --title="$TITLE" --width=620 --text="$1" 2>/dev/null || true
+}
+
+run_with_progress() {
+    log_file=$UI_TMP/download.log
+    : > "$log_file"
+    doas "$ROOT_HELPER" --prepare-live-kde > "$log_file" 2>&1 &
+    command_pid=$!
+    (
+        while kill -0 "$command_pid" 2>/dev/null; do
+            current_line=$(tail -n 1 "$log_file" 2>/dev/null | tr '\r' ' ' | cut -c 1-110)
+            if [ -n "$current_line" ]; then
+                printf '# %s\n' "$current_line"
+            fi
+            sleep 1
+        done
+        printf '100\n'
+    ) | zenity --progress --pulsate --no-cancel --auto-close \
+        --no-markup --title="$TITLE" --width=620 \
+        --text="Подключаемся к Alpine repositories, скачиваем KDE Plasma, SDDM и Discover. Это может занять время; не выключайте компьютер."
+
+    wait "$command_pid"
+    command_status=$?
+    if [ "$command_status" -ne 0 ]; then
+        details=$(tail -n 24 "$log_file" 2>/dev/null | tr '\r' '\n')
+        show_error "Не удалось загрузить KDE Plasma.\n\nПоследние сообщения:\n$details"
+        return 1
+    fi
+    return 0
+}
+
+main() {
+    if [ ! -x "$ROOT_HELPER" ]; then
+        show_error "Не найден системный компонент загрузки KDE. Перезагрузитесь с актуального C_OS ISO."
+        return 1
+    fi
+
+    while :; do
+        if run_with_progress; then
+            swaymsg exit >/dev/null 2>&1 || true
+            return 0
+        fi
+
+        if zenity --question --no-markup --title="$TITLE" --width=600 \
+            --ok-label="Повторить загрузку" --cancel-label="Открыть установщик" \
+            --text="Проверьте подключение к Интернету и Alpine repositories. Можно повторить загрузку KDE или перейти к графическому установщику диска."; then
+            continue
+        fi
+
+        "$INSTALLER"
+        return $?
+    done
+}
+
+main "$@"

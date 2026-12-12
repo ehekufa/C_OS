@@ -29,6 +29,14 @@ class AlpinePrebuiltKernelTests(unittest.TestCase):
         self.assertIn("build/alpine-c-os-3.25/aports", workflow)
         self.assertIn("build/alpine-c-os-3.25/apk-cache", workflow)
         self.assertIn("build/alpine-c-os-3.25/work", workflow)
+        for image_input in (
+            "tools/alpine/c-os-installer",
+            "tools/alpine/c-os-install-root",
+            "tools/alpine/c-os-live-session",
+            "tools/alpine/c-os-live-kde",
+            "tools/alpine/c-os-launcher",
+        ):
+            self.assertIn(image_input, workflow)
         self.assertNotIn(".ccache", workflow)
 
 

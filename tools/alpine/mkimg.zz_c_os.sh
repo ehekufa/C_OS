@@ -6,7 +6,7 @@ profile_c_os() {
 	# rendering over bundled Wi-Fi and physical GPU modules.
 	kernel_flavors="virt"
 	title="C_OS Linux"
-	desc="Alpine Linux x86_64 with a Wayland/Sway desktop and C_OS launch tools."
+	desc="Alpine Linux x86_64 live desktop with a graphical KDE installer and C_OS tools."
 	profile_abbrev="cos"
 	image_name="c_os-alpine"
 	output_filename="c_os-alpine.iso"
@@ -29,7 +29,7 @@ profile_c_os() {
 	apks="
 		alpine-base alpine-conf ca-certificates
 		dhcpcd ifupdown-ng iproute2-minimal
-		dbus dbus-openrc doas dialog
+		dbus dbus-openrc doas dialog zenity
 		foot wofi waybar xwayland
 		mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm
 		mesa-vulkan-swrast vulkan-loader

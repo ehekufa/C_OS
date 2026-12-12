@@ -52,9 +52,15 @@ apk --cache-dir "$APK_CACHE_DIR" --repositories-file "$APK_REPOSITORIES" update
 apk --cache-dir "$APK_CACHE_DIR" --repositories-file "$APK_REPOSITORIES" --cache-packages add \
     abuild alpine-conf apk-tools git python3 fakeroot grub-efi mtools mkinitfs squashfs-tools xorriso
 
-# Resolve the packages exposed by App Center against the real selected
-# repositories without installing the large desktop/video/GPU catalog.
+# Resolve the installed KDE desktop plus optional App Center choices against
+# the selected repositories without installing the large desktop/app catalog.
 apk --cache-dir "$APK_CACHE_DIR" --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
+    alpine-base alpine-conf ca-certificates doas dbus zenity \
+    plasma-desktop-meta discover discover-backend-apk plasma-setup plasma-welcome \
+    sddm sddm-openrc xorg-server \
+    networkmanager networkmanager-openrc elogind elogind-openrc dbus-openrc \
+    sfdisk e2fsprogs linux-virt syslinux grub-efi dosfstools \
+    dolphin konsole kate ark gwenview okular spectacle kcalc \
     firefox falkon netsurf thunderbird aerc obs-studio \
     dino nheko mumble weechat profanity irssi mpv wf-recorder \
     mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm \

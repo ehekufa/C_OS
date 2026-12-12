@@ -1,0 +1,528 @@
+#!/bin/sh
+# Root-only worker for the graphical C_OS installer.
+set -eu
+
+LIVE_USER=c-os-live
+SUCCESS_MARKER=/run/c-os-install-success
+C_OS_DESKTOP_PACKAGES="
+alpine-conf ca-certificates doas
+
+dbus dbus-openrc elogind elogind-openrc
+networkmanager networkmanager-openrc
+sddm sddm-openrc xorg-server
+plasma-desktop-meta discover discover-backend-apk plasma-setup plasma-welcome
+firefox dolphin konsole kate ark gwenview okular spectacle kcalc
+"
+
+BACKUP_DIR=
+LIVE_STATE_SAVED=0
+newline='
+'
+
+message() {
+    printf '%s\n' "$*"
+}
+
+fail() {
+    message "C_OS installer: $*" >&2
+    exit 1
+}
+
+require_root() {
+    [ "$(id -u)" -eq 0 ] || fail "this operation requires administrator privileges"
+}
+
+has_global_ipv4() {
+    ip -o -4 addr show scope global 2>/dev/null | grep -q .
+}
+
+preflight() {
+    require_root
+    [ -x /sbin/setup-disk ] || fail "Alpine disk setup tools are missing from this live image"
+    disk_packages="sfdisk e2fsprogs linux-virt"
+    if [ -d /sys/firmware/efi ]; then
+        disk_packages="$disk_packages grub-efi dosfstools"
+    else
+        disk_packages="$disk_packages syslinux"
+    fi
+    if ! has_global_ipv4; then
+        attempts=0
+        if [ -L /etc/runlevels/default/networkmanager ]; then
+            # KDE's live bootstrap has already transferred eth0 to
+            # NetworkManager; do not restart ifupdown against loopback-only
+            # /etc/network/interfaces while DHCP is still starting.
+            rc-service networkmanager restart >/dev/null 2>&1 || \
+                rc-service networkmanager start >/dev/null 2>&1 || true
+            while [ "$attempts" -lt 15 ] && ! has_global_ipv4; do
+                sleep 1
+                attempts=$((attempts + 1))
+            done
+            has_global_ipv4 || \
+                fail "NetworkManager has not obtained IPv4. Check the live network connection and retry."
+        else
+            # Before KDE is installed, live wired networking uses
+            # ifupdown-ng/dhcpcd. Retry it only when no connection exists.
+            rc-service networking restart >/dev/null 2>&1 || \
+                rc-service networking start >/dev/null 2>&1 || true
+            while [ "$attempts" -lt 8 ] && ! has_global_ipv4; do
+                sleep 1
+                attempts=$((attempts + 1))
+            done
+            has_global_ipv4 || \
+                fail "No active IPv4 connection. Check wired networking/DHCP and retry."
+        fi
+    fi
+    apk update --no-progress || fail "Could not refresh Alpine repositories; check Internet access and DNS."
+    # Intentional word splitting: these are fixed, reviewed APK package IDs.
+    # shellcheck disable=SC2086
+    apk add --simulate --no-progress $C_OS_DESKTOP_PACKAGES $disk_packages || \
+        fail "One or more KDE or disk-setup packages are unavailable from the configured Alpine repositories."
+}
+
+configure_live_network() {
+    require_root
+    if has_global_ipv4; then
+        message "The live system already has an IPv4 connection."
+        return 0
+    fi
+
+    if [ -L /etc/runlevels/default/networkmanager ]; then
+        network_service=networkmanager
+        wait_seconds=15
+        rc-service "$network_service" restart >/dev/null 2>&1 || \
+            rc-service "$network_service" start >/dev/null 2>&1 || true
+    else
+        network_service=networking
+        wait_seconds=8
+        rc-update add "$network_service" default >/dev/null 2>&1 || true
+        rc-service "$network_service" restart >/dev/null 2>&1 || \
+            rc-service "$network_service" start >/dev/null 2>&1 || true
+    fi
+
+    attempts=0
+    while [ "$attempts" -lt "$wait_seconds" ] && ! has_global_ipv4; do
+        sleep 1
+        attempts=$((attempts + 1))
+    done
+    has_global_ipv4 || \
+        fail "No active IPv4 connection. Check the wired adapter, DHCP, and network settings, then retry."
+    message "The live system obtained an IPv4 connection."
+}
+
+prepare_live_kde() {
+    require_root
+    [ -n "$(id -u "$LIVE_USER" 2>/dev/null || true)" ] || \
+        fail "the temporary KDE live user has not been created"
+    [ ! -e /run/c-os-live-kde-ready ] || rm -f /run/c-os-live-kde-ready
+    preflight
+
+    message "Downloading KDE Plasma, SDDM, NetworkManager, and Discover for the live desktop..."
+    # Intentional word splitting: the package IDs are the fixed list already simulated above.
+    # shellcheck disable=SC2086
+    apk add --no-progress $C_OS_DESKTOP_PACKAGES || \
+        fail "Could not download and install the KDE live desktop packages."
+
+    plasma_session=
+    for session_file in \
+        /usr/share/wayland-sessions/plasma.desktop \
+        /usr/share/xsessions/plasma.desktop \
+        /usr/share/wayland-sessions/plasmawayland.desktop \
+        /usr/share/xsessions/plasmax11.desktop; do
+        if [ -f "$session_file" ]; then
+            plasma_session=${session_file##*/}
+            break
+        fi
+    done
+    [ -n "$plasma_session" ] || \
+        fail "KDE was installed but no Plasma desktop session file was found."
+
+    mkdir -p /etc/sddm.conf.d
+    cat > /etc/sddm.conf.d/c-os-live.conf <<EOF
+[Autologin]
+User=$LIVE_USER
+Session=$plasma_session
+Relogin=false
+EOF
+    chmod 0644 /etc/sddm.conf.d/c-os-live.conf
+
+    # Enable KDE services before changing the live network configuration. If
+    # a service cannot be enabled, the user can retry while DHCP still works.
+    for service in dbus elogind networkmanager sddm; do
+        rc-update add "$service" default >/dev/null 2>&1 || \
+            fail "could not enable the $service service for KDE"
+    done
+
+    # Transfer the already-tested DHCP connection from ifupdown/dhcpcd to
+    # NetworkManager only after the KDE packages have been downloaded.
+    rc-service networking stop >/dev/null 2>&1 || true
+    cat > /etc/network/interfaces <<'EOF'
+auto lo
+iface lo inet loopback
+EOF
+    rc-update del networking default >/dev/null 2>&1 || true
+
+    printf '%s\n' ready > /run/c-os-live-kde-ready
+    chmod 0600 /run/c-os-live-kde-ready
+    message "KDE live desktop is ready. Starting the graphical login."
+}
+
+read_install_config() {
+    config_file=$1
+    case "$config_file" in
+        /run/c-os-installer-config.*) ;;
+        *) fail "the temporary installer settings file is not in /run" ;;
+    esac
+    [ -f "$config_file" ] || fail "the temporary installer settings file is missing"
+    [ ! -L "$config_file" ] || fail "installer settings must be a regular temporary file"
+    mode=$(stat -c '%a' "$config_file" 2>/dev/null || true)
+    [ "$mode" = 600 ] || fail "installer settings must be readable only by their owner"
+
+    owner=$(stat -c '%u' "$config_file" 2>/dev/null || true)
+    installer_uid=$(id -u "$LIVE_USER" 2>/dev/null || true)
+    [ -n "$installer_uid" ] && [ "$owner" = "$installer_uid" ] || \
+        fail "installer settings are not owned by the temporary installer account"
+
+    exec 3< "$config_file"
+    IFS= read -r install_disk <&3 || fail "missing target disk"
+    IFS= read -r install_user <&3 || fail "missing account name"
+    IFS= read -r install_full_name <&3 || fail "missing account display name"
+    IFS= read -r install_hostname <&3 || fail "missing computer name"
+    IFS= read -r install_password <&3 || fail "missing account password"
+    if IFS= read -r extra <&3; then
+        fail "installer settings contain unexpected extra fields"
+    fi
+    exec 3<&-
+
+    case "$install_user" in
+        ''|[!a-z_]*|*[!a-z0-9_-]*) fail "use a lowercase Linux account name" ;;
+        root|c-os-live) fail "that account name is reserved by the live installer" ;;
+    esac
+    [ "${#install_user}" -le 31 ] || fail "account name is too long"
+    [ -n "$install_full_name" ] || fail "enter a display name"
+    case "$install_full_name" in
+        *:*|*'|'*) fail "the display name cannot contain ':' or '|'" ;;
+    esac
+    case "$install_hostname" in
+        ''|-*|*-|*[!a-z0-9-]*) fail "computer name must use lowercase letters, numbers, and internal hyphens" ;;
+    esac
+    [ "${#install_hostname}" -le 63 ] || fail "computer name is too long"
+    [ "${#install_password}" -ge 8 ] || fail "account password must have at least 8 characters"
+    [ "${#install_password}" -le 128 ] || fail "account password is too long"
+    case "$install_password" in
+        *:*|*"$newline"*) fail "password cannot contain ':' or a newline" ;;
+    esac
+    case "$install_disk" in
+        /dev/*) ;;
+        *) fail "invalid target disk path" ;;
+    esac
+    disk_name=${install_disk#/dev/}
+    case "$disk_name" in
+        ''|*[!A-Za-z0-9._-]*) fail "invalid target disk name" ;;
+    esac
+    [ -b "$install_disk" ] || fail "the selected disk is no longer available"
+    [ -d "/sys/block/$disk_name/device" ] || \
+        fail "select a whole disk, not an individual partition"
+    if awk -v disk="$install_disk" '
+        $1 == disk { mounted = 1 }
+        index($1, disk) == 1 {
+            suffix = substr($1, length(disk) + 1)
+            if (suffix ~ /^p?[0-9]+$/) mounted = 1
+        }
+        END { exit mounted ? 0 : 1 }
+    ' /proc/mounts; then
+        fail "the selected disk has a mounted partition; choose another disk"
+    fi
+    if [ "$install_user" != c-os ] && id "$install_user" >/dev/null 2>&1; then
+        fail "that account name is already in use"
+    fi
+}
+
+backup_path() {
+    relative_path=$1
+    source_path=/$relative_path
+    backup_path=$BACKUP_DIR/$relative_path
+    if [ -e "$source_path" ] || [ -L "$source_path" ]; then
+        mkdir -p "${backup_path%/*}"
+        cp -a "$source_path" "$backup_path"
+        printf '%s\n' "$relative_path" >> "$BACKUP_DIR/manifest"
+    else
+        printf '!%s\n' "$relative_path" >> "$BACKUP_DIR/manifest"
+    fi
+}
+
+backup_live_state() {
+    BACKUP_DIR=$(mktemp -d /run/c-os-installer-backup.XXXXXX)
+    : > "$BACKUP_DIR/manifest"
+    for relative_path in \
+        etc/passwd etc/group etc/shadow etc/gshadow \
+        etc/apk/world etc/apk/protected_paths.d/lbu.list \
+        etc/doas.conf etc/hostname etc/hosts etc/inittab \
+        etc/network/interfaces etc/runlevels/default \
+        etc/sddm.conf.d/c-os-live.conf \
+        etc/sway etc/init.d/c-os-home etc/init.d/c-os-network-status \
+        usr/local/bin/c-os-launcher usr/local/bin/c-os-app-center \
+        usr/local/bin/c-os-installer usr/local/bin/c-os-live-kde \
+        usr/local/sbin/c-os-install-root usr/local/sbin/c-os-live-session \
+        usr/share/applications/c-os-launcher.desktop \
+        usr/share/applications/c-os-app-center.desktop \
+        usr/share/applications/c-os-installer.desktop; do
+        backup_path "$relative_path"
+    done
+    if [ "$install_user" = c-os ]; then
+        backup_path home/c-os
+    fi
+    LIVE_STATE_SAVED=1
+}
+
+restore_live_state() {
+    [ "$LIVE_STATE_SAVED" -eq 1 ] || return 0
+    while IFS= read -r relative_path; do
+        case "$relative_path" in
+            !*)
+                relative_path=${relative_path#!}
+                rm -rf "/$relative_path"
+                ;;
+            *)
+                rm -rf "/$relative_path"
+                mkdir -p "/${relative_path%/*}"
+                cp -a "$BACKUP_DIR/$relative_path" "/$relative_path"
+                ;;
+        esac
+    done < "$BACKUP_DIR/manifest"
+    rm -rf "$BACKUP_DIR"
+    BACKUP_DIR=
+    LIVE_STATE_SAVED=0
+}
+
+cleanup() {
+    restore_live_state
+}
+
+remove_live_account() {
+    # The installer session remains alive after its temporary accounts are
+    # removed from the files copied to disk. Restore the live-only records
+    # after setup-disk finishes so the graphical session can offer a reboot.
+    for account_file in passwd shadow; do
+        source_file=/etc/$account_file
+        [ -f "$source_file" ] || continue
+        awk -F: -v live1="$LIVE_USER" -v live2=c-os \
+            '$1 != live1 && $1 != live2 { print }' "$source_file" \
+            > "$BACKUP_DIR/$account_file.filtered"
+        cat "$BACKUP_DIR/$account_file.filtered" > "$source_file"
+    done
+    for group_file in group gshadow; do
+        source_file=/etc/$group_file
+        [ -f "$source_file" ] || continue
+        awk -F: -v live1="$LIVE_USER" -v live2=c-os '
+            BEGIN { OFS = ":" }
+            $1 == live1 || $1 == live2 { next }
+            {
+                limit = ($0 ~ /:/) ? 4 : 0
+                for (field = 3; field <= limit; field++) {
+                    count = split($field, members, ",")
+                    cleaned = ""
+                    for (i = 1; i <= count; i++) {
+                        if (members[i] != "" && members[i] != live1 && members[i] != live2)
+                            cleaned = cleaned (cleaned == "" ? "" : ",") members[i]
+                    }
+                    $field = cleaned
+                }
+                print
+            }
+        ' "$source_file" > "$BACKUP_DIR/$group_file.filtered"
+        cat "$BACKUP_DIR/$group_file.filtered" > "$source_file"
+    done
+    chmod 0644 /etc/passwd /etc/group
+    [ ! -f /etc/shadow ] || chmod 0640 /etc/shadow
+    [ ! -f /etc/gshadow ] || chmod 0640 /etc/gshadow
+    if [ "$install_user" = c-os ]; then
+        rm -rf /home/c-os
+    fi
+}
+
+prepare_installed_system() {
+    remove_live_account
+
+    adduser -D -h "/home/$install_user" -s /bin/ash \
+        -g "$install_full_name" "$install_user" || \
+        fail "could not create the first desktop account"
+    printf '%s:%s\n' "$install_user" "$install_password" | chpasswd || \
+        fail "could not set the desktop account password"
+    install_uid=$(id -u "$install_user")
+    install_gid=$(id -g "$install_user")
+    home_dir=/home/$install_user
+    : > "$home_dir/.c-os-install-home"
+    chown "$install_uid:$install_gid" "$home_dir/.c-os-install-home" || \
+        fail "could not prepare the first account home directory"
+    find "$home_dir" \( -type f -o -type l \) \
+        -exec lbu include '{}' \; || \
+        fail "could not persist the new account home files"
+
+    cat > /etc/init.d/c-os-home <<EOF
+#!/sbin/openrc-run
+description="Prepare the first C_OS desktop home directory"
+
+C_OS_HOME_UID=$install_uid
+C_OS_HOME_GID=$install_gid
+C_OS_HOME_DIR=/home/$install_user
+C_OS_HOME_MARKER=/var/lib/c-os-home-setup.done
+
+depend() {
+    need localmount
+    before sddm
+}
+
+start() {
+    [ -e "\$C_OS_HOME_MARKER" ] && return 0
+    ebegin "Preparing the first desktop account home directory"
+    if ! mkdir -p "\$C_OS_HOME_DIR" ||
+        ! chown -R "\$C_OS_HOME_UID:\$C_OS_HOME_GID" "\$C_OS_HOME_DIR" ||
+        ! chmod 0750 "\$C_OS_HOME_DIR"; then
+        eend 1
+        return 1
+    fi
+    rm -f /etc/apk/protected_paths.d/lbu.list || true
+    : > "\$C_OS_HOME_MARKER" || {
+        eend 1
+        return 1
+    }
+    eend 0
+}
+EOF
+    chmod 0755 /etc/init.d/c-os-home
+    home_setup_link=/etc/runlevels/default/c-os-home
+    ln -snf /etc/init.d/c-os-home "$home_setup_link"
+    lbu include \
+        /etc/init.d/c-os-home \
+        "$home_setup_link" \
+        /etc/runlevels/default/dbus \
+        /etc/runlevels/default/elogind \
+        /etc/runlevels/default/networkmanager \
+        /etc/runlevels/default/sddm || \
+        fail "could not persist first-boot services and home-directory setup"
+    for group in wheel video audio input; do
+        addgroup "$install_user" "$group" >/dev/null 2>&1 || {
+            [ "$group" != wheel ] || fail "could not grant administrator access to the new account"
+        }
+    done
+    passwd -l root >/dev/null 2>&1 || fail "could not lock direct root login"
+
+    printf '%s\n' alpine-base > /etc/apk/world
+    # Intentional word splitting: fixed package IDs were checked during preflight.
+    # shellcheck disable=SC2086
+    for package in $C_OS_DESKTOP_PACKAGES; do
+        printf '%s\n' "$package" >> /etc/apk/world
+    done
+
+    printf '%s\n' "$install_hostname" > /etc/hostname
+    cat > /etc/hosts <<EOF
+127.0.0.1 localhost $install_hostname
+::1       localhost $install_hostname
+EOF
+
+    # The installed desktop must use the standard getty instead of attempting
+    # to auto-start the live-only installer wrapper on tty1.
+    live_getty='tty1::respawn:/sbin/getty -n -l /usr/local/sbin/c-os-live-session 38400 tty1'
+    grep -qF "$live_getty" /etc/inittab || \
+        fail "the live console configuration is missing; reboot from the current C_OS ISO"
+    sed -i 's@^tty1::respawn:/sbin/getty -n -l /usr/local/sbin/c-os-live-session 38400 tty1$@tty1::respawn:/sbin/getty 38400 tty1@' /etc/inittab
+
+    # KDE's NetworkManager applet owns desktop networking on the installed OS.
+    rm -f /etc/network/interfaces
+    mkdir -p /etc/runlevels/default
+    rm -f \
+        /etc/runlevels/default/networking \
+        /etc/runlevels/default/seatd \
+        /etc/runlevels/default/c-os-network-status
+    for service in dbus elogind networkmanager sddm; do
+        ln -snf "/etc/init.d/$service" "/etc/runlevels/default/$service"
+    done
+
+    printf '%s\n' 'permit persist :wheel' > /etc/doas.conf
+    chmod 0600 /etc/doas.conf
+
+    # The installed OS should start at KDE's graphical login, not the live
+    # Sway launcher or its serial-only smoke-test service.
+    rm -rf /etc/sway
+    rm -f \
+        /etc/init.d/c-os-network-status \
+        /etc/sddm.conf.d/c-os-live.conf \
+        /usr/local/bin/c-os-launcher \
+        /usr/local/bin/c-os-app-center \
+        /usr/local/bin/c-os-installer \
+        /usr/local/bin/c-os-live-kde \
+        /usr/local/sbin/c-os-install-root \
+        /usr/local/sbin/c-os-live-session \
+        /usr/share/applications/c-os-launcher.desktop \
+        /usr/share/applications/c-os-app-center.desktop \
+        /usr/share/applications/c-os-installer.desktop
+}
+
+install_system() {
+    config_file=$1
+    read_install_config "$config_file"
+    preflight
+    [ ! -e "$SUCCESS_MARKER" ] || rm -f "$SUCCESS_MARKER"
+
+    backup_live_state
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' HUP TERM
+
+    message "Preparing KDE Plasma, Discover, networking, and the first user account..."
+    prepare_installed_system
+    message "Installing Alpine Linux and KDE Plasma on $install_disk. The selected disk will be erased."
+
+    set +e
+    ERASE_DISKS="$install_disk" setup-disk -m sys "$install_disk"
+    install_status=$?
+    set -e
+    restore_live_state
+
+    if [ "$install_status" -ne 0 ]; then
+        fail "disk installation failed (setup-disk exit code $install_status)"
+    fi
+
+    printf '%s\n' installed > "$SUCCESS_MARKER"
+    chmod 0600 "$SUCCESS_MARKER"
+    message "C_OS installation completed. Reboot when ready."
+}
+
+reboot_after_install() {
+    require_root
+    [ -f "$SUCCESS_MARKER" ] || fail "no successful C_OS installation is waiting to reboot"
+    rm -f "$SUCCESS_MARKER"
+    sync
+    reboot
+}
+
+main() {
+    require_root
+    case "${1:-}" in
+        --preflight)
+            [ "$#" -eq 1 ] || fail "unexpected preflight arguments"
+            preflight
+            ;;
+        --prepare-live-kde)
+            [ "$#" -eq 1 ] || fail "unexpected live KDE arguments"
+            prepare_live_kde
+            ;;
+        --configure-network)
+            [ "$#" -eq 1 ] || fail "unexpected network configuration arguments"
+            configure_live_network
+            ;;
+        --install)
+            [ "$#" -eq 2 ] || fail "expected one temporary installer settings file"
+            install_system "$2"
+            ;;
+        --reboot)
+            [ "$#" -eq 1 ] || fail "unexpected reboot arguments"
+            reboot_after_install
+            ;;
+        *)
+            fail "use --preflight, --prepare-live-kde, --configure-network, --install FILE, or --reboot"
+            ;;
+    esac
+}
+
+main "$@"

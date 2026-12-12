@@ -46,9 +46,9 @@ jobs:
             build/alpine-c-os-3.25/aports
             build/alpine-c-os-3.25/work
             build/alpine-c-os-3.25/apk-cache
-          key: alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh') }}-${{ github.sha }}
+          key: alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh', 'tools/alpine/c-os-launcher', 'tools/alpine/c-os-app-center', 'tools/alpine/c-os-installer', 'tools/alpine/c-os-install-root', 'tools/alpine/c-os-live-session', 'tools/alpine/c-os-live-kde') }}-${{ github.sha }}
           restore-keys: |
-            alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh') }}-
+            alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh', 'tools/alpine/c-os-launcher', 'tools/alpine/c-os-app-center', 'tools/alpine/c-os-installer', 'tools/alpine/c-os-install-root', 'tools/alpine/c-os-live-session', 'tools/alpine/c-os-live-kde') }}-
 
       - name: Run Alpine helper tests
         run: make alpine-test
@@ -159,4 +159,4 @@ jobs:
             build/alpine-c-os-3.25/aports
             build/alpine-c-os-3.25/work
             build/alpine-c-os-3.25/apk-cache
-          key: alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh') }}-${{ github.sha }}
+          key: alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh', 'tools/alpine/c-os-launcher', 'tools/alpine/c-os-app-center', 'tools/alpine/c-os-installer', 'tools/alpine/c-os-install-root', 'tools/alpine/c-os-live-session', 'tools/alpine/c-os-live-kde') }}-${{ github.sha }}

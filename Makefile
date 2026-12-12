@@ -25,6 +25,10 @@ alpine-test:
 	sh -n \
 		tools/alpine/build-image.sh \
 		tools/alpine/c-os-app-center \
+		tools/alpine/c-os-install-root \
+		tools/alpine/c-os-installer \
+		tools/alpine/c-os-live-session \
+		tools/alpine/c-os-live-kde \
 		tools/alpine/c-os-launcher \
 		tools/alpine/genapkovl-cos.sh \
 		tools/alpine/mkimg.zz_c_os.sh

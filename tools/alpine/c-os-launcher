@@ -2,6 +2,9 @@
 set -u
 
 APP_CENTER=/usr/local/bin/c-os-app-center
+APP_INSTALLER=/usr/local/bin/c-os-installer
+ROOT_HELPER=/usr/local/sbin/c-os-install-root
+LIVE_INSTALL_USER=c-os-live
 SWAY_PACKAGES="sway swaybg swayidle swaylock seatd seatd-openrc dbus dbus-openrc foot wofi waybar xwayland mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm mesa-vulkan-swrast vulkan-loader doas dialog"
 
 is_root() {
@@ -35,29 +38,32 @@ show_message() {
 choose_action() {
     if command -v dialog >/dev/null 2>&1; then
         dialog --title "C_OS Launcher" \
-            --menu "Alpine Linux is running directly on the C_OS machine." \
-            17 76 6 \
-            desktop "Install or start the Wayland/Sway desktop" \
-            apps "Open C_OS App Center" \
+            --menu "Choose how to start C_OS." \
+            20 80 8 \
+            install "Install C_OS with KDE (graphical installer)" \
+            desktop "Try the Wayland/Sway live desktop" \
+            apps "Open the live C_OS App Center" \
             network "Configure networking" \
-            setup "Install Alpine Linux to a disk" \
+            setup "Advanced Alpine setup (text)" \
             shell "Return to the shell" 2>"$1"
         return $?
     fi
 
     printf '\nC_OS Launcher\n'
-    printf '  1) Install or start the Wayland/Sway desktop\n'
-    printf '  2) Open C_OS App Center\n'
-    printf '  3) Configure networking\n'
-    printf '  4) Install Alpine Linux to a disk\n'
+    printf '  1) Install C_OS with KDE (graphical installer)\n'
+    printf '  2) Try the Wayland/Sway live desktop\n'
+    printf '  3) Open the live C_OS App Center\n'
+    printf '  4) Configure networking\n'
+    printf '  5) Advanced Alpine setup (text)\n'
     printf '  0) Return to the shell\n'
     printf 'Choose: '
     IFS= read -r choice || return 1
     case "$choice" in
-        1) printf '%s\n' desktop > "$1" ;;
-        2) printf '%s\n' apps > "$1" ;;
-        3) printf '%s\n' network > "$1" ;;
-        4) printf '%s\n' setup > "$1" ;;
+        1) printf '%s\n' install > "$1" ;;
+        2) printf '%s\n' desktop > "$1" ;;
+        3) printf '%s\n' apps > "$1" ;;
+        4) printf '%s\n' network > "$1" ;;
+        5) printf '%s\n' setup > "$1" ;;
         *) printf '%s\n' shell > "$1" ;;
     esac
 }
@@ -176,6 +182,147 @@ start_desktop() {
     run_sway software
 }
 
+prepare_live_installer_user() {
+    id "$LIVE_INSTALL_USER" >/dev/null 2>&1 || \
+        adduser -D -h "/home/$LIVE_INSTALL_USER" -s /bin/ash "$LIVE_INSTALL_USER" || return 1
+    for group in seat video input audio; do
+        addgroup "$LIVE_INSTALL_USER" "$group" >/dev/null 2>&1 || true
+    done
+}
+
+run_live_installer_sway() {
+    renderer=$1
+    sway_config=${2:-/etc/sway/c-os-installer.conf}
+    uid=$(id -u "$LIVE_INSTALL_USER")
+    mkdir -p "/run/user/$uid"
+    chown "$LIVE_INSTALL_USER:$LIVE_INSTALL_USER" "/run/user/$uid"
+    chmod 0700 "/run/user/$uid"
+
+    if [ "$renderer" = software ]; then
+        command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway -c \"$sway_config\""
+    else
+        command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway -c \"$sway_config\""
+    fi
+    su -l "$LIVE_INSTALL_USER" -s /bin/ash -c "$command"
+}
+
+start_graphical_installer() {
+    if ! is_root; then
+        if [ "$(id -un 2>/dev/null || true)" != "$LIVE_INSTALL_USER" ]; then
+            show_message "For disk installation, exit the desktop and choose the first option in the root C_OS Launcher."
+            return 1
+        fi
+        if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
+            show_message "Open the graphical installer from a Sway desktop session."
+            return 1
+        fi
+        "$APP_INSTALLER"
+        return $?
+    fi
+
+    if ! command -v zenity >/dev/null 2>&1; then
+        if ! install_packages zenity; then
+            show_message "Could not install the graphical installer interface. Check Internet access and Alpine repositories."
+            return 1
+        fi
+    fi
+    if ! command -v sway >/dev/null 2>&1; then
+        if ! install_packages $SWAY_PACKAGES; then
+            show_message "Could not prepare the live graphics session. Check Internet access and Alpine repositories."
+            return 1
+        fi
+    fi
+
+    if ! prepare_live_installer_user; then
+        show_message "Could not create a temporary live desktop session."
+        return 1
+    fi
+
+    rc-update add dbus default >/dev/null 2>&1 || true
+    rc-update add seatd default >/dev/null 2>&1 || true
+    rc-service dbus start >/dev/null 2>&1 || true
+    rc-service seatd start || {
+        show_message "seatd could not start. Check that the live desktop packages are installed."
+        return 1
+    }
+
+    if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
+        run_live_installer_sway software
+        return $?
+    fi
+    if run_live_installer_sway auto; then
+        return 0
+    fi
+    show_message "The graphics driver did not start automatically; retrying with software rendering."
+    run_live_installer_sway software
+}
+
+restore_live_wired_networking() {
+    rc-service sddm stop >/dev/null 2>&1 || true
+    rc-service networkmanager stop >/dev/null 2>&1 || true
+    rc-update del networkmanager default >/dev/null 2>&1 || true
+    cat > /etc/network/interfaces <<'EOF'
+auto lo
+iface lo inet loopback
+
+auto eth0
+iface eth0 inet dhcp
+EOF
+    rc-update add networking default >/dev/null 2>&1 || true
+    rc-service networking restart >/dev/null 2>&1 || \
+        rc-service networking start >/dev/null 2>&1 || true
+}
+
+start_live_kde_desktop() {
+    live_kde_marker=/run/c-os-live-kde-ready
+
+    if ! command -v zenity >/dev/null 2>&1 || ! command -v sway >/dev/null 2>&1; then
+        show_message "The compact ISO is missing its graphical KDE download session. Use an up-to-date C_OS ISO."
+        return 1
+    fi
+    if ! prepare_live_installer_user; then
+        show_message "Could not create a temporary live desktop session."
+        return 1
+    fi
+
+    rc-update add dbus default >/dev/null 2>&1 || true
+    rc-update add seatd default >/dev/null 2>&1 || true
+    rc-service dbus start >/dev/null 2>&1 || true
+    rc-service seatd start || {
+        show_message "seatd could not start. Check that the live desktop packages are installed."
+        return 1
+    }
+
+    rm -f "$live_kde_marker"
+    if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
+        run_live_installer_sway software /etc/sway/c-os-live-kde.conf || return 1
+    elif ! run_live_installer_sway auto /etc/sway/c-os-live-kde.conf; then
+        show_message "The graphics driver did not start automatically; retrying with software rendering."
+        run_live_installer_sway software /etc/sway/c-os-live-kde.conf || return 1
+    fi
+
+    [ -f "$live_kde_marker" ] || return 0
+    rm -f "$live_kde_marker"
+
+    rc-service dbus start >/dev/null 2>&1 || true
+    for service in elogind networkmanager; do
+        rc-service "$service" start || {
+            show_message "Could not start $service for the KDE live desktop. Restoring wired networking and opening the graphical disk installer."
+            restore_live_wired_networking
+            run_live_installer_sway auto /etc/sway/c-os-installer.conf || \
+                run_live_installer_sway software /etc/sway/c-os-installer.conf
+            return 1
+        }
+    done
+    rc-service sddm start || {
+        show_message "KDE's graphical login did not start. Restoring wired networking and opening the graphical disk installer."
+        restore_live_wired_networking
+        run_live_installer_sway auto /etc/sway/c-os-installer.conf || \
+            run_live_installer_sway software /etc/sway/c-os-installer.conf
+        return 1
+    }
+}
+
 current_ipv4_addresses() {
     ip -o -4 addr show scope global 2>/dev/null | \
         awk '{printf "%s: %s\n", $2, $4}'
@@ -189,27 +336,22 @@ configure_network() {
     fi
 
     if is_root; then
-        rc-update add networking default >/dev/null 2>&1 || true
-        if ! rc-service networking restart && ! rc-service networking start; then
-            show_message "The wired networking service could not start. Check that a virtual Ethernet adapter is present."
+        "$ROOT_HELPER" --configure-network || {
+            show_message "Could not obtain an IPv4 connection. Check the virtual adapter, DHCP/NAT settings, then retry."
             return 1
-        fi
+        }
     else
-        doas rc-update add networking default >/dev/null 2>&1 || true
-        if ! doas rc-service networking restart && ! doas rc-service networking start; then
-            show_message "The wired networking service could not start. Check that a virtual Ethernet adapter is present."
+        doas "$ROOT_HELPER" --configure-network || {
+            show_message "Could not obtain an IPv4 connection. Check the virtual adapter, DHCP/NAT settings, then retry."
             return 1
-        fi
+        }
     fi
 
-    # Give DHCP a moment to finish, then report the actual guest-side result
-    # instead of claiming success when networking failed silently.
-    sleep 3
     addresses=$(current_ipv4_addresses || true)
     if [ -n "$addresses" ]; then
         show_message "$(printf 'Wired networking obtained an IPv4 address:\n%s\n\nWi-Fi hardware may need a device-specific kernel driver and firmware.' "$addresses")"
     else
-        show_message "The network service started, but DHCP did not provide an IPv4 address. Check the virtual adapter and DHCP/NAT settings, then choose Configure networking to retry."
+        show_message "The network helper completed, but no IPv4 address is visible. Check the virtual adapter and DHCP/NAT settings, then retry."
         return 1
     fi
 }
@@ -229,6 +371,15 @@ run_system_setup() {
 }
 
 main() {
+    if [ "${1:-}" = --live-desktop ]; then
+        start_live_kde_desktop
+        return $?
+    fi
+    if [ "${1:-}" = --installer ]; then
+        start_graphical_installer
+        return $?
+    fi
+
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT HUP INT TERM
     while :; do
@@ -238,6 +389,7 @@ main() {
         fi
         action=$(cat "$tmp/action")
         case "$action" in
+            install) start_graphical_installer ;;
             desktop) start_desktop ;;
             apps)
                 install_dialog_if_needed && "$APP_CENTER" || \

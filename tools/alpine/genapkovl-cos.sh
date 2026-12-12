@@ -20,8 +20,8 @@ mkdir -p \
     "$tmp/etc/sway" \
     "$tmp/etc/init.d" \
     "$tmp/etc/runlevels" \
-    "$tmp/root" \
     "$tmp/usr/local/bin" \
+    "$tmp/usr/local/sbin" \
     "$tmp/usr/share/applications"
 
 printf '%s\n' "$HOSTNAME" > "$tmp/etc/hostname"
@@ -44,14 +44,28 @@ auto eth0
 iface eth0 inet dhcp
 EOF
 
-cat > "$tmp/root/.profile" <<'EOF'
-# The live image starts at the Alpine root console. The launcher can create a
-# separate password-protected desktop user before starting Sway.
-if [ -n "${PS1:-}" ] && [ -t 0 ] && [ "$(id -u)" -eq 0 ]; then
-    /usr/local/bin/c-os-launcher
-fi
+cat > "$tmp/etc/inittab" <<'EOF'
+# /etc/inittab
+
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+
+# Start the graphical C_OS live session without a login prompt on the main console.
+tty1::respawn:/sbin/getty -n -l /usr/local/sbin/c-os-live-session 38400 tty1
+# Keep recovery consoles available to experienced users.
+tty2::respawn:/sbin/getty 38400 tty2
+tty3::respawn:/sbin/getty 38400 tty3
+tty4::respawn:/sbin/getty 38400 tty4
+tty5::respawn:/sbin/getty 38400 tty5
+tty6::respawn:/sbin/getty 38400 tty6
+
+# Serial console remains available for diagnostics; no serial login by default.
+#ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown
 EOF
-chmod 0644 "$tmp/root/.profile"
 
 cat > "$tmp/etc/sway/config" <<'EOF'
 set $mod Mod4
@@ -69,10 +83,28 @@ exec_always waybar
 exec_always dbus-update-activation-environment --all
 EOF
 
+cat > "$tmp/etc/sway/c-os-installer.conf" <<'EOF'
+include /etc/sway/config
+exec c-os-installer
+EOF
+
+cat > "$tmp/etc/sway/c-os-live-kde.conf" <<'EOF'
+include /etc/sway/config
+exec c-os-live-kde
+EOF
+
 install -m 0755 "$REPO_ROOT/tools/alpine/c-os-launcher" \
     "$tmp/usr/local/bin/c-os-launcher"
 install -m 0755 "$REPO_ROOT/tools/alpine/c-os-app-center" \
     "$tmp/usr/local/bin/c-os-app-center"
+install -m 0755 "$REPO_ROOT/tools/alpine/c-os-installer" \
+    "$tmp/usr/local/bin/c-os-installer"
+install -m 0755 "$REPO_ROOT/tools/alpine/c-os-live-kde" \
+    "$tmp/usr/local/bin/c-os-live-kde"
+install -m 0755 "$REPO_ROOT/tools/alpine/c-os-install-root" \
+    "$tmp/usr/local/sbin/c-os-install-root"
+install -m 0755 "$REPO_ROOT/tools/alpine/c-os-live-session" \
+    "$tmp/usr/local/sbin/c-os-live-session"
 
 cat > "$tmp/usr/share/applications/c-os-launcher.desktop" <<'EOF'
 [Desktop Entry]
@@ -91,6 +123,17 @@ Type=Application
 Name=C_OS App Center
 Comment=Install applications and GPU support from Alpine repositories
 Exec=foot -e c-os-app-center
+Icon=system-software-install
+Terminal=false
+Categories=System;Settings;
+EOF
+
+cat > "$tmp/usr/share/applications/c-os-installer.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Install C_OS to disk
+Comment=Install C_OS with KDE Plasma on a disk
+Exec=c-os-installer
 Icon=system-software-install
 Terminal=false
 Categories=System;Settings;
@@ -133,6 +176,7 @@ EOF
 chmod 0755 "$tmp/etc/init.d/c-os-network-status"
 
 cat > "$tmp/etc/doas.conf" <<'EOF'
+permit nopass c-os-live cmd /usr/local/sbin/c-os-install-root
 permit persist :wheel
 EOF
 chmod 0600 "$tmp/etc/doas.conf"
