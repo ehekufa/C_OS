@@ -1,9 +1,10 @@
 # Custom Alpine mkimage profile for the C_OS live system.
 profile_c_os() {
 	profile_base
-	# The builder creates this compact flavor from Alpine's virt config plus
-	# common desktop GPU and network drivers.
-	kernel_flavors="cos"
+	# Use Alpine's prebuilt virt kernel to keep the ISO build free of
+	# per-run kernel compilation. This favors VM/virtio devices and software
+	# rendering over bundled Wi-Fi and physical GPU modules.
+	kernel_flavors="virt"
 	title="C_OS Linux"
 	desc="Alpine Linux x86_64 with a Wayland/Sway desktop and C_OS launch tools."
 	profile_abbrev="cos"
@@ -21,8 +22,8 @@ profile_c_os() {
 
 	# Keep the boot repository compact: no office suites, browsers, OBS,
 	# optional Vulkan ICDs, or the full linux-firmware bundle. Mesa's Gallium
-	# stack includes llvmpipe; Vulkan hardware ICDs and device firmware are
-	# available from the App Center after boot.
+	# stack includes llvmpipe; hardware acceleration requires a kernel with
+	# matching physical-device drivers, which this virt flavor omits.
 	apks="
 		alpine-base alpine-conf ca-certificates
 		dhcpcd dhcpcd-openrc network-extras
@@ -34,18 +35,20 @@ profile_c_os() {
 	"
 }
 
-# The upstream kernel section pulls in the linux-firmware meta-package, which
-# contains firmware for many unrelated devices and defeats the 300 MB ISO
-# budget. linux-firmware-none satisfies linux-firmware-any; device-specific
-# firmware can be installed later from the App Center.
+# Avoid the full linux-firmware meta-package, which contains firmware for many
+# unrelated devices and defeats the 300 MB ISO budget. linux-firmware-none
+# satisfies linux-firmware-any; physical devices may also need a kernel flavor
+# with a matching driver, not just a firmware package.
 section_kernels() {
 	local _f _a _pkgs _id
 	for _f in $kernel_flavors; do
-		_pkgs="linux-$_f linux-firmware-none wireless-regdb $modloop_addons"
+		_pkgs="linux-$_f linux-firmware-none $modloop_addons"
 		for _a in $kernel_addons; do
 			_pkgs="$_pkgs $_a-$_f"
 		done
-		_id=$( (printf '%s\n' "$initfs_features::$_hostkeys"; \
+		# The generated boot-repository signing key changes between runs. Include
+		# it in the kernel section key so initramfs always trusts the current index.
+		_id=$( (printf '%s\n' "$initfs_features::$_hostkeys::$_abuild_pubkey"; \
 			apk fetch --root "$APKROOT" --simulate alpine-base $_pkgs | sort) | checksum)
 		build_section kernel "$ARCH" "$_f" "$_id" $_pkgs
 	done

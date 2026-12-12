@@ -1,17 +1,17 @@
 # C_OS Linux
 
-C_OS — экспериментальная desktop-система на **Alpine Linux 3.25 для x86_64**. Она загружает стандартное Linux-ядро, собранное как компактный Alpine-пакет `linux-cos`, и запускает графический сеанс **Wayland/Sway**. В образ входят C_OS Launcher и App Center; тяжёлые пользовательские приложения остаются дополнительными пакетами.
+C_OS — экспериментальная desktop-система на **Alpine Linux 3.25 для x86_64**. Для быстрой сборки используется готовое Alpine-ядро `linux-virt`; графический сеанс — **Wayland/Sway** с программным renderer fallback. В образ входят C_OS Launcher и App Center; тяжёлые пользовательские приложения остаются дополнительными пакетами. У `linux-virt` ограничена поддержка физических Wi-Fi-адаптеров и GPU.
 
 Цель проекта — компактный загрузочный ISO размером не более **300 000 000 байт**. Система пока экспериментальная: считать ISO проверенным можно только после успешной сборки, проверки размера и QEMU smoke-теста в CI.
 
 ## Что входит в образ
 
-- Alpine Linux x86_64 и компактный профиль ядра с выбранными распространёнными GPU, Ethernet и Wi-Fi драйверами.
+- Alpine Linux x86_64 со штатным предварительно собранным `linux-virt` ядром: виртуальные устройства и software rendering; драйверы физических Wi-Fi/GPU-устройств не включены.
 - Wayland/Sway, `foot`, `wofi` и `waybar`.
 - C_OS Launcher: запуск рабочего стола, настройка проводной сети и запуск штатного `setup-alpine`.
 - C_OS App Center: выбор пакетов из Alpine repositories с установкой через `apk`.
 - Mesa Gallium, включая программный OpenGL-рендерер llvmpipe; launcher повторяет запуск Sway с Pixman/software-renderer, если автоматический запуск не удался.
-- Проводная сеть настраивается через DHCP для `eth0`. Wi-Fi и firmware конкретных устройств устанавливаются отдельно.
+- Проводная сеть настраивается через DHCP для `eth0`. Для физического Wi-Fi недостаточно установить firmware: необходим отдельный kernel flavor с драйвером устройства.
 
 В ISO намеренно не включаются браузеры, офисные пакеты, OBS, полный набор firmware и другие крупные приложения. Их можно выбрать позже через App Center; так сохраняется шанс уложиться в лимит. NetSurf легче, но ограниченно поддерживает современные сайты; Falkon компактен как приложение, но приносит крупный QtWebEngine runtime.
 
@@ -22,7 +22,7 @@ C_OS — экспериментальная desktop-система на **Alpine
 GitHub Actions в `.github/workflows/build-iso.yml` выполняет только Linux-сборку:
 
 1. запускает тесты Linux helper-скриптов;
-2. собирает выбранный `linux-cos` kernel flavor с безопасным для CI значением `C_OS_KERNEL_JOBS=1` и `ccache`; при наличии дополнительной памяти число заданий можно увеличить;
+2. использует готовый Alpine `linux-virt` kernel package, поэтому CI не компилирует ядро; сохраняет APK, исходники `aports` и промежуточные секции `mkimage`;
 3. собирает Alpine ISO и проверяет точный размер, максимум — **300 000 000 байт**;
 4. загружает ISO в QEMU, проверяет Linux kernel banner и достижение init-процесса, сохраняет скриншот и serial log;
 5. публикует ISO как Actions artifact только после успешной сборки и проверки размера.
@@ -40,10 +40,10 @@ make alpine-test
 make alpine-iso
 ```
 
-Параметры по умолчанию: `ALPINE_VERSION=3.25`, `ALPINE_BRANCH=3.25-stable`, `ISO_MAX_BYTES=300000000`, `C_OS_KERNEL_JOBS=1`. GitHub Actions сохраняет до 2 GiB `ccache` между сборками и восстанавливает его при изменениях сборочного скрипта; без готового кэша первый запуск дольше.
+Параметры по умолчанию: `ALPINE_VERSION=3.25`, `ALPINE_BRANCH=3.25-stable`, `ISO_MAX_BYTES=300000000`. GitHub Actions кэширует APK-пакеты и промежуточные секции Alpine `mkimage`, чтобы последующие сборки не скачивали и не распаковывали всё заново.
 
 ```sh
-make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000 C_OS_KERNEL_JOBS=1
+make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000
 ```
 
 При сборке через Docker ISO появляется в `build/alpine-c-os-3.25/out/c_os-alpine.iso`. Для локального QEMU smoke-теста нужны `qemu-system-x86_64` и доступный VNC display:

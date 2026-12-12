@@ -2,7 +2,7 @@
 
 ## Целевой образ
 
-C_OS собирается как Alpine Linux **3.25 x86_64** live ISO. Профиль `c_os` использует Alpine `mkimage.sh`, штатный Linux init и компактный flavor `linux-cos`, сформированный из Alpine `linux-lts` recipe. Конфигурация начинается с Alpine `virt.x86_64.config` и добавляет выбранные распространённые графические, Ethernet и Wi-Fi модули.
+C_OS собирается как Alpine Linux **3.25 x86_64** live ISO. Профиль `c_os` использует Alpine `mkimage.sh`, штатный Linux init и предварительно собранный Alpine kernel flavor `linux-virt`. Это убирает компиляцию ядра из CI и даёт быстрый QEMU/virtio boot, но физические Wi-Fi-адаптеры и аппаратные GPU вне набора `virt` драйверов не поддерживаются этим kernel flavor.
 
 В образе находятся Wayland/Sway, foot, wofi, waybar, Mesa Gallium с llvmpipe и C_OS Launcher/App Center. Большие приложения, Vulkan hardware ICD и полная коллекция firmware не включаются автоматически. Профиль ограничивает размер ISO **300 000 000 байт**; сборщик и CI повторно проверяют фактический размер.
 
@@ -16,10 +16,10 @@ make alpine-iso
 Сборку можно выполнять на Alpine Linux с root-доступом или через Docker. При необходимости параметры задаются через make:
 
 ```sh
-make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000 C_OS_KERNEL_JOBS=1
+make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000
 ```
 
-Скрипт `tools/alpine/build-image.sh` проверяет репозитории, разрешает набор optional-пакетов App Center через `apk --simulate`, скачивает ветку `aports`, формирует compact kernel config и собирает локальный `linux-cos` APK. По умолчанию используется `C_OS_KERNEL_JOBS=1`: на GitHub runner значение 2 привело к OOM в `objtool`. При достаточной памяти параллелизм можно переопределить. `USE_CCACHE=1` ускоряет повторную компиляцию; GitHub Actions сохраняет до 2 GiB и восстанавливает кэш даже после изменений build/config-скриптов, так как `ccache` сам проверяет компилятор, параметры и исходники. Без существующего кэша первый запуск остаётся холодным и дольше.
+Скрипт `tools/alpine/build-image.sh` проверяет репозитории, разрешает набор optional-пакетов App Center через `apk --simulate`, обновляет shallow checkout `aports` и собирает ISO с готовым `linux-virt` APK — ядро из исходников не компилируется. GitHub Actions сохраняет `aports`, APK cache и промежуточные секции `mkimage`; при неизменном профиле это позволяет повторно использовать скачанные пакеты и готовые секции образа. Профиль не включает кастомные драйверы Wi-Fi и физических GPU.
 
 ISO по умолчанию: `build/alpine-c-os-3.25/out/c_os-alpine.iso`.
 
@@ -38,7 +38,7 @@ python3 tools/alpine/qemu_smoke.py \
 
 ## Первый запуск
 
-На live-системе Launcher позволяет установить/запустить Sway, открыть App Center, запросить настройку проводной сети или запустить `setup-alpine`. Live overlay настраивает DHCP для `eth0`. Для Wi-Fi могут потребоваться `iw`, `wpa_supplicant` и firmware пакеты конкретного устройства.
+На live-системе Launcher позволяет установить/запустить Sway, открыть App Center, запросить настройку проводной сети или запустить `setup-alpine`. Live overlay настраивает DHCP для `eth0`. Штатный `linux-virt` не содержит физических Wi-Fi-драйверов; `iw`, `wpa_supplicant` и firmware сами по себе не добавят отсутствующий в kernel driver.
 
 При запуске Sway сначала используется автоматический рендерер с `WLR_NO_HARDWARE_CURSORS=1`. Если compositor завершился с ошибкой, Launcher повторяет запуск с `WLR_RENDERER=pixman`, `LIBGL_ALWAYS_SOFTWARE=1` и `MESA_GL_VERSION_OVERRIDE=3.3`. Для принудительной software-попытки можно задать `C_OS_FORCE_SOFTWARE_RENDERER=1` перед запуском Launcher. Наличие llvmpipe/Pixman позволяет иметь fallback, но не обещает аппаратное ускорение или поддержку каждой GPU.
 

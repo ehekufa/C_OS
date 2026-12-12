@@ -4,7 +4,6 @@
 ALPINE_VERSION ?= 3.25
 ALPINE_BRANCH ?= $(ALPINE_VERSION)-stable
 ISO_MAX_BYTES ?= 300000000
-C_OS_KERNEL_JOBS ?= 1
 PYTHON ?= python3
 
 .PHONY: help alpine-test test alpine-iso
@@ -15,7 +14,7 @@ help:
 	  '  make alpine-test  Run Alpine helper tests and syntax checks' \
 	  '  make alpine-iso   Build the bootable Alpine ISO (requires Alpine root or Docker)' \
 	  '' \
-	  'Variables: ALPINE_VERSION=$(ALPINE_VERSION) ALPINE_BRANCH=$(ALPINE_BRANCH) ISO_MAX_BYTES=$(ISO_MAX_BYTES) C_OS_KERNEL_JOBS=$(C_OS_KERNEL_JOBS)'
+	  'Variables: ALPINE_VERSION=$(ALPINE_VERSION) ALPINE_BRANCH=$(ALPINE_BRANCH) ISO_MAX_BYTES=$(ISO_MAX_BYTES)'
 
 alpine-test:
 	$(PYTHON) -m unittest discover -s tests -p 'test_alpine_*.py' -v
@@ -36,5 +35,4 @@ alpine-iso:
 	ALPINE_VERSION='$(ALPINE_VERSION)' \
 	ALPINE_BRANCH='$(ALPINE_BRANCH)' \
 	ISO_MAX_BYTES='$(ISO_MAX_BYTES)' \
-	C_OS_KERNEL_JOBS='$(C_OS_KERNEL_JOBS)' \
 	./tools/alpine/build-image.sh

@@ -30,7 +30,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}
     name: Build Alpine Linux x86_64 ISO
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,25 +38,24 @@ jobs:
       - name: Verify Docker is available for the Alpine build container
         run: docker info --format 'Docker server {{.ServerVersion}}'
 
-      - name: Restore Alpine kernel compiler cache
-        id: ccache
+      - name: Restore Alpine image and APK caches
+        id: image_cache
         uses: actions/cache/restore@v4
         with:
-          path: build/alpine-c-os-3.25/home/.ccache
-          key: alpine-3.25-ccache-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/prepare-kernel-config.py') }}-${{ github.sha }}
-          # ccache validates compiler, command-line, and source, so reuse is safe across config changes.
+          path: |
+            build/alpine-c-os-3.25/aports
+            build/alpine-c-os-3.25/work
+            build/alpine-c-os-3.25/apk-cache
+          key: alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh') }}-${{ github.sha }}
           restore-keys: |
-            alpine-3.25-ccache-${{ runner.os }}-
-
-      - name: Initialize kernel compiler cache directory
-        run: mkdir -p build/alpine-c-os-3.25/home/.ccache
+            alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh') }}-
 
       - name: Run Alpine helper tests
         run: make alpine-test
 
       - name: Build Alpine-based C_OS image (300 MB maximum)
         id: build_alpine
-        timeout-minutes: 30
+        timeout-minutes: 15
         shell: bash
         run: |
           set -o pipefail
@@ -148,9 +147,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Save Alpine kernel compiler cache
-        if: ${{ always() && steps.ccache.outputs.cache-hit != 'true' }}
+      - name: Save Alpine image and APK caches
+        if: ${{ always() && steps.image_cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
-          path: build/alpine-c-os-3.25/home/.ccache
-          key: alpine-3.25-ccache-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/prepare-kernel-config.py') }}-${{ github.sha }}
+          path: |
+            build/alpine-c-os-3.25/aports
+            build/alpine-c-os-3.25/work
+            build/alpine-c-os-3.25/apk-cache
+          key: alpine-3.25-image-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/mkimg.zz_c_os.sh', 'tools/alpine/genapkovl-cos.sh') }}-${{ github.sha }}

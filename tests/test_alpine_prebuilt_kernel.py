@@ -1,0 +1,28 @@
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class AlpinePrebuiltKernelTests(unittest.TestCase):
+    def test_iso_profile_uses_the_prebuilt_virt_kernel(self):
+        profile = (ROOT / "tools/alpine/mkimg.zz_c_os.sh").read_text()
+        build_script = (ROOT / "tools/alpine/build-image.sh").read_text()
+
+        self.assertIn('kernel_flavors="virt"', profile)
+        self.assertIn("Using Alpine's prebuilt linux-virt kernel", build_script)
+        self.assertNotIn("abuild -F", build_script)
+        self.assertNotIn("ccache", build_script)
+
+    def test_workflow_caches_aports_apk_packages_and_mkimage_sections(self):
+        workflow = (ROOT / ".github/workflows/build-iso.yml").read_text()
+
+        self.assertIn("build/alpine-c-os-3.25/aports", workflow)
+        self.assertIn("build/alpine-c-os-3.25/apk-cache", workflow)
+        self.assertIn("build/alpine-c-os-3.25/work", workflow)
+        self.assertNotIn(".ccache", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

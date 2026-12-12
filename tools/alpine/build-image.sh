@@ -5,18 +5,12 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 ALPINE_VERSION=${ALPINE_VERSION:-3.25}
 ALPINE_BRANCH=${ALPINE_BRANCH:-${ALPINE_VERSION}-stable}
 ISO_MAX_BYTES=${ISO_MAX_BYTES:-300000000}
-C_OS_KERNEL_JOBS=${C_OS_KERNEL_JOBS:-1}
-case "$C_OS_KERNEL_JOBS" in
-    ''|*[!0-9]*|0)
-        echo "error: C_OS_KERNEL_JOBS must be a positive integer" >&2
-        exit 2
-        ;;
-esac
 BUILD_ROOT=${C_OS_ALPINE_BUILD_ROOT:-$ROOT_DIR/build/alpine-c-os-$ALPINE_VERSION}
 export ALPINE_VERSION
 APORTS_DIR=$BUILD_ROOT/aports
 OUT_DIR=$BUILD_ROOT/out
 WORK_DIR=$BUILD_ROOT/work
+APK_CACHE_DIR=$BUILD_ROOT/apk-cache
 ISO=$OUT_DIR/c_os-alpine.iso
 
 if [ "${C_OS_ALPINE_IN_CONTAINER:-0}" != 1 ]; then
@@ -30,7 +24,6 @@ if [ "${C_OS_ALPINE_IN_CONTAINER:-0}" != 1 ]; then
             --env "ALPINE_VERSION=$ALPINE_VERSION" \
             --env "ALPINE_BRANCH=$ALPINE_BRANCH" \
             --env "ISO_MAX_BYTES=$ISO_MAX_BYTES" \
-            --env "C_OS_KERNEL_JOBS=$C_OS_KERNEL_JOBS" \
             --env "C_OS_ALPINE_BUILD_ROOT=/work/build/alpine-c-os-$ALPINE_VERSION" \
             "alpine:$ALPINE_VERSION" \
             /bin/sh -ec 'C_OS_ALPINE_IN_CONTAINER=1 /work/tools/alpine/build-image.sh'
@@ -45,21 +38,21 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-mkdir -p "$BUILD_ROOT" "$OUT_DIR" "$WORK_DIR"
+mkdir -p "$BUILD_ROOT" "$OUT_DIR" "$WORK_DIR" "$APK_CACHE_DIR"
+export APK_CACHE_DIR
 repo_base="https://dl-cdn.alpinelinux.org/alpine/v$ALPINE_VERSION"
 APK_REPOSITORIES=$BUILD_ROOT/build-repositories
 printf '%s\n' "$repo_base/main" "$repo_base/community" > "$APK_REPOSITORIES"
 
-# This preflight checks the selected binary mirrors (not just the aports
-# branch) before installing tools or attempting the image build.
-apk --repositories-file "$APK_REPOSITORIES" update
-apk --repositories-file "$APK_REPOSITORIES" add --no-cache \
-    alpine-conf alpine-sdk apk-tools ccache git python3 \
-    fakeroot grub-efi mtools mkinitfs squashfs-tools xorriso
+# Cache package archives in the workspace so repeated image builds avoid
+# downloading and unpacking the same Alpine packages.
+apk --cache-dir "$APK_CACHE_DIR" --repositories-file "$APK_REPOSITORIES" update
+apk --cache-dir "$APK_CACHE_DIR" --repositories-file "$APK_REPOSITORIES" --cache-packages add \
+    abuild alpine-conf apk-tools git python3 fakeroot grub-efi mtools mkinitfs squashfs-tools xorriso
 
 # Resolve the packages exposed by App Center against the real selected
 # repositories without installing the large desktop/video/GPU catalog.
-apk --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
+apk --cache-dir "$APK_CACHE_DIR" --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
     firefox falkon netsurf thunderbird aerc obs-studio \
     dino nheko mumble weechat profanity irssi mpv wf-recorder \
     mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm \
@@ -70,12 +63,19 @@ apk --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
     linux-firmware-ath10k linux-firmware-ath11k linux-firmware-ath12k \
     linux-firmware-mediatek iw wpa_supplicant
 
-HOME=$BUILD_ROOT/home
-export HOME
-mkdir -p "$HOME/.abuild" "$HOME/.ccache"
-ccache --set-config=max_size=2G
-ccache --set-config=compression=true
+# Keep modloop xz compression parallel on CI runners.
+MKSQUASHFS_PROCESSORS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || \
+    awk '/^processor[[:space:]]*:/ {n++} END {print n+0}' /proc/cpuinfo)
+case "$MKSQUASHFS_PROCESSORS" in
+    ''|*[!0-9]*|0) MKSQUASHFS_PROCESSORS=1 ;;
+esac
+MKSQUASHFS_OPTS="-processors $MKSQUASHFS_PROCESSORS"
+export MKSQUASHFS_OPTS
 
+if [ -d "$APORTS_DIR/.git" ]; then
+    # Restore the cached upstream script before moving the shallow clone forward.
+    git -C "$APORTS_DIR" checkout -- scripts/mkimage.sh
+fi
 if [ ! -d "$APORTS_DIR/.git" ]; then
     git clone --depth 1 --branch "$ALPINE_BRANCH" \
         https://github.com/alpinelinux/aports.git "$APORTS_DIR"
@@ -97,6 +97,24 @@ if [ "$(grep -F -c "$mkimage_initdb" "$mkimage_script")" -ne 1 ]; then
 fi
 sed -i '/apk --arch "\$ARCH" --root "\$APKROOT" add --initdb/s/ --no-chown$//' \
     "$mkimage_script"
+python3 - "$mkimage_script" <<'PY'
+from pathlib import Path
+import sys
+
+script = Path(sys.argv[1])
+text = script.read_text()
+needle = '\tapk update --root "$APKROOT"\n'
+replacement = (
+    '\t# A restored APKROOT may contain prior keys; add this run\'s key too.\n'
+    '\tif [ -n "$_abuild_pubkey" ]; then\n'
+    '\t\tcp "$_abuild_pubkey" "$APKROOT/etc/apk/keys/"\n'
+    '\tfi\n'
+    + needle
+)
+if text.count(needle) != 1:
+    raise SystemExit("expected one mkimage APKROOT update command")
+script.write_text(text.replace(needle, replacement, 1))
+PY
 
 # update-kernel otherwise always appends linux-firmware, which pulls the full
 # firmware catalog even when this profile explicitly requests linux-firmware-none.
@@ -109,6 +127,11 @@ fi
 sed -i 's@^PACKAGES=.* linux-firmware"$@PACKAGES="$PACKAGES linux-$FLAVOR"; case " $PACKAGES " in *" linux-firmware-none "*) ;; *) PACKAGES="$PACKAGES linux-firmware";; esac@' \
     "$update_kernel"
 
+# mkimage embeds this public key in initramfs so its boot APK repository can
+# verify the generated index. Keep only the private key outside the cache.
+HOME=$BUILD_ROOT/home
+export HOME
+mkdir -p "$HOME/.abuild"
 key_name=cos-builder@example.invalid
 key_path=$(find "$HOME/.abuild" -maxdepth 1 -type f \
     -name "$key_name-*.rsa" -print | sort | tail -n 1)
@@ -126,40 +149,7 @@ export PACKAGER="C_OS image builder <$key_name>"
 export PACKAGER_PRIVKEY=$key_path
 export PACKAGER_PUBKEY=$key_path.pub
 
-# Alpine's stock LTS modloop contains thousands of unrelated modules and
-# exceeds the complete ISO budget by itself. Build a compact package from
-# Alpine's virt baseline, adding common Intel/AMD/Nouveau graphics, Ethernet,
-# and Wi-Fi modules commonly needed by x86_64 desktop hardware.
-kernel_aport_dir=$APORTS_DIR/main/linux-lts
-python3 "$ROOT_DIR/tools/alpine/prepare-kernel-config.py" \
-    --base "$kernel_aport_dir/virt.x86_64.config" \
-    --reference "$kernel_aport_dir/lts.x86_64.config" \
-    --output "$kernel_aport_dir/cos.x86_64.config"
-(
-    cd "$kernel_aport_dir"
-    # Keep one job by default: even two jobs can exhaust hosted-runner memory
-    # in objtool. ccache accelerates repeat builds without increasing peak RAM.
-    JOBS="$C_OS_KERNEL_JOBS" FLAVOR=cos abuild -F checksum
-    JOBS="$C_OS_KERNEL_JOBS" USE_CCACHE=1 FLAVOR=cos abuild -F -r
-)
-ccache --show-stats
-
-kernel_apk=$(find "$HOME/packages" -type f \
-    -name 'linux-cos-[0-9]*.apk' -print | sort | tail -n 1)
-[ -n "$kernel_apk" ] && [ -f "$kernel_apk" ] || {
-    echo "error: Alpine did not build the compact linux-cos package" >&2
-    exit 1
-}
-kernel_repository=$BUILD_ROOT/cos-kernel-repository
-mkdir -p "$kernel_repository"
-rm -f "$kernel_repository"/*.apk "$kernel_repository"/APKINDEX.tar.gz
-cp "$kernel_apk" "$kernel_repository/"
-apk index \
-    --description "C_OS compact Alpine kernel" \
-    --index "$kernel_repository/APKINDEX.tar.gz" \
-    --output "$kernel_repository/APKINDEX.tar.gz" \
-    "$kernel_repository"/*.apk
-abuild-sign "$kernel_repository/APKINDEX.tar.gz"
+echo "Using Alpine's prebuilt linux-virt kernel; no kernel compilation is performed."
 
 (
     cd "$ROOT_DIR"
@@ -169,7 +159,6 @@ abuild-sign "$kernel_repository/APKINDEX.tar.gz"
         --tag "$ALPINE_VERSION" \
         --outdir "$OUT_DIR" \
         --workdir "$WORK_DIR" \
-        --repository "file://$kernel_repository" \
         --repository "$repo_base/main" \
         --repository "$repo_base/community"
 )
