@@ -1,5 +1,5 @@
+# Local Alpine build tree and generated outputs.
 build/
-build-no-minipy/
 __pycache__/
 *.py[cod]
 *.o

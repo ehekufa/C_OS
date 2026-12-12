@@ -1,6 +1,6 @@
-# C_OS website
+# C_OS Linux website
 
-A responsive, static landing page for the C_OS bare-metal OS project. It has no runtime framework or external service dependencies; all fonts and visual assets are served locally.
+A static RU/EN landing page for the Alpine Linux x86_64 edition of C_OS. It uses locally served fonts and artwork; no runtime framework or external service is required.
 
 ## Run locally
 
@@ -14,6 +14,6 @@ Then open `http://localhost:8000`.
 
 ## GitHub Pages and checks
 
-The `Validate and deploy C_OS website` workflow checks JavaScript syntax, local asset paths, and that the website's PNG icons match the native icon atlas. It runs for website-related pushes and pull requests. Before the first deployment, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. Successful pushes to `main` then publish `website/` to [https://ehekufa.github.io/C_OS/](https://ehekufa.github.io/C_OS/); a manual run on `main` is also supported.
+The `Validate and deploy C_OS Linux website` workflow checks JavaScript syntax and local asset references. It runs for website-related pushes and pull requests. To publish, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. Successful pushes to `main` then publish `website/` to [https://ehekufa.github.io/C_OS/](https://ehekufa.github.io/C_OS/); a manual run on `main` is also supported.
 
-The desktop preview follows the C_OS 1.0 native layout: desktop shortcuts, a centered window, start menu, pinned taskbar icons, system tray, Settings rows, and five wallpaper presets. C_OS Gradient, a pink-to-lavender vertical gradient, is the default wallpaper; the desktop uses white windows with bold dark outlines, colorful circular controls, and a full-width taskbar. The native renderer draws the gradient procedurally; the separate 1280×720 C_OS Orbit wallpaper is embedded as RGB565. This remains a static web preview, not a live connection to the kernel. The download/build links lead to the repository's GitHub Actions page; use a virtual machine first and read the installation warning before testing an ISO.
+The page describes the current Alpine Linux x86_64 target: Wayland/Sway, C_OS Launcher, App Center, optional Alpine packages, and the CI ISO-size/boot checks. It does not claim that QEMU validates real Wi-Fi, Sway sessions, or physical GPU acceleration.

@@ -1,339 +1,20 @@
-name: Build C_OS (selectable 32/64-bit)
+name: Build C_OS Linux (Alpine x86_64)
 
 on:
   push:
     branches:
       - "**"
-    tags:
-      - "v*"
   pull_request:
   workflow_dispatch:
-    inputs:
-      architecture:
-        description: "Build target architecture"
-        required: true
-        type: choice
-        default: i386
-        options:
-          - i386
-          - x86_64
-          - both
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-iso:
-    name: Compile Kernel & Build Selected GRUB ISO
-    runs-on: ubuntu-latest
-    env:
-      # Keep push/PR builds quick; allow manual architecture selection. Release tags build both.
-      BUILD_ARCH: ${{ startsWith(github.ref, 'refs/tags/v') && 'both' || (github.event_name == 'workflow_dispatch' && github.event.inputs.architecture) || 'i386' }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install bare-metal x86 toolchain & GRUB ISO tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            gcc-multilib \
-            g++-multilib \
-            binutils \
-            grub-common \
-            grub-pc-bin \
-            grub-efi-amd64-bin \
-            xorriso \
-            mtools \
-            qemu-system-x86 \
-            ovmf
-
-      - name: Run hosted test suites
-        shell: bash
-        run: |
-          set -o pipefail
-          test_log="$RUNNER_TEMP/c_os-tests.log"
-          if make test 2>&1 | tee "$test_log"; then
-            echo "Hosted test suites passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei 'error:|failed|assertion|undefined reference|no such file|not found|fatal|make: \*\*\*|Error [0-9]+' "$test_log" | tail -n 30 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 10 "$test_log")"
-            fi
-            echo "::error title=C_OS hosted tests failed::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS test diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Clean generated artifacts
-        run: make clean
-
-      - name: Build 32-bit Kernel & Bootable ISO
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          build_log="$RUNNER_TEMP/c_os-build.log"
-          if make -j"$(nproc)" iso 2>&1 | tee "$build_log"; then
-            ls -lh build/kernel.elf c_os.iso
-          else
-            status=$?
-            diagnostics="$(grep -Ei 'fatal error:|error:|undefined reference|collect2:|terminated|killed|no space left|no such file|not found|make: \*\*\*|Error [0-9]+' "$build_log" | tail -n 30 | tr -d '\r' || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 40 "$build_log" | tr -d '\r')"
-            fi
-            diagnostics="${diagnostics//%/%25}"
-            diagnostics="${diagnostics//$'\r'/%0D}"
-            diagnostics="${diagnostics//$'\n'/%0A}"
-            echo "::error title=C_OS build diagnostics::$diagnostics"
-            context="$(grep -Ev '^(gcc|g\+\+|ld) ' "$build_log" | tail -n 30 | tr -d '\r' || true)"
-            context="${context//%/%25}"
-            context="${context//$'\r'/%0D}"
-            context="${context//$'\n'/%0A}"
-            echo "::error title=C_OS build context::$context"
-            echo "::error title=C_OS build failure::Exit $status"
-            exit "$status"
-          fi
-
-      - name: Validate 32-bit Multiboot1 & Multiboot2 headers
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        run: |
-          grub-file --is-x86-multiboot build/kernel.elf
-          grub-file --is-x86-multiboot2 build/kernel.elf
-          echo "Both Multiboot1 and Multiboot2 headers verified successfully!"
-
-      - name: Smoke-test 32-bit boot in headless QEMU
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        run: |
-          timeout 4s qemu-system-i386 -cdrom c_os.iso -m 256M -vga std -display none -no-reboot \
-            -netdev user,id=net0 -device ne2k_pci,netdev=net0 || [ $? -eq 124 ]
-          echo "QEMU bare-metal boot smoke test passed!"
-
-      - name: Build bootable 128 MiB HDD image
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        run: make hdd-image && ls -lh build/c_os-hdd.raw
-
-      - name: Upload bootable HDD RAW artifact
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: c_os-bootable-hdd-raw
-          path: build/c_os-hdd.raw
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Build and BIOS-test v86-compatible HDD image
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        run: make hdd-image-v86-boot-test && ls -lh build/c_os-hdd-v86.raw
-
-      - name: Upload v86-compatible HDD RAW artifact
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: c_os-v86-hdd-raw
-          path: build/c_os-hdd-v86.raw
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Install to an empty disk and boot both kernels via BIOS and UEFI
-        shell: bash
-        run: |
-          set -o pipefail
-          install_log="$RUNNER_TEMP/c_os-system-install.log"
-          if make system-install-boot-test 2>&1 | tee "$install_log"; then
-            echo "Blank-disk install and BIOS/UEFI boot tests passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei 'system-install-(test-|state-|ata-drive-|target-|image-|preflight-failed|start-failed|started|failed|complete)|Timed out during|QEMU exited during|QEMU stderr:|make: \*\*\*' "$install_log" | awk 'length($0) < 900 { print }' | tail -n 16 | tr -d '\r' || true)"
-            if [[ -z "$diagnostics" ]]; then
-              log_lines="$(wc -l < "$install_log")"
-              log_bytes="$(wc -c < "$install_log")"
-              last_line="$(tail -n 1 "$install_log" | cut -c1-500)"
-              diagnostics="No short diagnostic lines; log has $log_lines lines and $log_bytes bytes. Last line: $last_line"
-            fi
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="No compact diagnostics captured; build log has $(wc -l < "$install_log") lines and $(wc -c < "$install_log") bytes."
-            fi
-            echo "::error title=C_OS system install failure::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              line="${line//$'\r'/%0D}"
-              echo "::error title=C_OS system install diagnostic::$line"
-            done < <(printf '%s\n' "$diagnostics" | tail -n 20)
-            exit "$status"
-          fi
-
-      - name: Build and smoke-test x86_64 kernel & ISO
-        if: ${{ env.BUILD_ARCH == 'x86_64' || env.BUILD_ARCH == 'both' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          make -j"$(nproc)" ARCH=x86_64 iso
-          grub-file --is-x86-multiboot2 build/x86_64/kernel.elf
-          boot_log=build/x86_64/qemu-boot.log
-          set +e
-          timeout 12s qemu-system-x86_64 -cdrom c_os-x86_64.iso -m 512M \
-            -vga std -display none -serial "file:${boot_log}" -no-reboot \
-            -netdev user,id=net0 -device ne2k_pci,netdev=net0
-          status=$?
-          set -e
-          if [[ $status -ne 0 && $status -ne 124 ]]; then
-            echo "x86_64 QEMU exited unexpectedly ($status)" >&2
-            cat "$boot_log" || true
-            exit "$status"
-          fi
-          grep -Fq '[C_OS:BOOT] vbe-ready' "$boot_log" || {
-            echo "x86_64 guest did not reach framebuffer initialization" >&2
-            cat "$boot_log" || true
-            exit 1
-          }
-          echo "x86_64 Multiboot2 boot smoke test passed."
-
-      - name: Run x86_64 compatibility-mode CPL3 smoke tests
-        if: ${{ env.BUILD_ARCH == 'x86_64' || env.BUILD_ARCH == 'both' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          test_log=build/x86_64/process-boot-test.log
-          if make -j"$(nproc)" ARCH=x86_64 process-boot-test 2>&1 | tee "$test_log"; then
-            echo "x86_64 compatibility-mode CPL3 smoke tests passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei '\[CPL3\]|\[C_OS:FAULT\]|CPL3 QEMU|CPL3 fault (symbol|disassembly)|boot smoke test failed|qemu-system|make:|check_exception|triple fault|CPU Reset| v=[0-9a-f]+' "$test_log" | tr -d '\r' | tail -n 100 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 80 "$test_log")"
-            fi
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=x86_64 CPL3 diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Download pinned Vectras Community BIOS test fixture
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bios_path=build/test-fixtures/bios-vectras.bin
-          mkdir -p "$(dirname "$bios_path")"
-          gh api 'repos/xoureldeen/Vectras-VM-Android/contents/app/src/main/assets/firmware/bios-vectras.bin?ref=99d91669b87e8e7923f71d690bb20339cbd1b6a3' \
-            --jq '.content' | base64 --decode > "$bios_path"
-          echo '9006773e8d2f0b4e4c74a4831e1c45a59ff61fd0c0978c3b2a7da2c9b7370ecb  '"$bios_path" | sha256sum --check
-          test "$(stat -c '%s' "$bios_path")" -eq 262144
-          echo "VECTRAS_BIOS=$bios_path" >> "$GITHUB_ENV"
-
-      - name: Exercise actual Vectras CVBI boot profile in QEMU
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        run: make vectras-boot-test
-
-      - name: Exercise VirtualBox-compatible PCnet networking in QEMU
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        run: make pcnet-boot-test
-
-      - name: Run CPL3 process-boundary smoke tests in QEMU
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          process_log="$RUNNER_TEMP/c_os-process-boot.log"
-          if make -j"$(nproc)" process-boot-test 2>&1 | tee "$process_log"; then
-            echo "CPL3 process-boundary smoke tests passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei '\[CPL3\]|fail|error|qemu|make: \*\*\*' "$process_log" | tail -n 40 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 20 "$process_log")"
-            fi
-            echo "::error title=C_OS CPL3 smoke tests failed::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS CPL3 diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Run ATA PIO and cold-reboot persistence smoke test
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          storage_log="$RUNNER_TEMP/c_os-storage-boot.log"
-          if make -j"$(nproc)" storage-boot-test 2>&1 | tee "$storage_log"; then
-            echo "ATA PIO persistence smoke tests passed."
-          else
-            status=$?
-            diagnostics="$(grep -Ei '\[ATA-PERSIST\]|fail|error|qemu|make: \*\*\*' "$storage_log" | tail -n 40 || true)"
-            if [[ -z "$diagnostics" ]]; then
-              diagnostics="$(tail -n 20 "$storage_log")"
-            fi
-            echo "::error title=C_OS storage smoke tests failed::Exit $status"
-            while IFS= read -r line; do
-              [[ -z "$line" ]] && continue
-              line="${line//%/%25}"
-              echo "::error title=C_OS storage diagnostic::$line"
-            done <<< "$diagnostics"
-            exit "$status"
-          fi
-
-      - name: Package Vectras Community ROM (.cvbi)
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        run: make vectras-cvbi && ls -lh build/c_os-vectras.cvbi
-
-      - name: Upload 32-bit ISO Artifact
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: c_os-1.0-i386-iso
-          path: |
-            c_os.iso
-            build/kernel.elf
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload 64-bit x86_64 ISO Artifact
-        if: ${{ env.BUILD_ARCH == 'x86_64' || env.BUILD_ARCH == 'both' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: c_os-1.0-x86_64-iso
-          path: |
-            c_os-x86_64.iso
-            build/x86_64/kernel.elf
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Vectras Community ROM Artifact
-        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: c_os-1.0-vectras-cvbi
-          path: build/c_os-vectras.cvbi
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish ISO and Vectras ROM (on version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            c_os.iso
-            c_os-x86_64.iso
-            build/c_os-vectras.cvbi
-
-  build-alpine-iso:
+  build-linux-iso:
     name: Build Alpine Linux x86_64 ISO
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -341,10 +22,10 @@ jobs:
       - name: Verify Docker is available for the Alpine build container
         run: docker info --format 'Docker server {{.ServerVersion}}'
 
-      - name: Run Alpine helper unit tests
-        run: python3 -m unittest discover -s tests -p 'test_alpine_*.py' -v
+      - name: Run Alpine helper tests
+        run: make alpine-test
 
-      - name: Build Alpine-based C_OS image in the official Alpine container (300 MB maximum)
+      - name: Build Alpine-based C_OS image (300 MB maximum)
         id: build_alpine
         shell: bash
         run: |
@@ -382,12 +63,12 @@ jobs:
         if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-alpine-build-log
+          name: c_os-linux-alpine-build-log
           path: ${{ runner.temp }}/alpine-build.log
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Report and re-check the measured Alpine ISO size
+      - name: Report and re-check measured Alpine ISO size
         id: size_check
         shell: bash
         run: |
@@ -407,23 +88,23 @@ jobs:
             echo "- Maximum: **$limit bytes**"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Install QEMU for the boot smoke test
+      - name: Install QEMU for the Linux boot smoke test
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86
 
-      - name: Boot the Alpine ISO for 20 seconds and capture screenshot/serial log
+      - name: Boot Alpine ISO and capture screenshot/serial log
         run: |
           python3 tools/alpine/qemu_smoke.py \
             --iso build/alpine-c-os-3.25/out/c_os-alpine.iso \
             --output-dir build/alpine-c-os-3.25/qemu-smoke \
             --seconds 20
 
-      - name: Upload Alpine Linux ISO
+      - name: Upload C_OS Linux ISO
         if: ${{ always() && steps.build_alpine.outcome == 'success' && steps.size_check.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-alpine-3.25-x86_64-iso
+          name: c_os-linux-alpine-3.25-x86_64-iso
           path: build/alpine-c-os-3.25/out/c_os-alpine.iso
           if-no-files-found: error
           retention-days: 30
@@ -432,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-alpine-3.25-qemu-smoke
+          name: c_os-linux-alpine-qemu-smoke
           path: build/alpine-c-os-3.25/qemu-smoke/
           if-no-files-found: warn
           retention-days: 30

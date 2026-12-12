@@ -1,4 +1,4 @@
-name: Validate and deploy C_OS website
+name: Validate and deploy C_OS Linux website
 
 on:
   push:
@@ -6,18 +6,12 @@ on:
       - "**"
     paths:
       - ".github/workflows/deploy-website.yml"
-      - "gui/assets/runtime/cos_app_icons.rgba"
-      - "gui/include/cos_gfx.hpp"
       - "tools/check_website.py"
-      - "tools/export_website_app_icons.py"
       - "website/**"
   pull_request:
     paths:
       - ".github/workflows/deploy-website.yml"
-      - "gui/assets/runtime/cos_app_icons.rgba"
-      - "gui/include/cos_gfx.hpp"
       - "tools/check_website.py"
-      - "tools/export_website_app_icons.py"
       - "website/**"
   workflow_dispatch:
 
@@ -26,7 +20,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate static site and synced native icons
+    name: Validate static C_OS Linux site
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -47,9 +41,6 @@ jobs:
 
       - name: Check local website assets
         run: python3 tools/check_website.py
-
-      - name: Verify web icons match the native icon atlas
-        run: python3 tools/export_website_app_icons.py --check
 
   deploy:
     name: Deploy to GitHub Pages

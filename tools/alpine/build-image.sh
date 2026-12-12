@@ -119,7 +119,7 @@ export PACKAGER_PUBKEY=$key_path.pub
 # Alpine's stock LTS modloop contains thousands of unrelated modules and
 # exceeds the complete ISO budget by itself. Build a compact package from
 # Alpine's virt baseline, adding common Intel/AMD/Nouveau graphics, Ethernet,
-# and Wi-Fi modules needed by a bare-metal desktop.
+# and Wi-Fi modules commonly needed by x86_64 desktop hardware.
 kernel_aport_dir=$APORTS_DIR/main/linux-lts
 python3 "$ROOT_DIR/tools/alpine/prepare-kernel-config.py" \
     --base "$kernel_aport_dir/virt.x86_64.config" \
