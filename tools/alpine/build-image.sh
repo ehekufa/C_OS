@@ -87,6 +87,17 @@ fi
 sed -i '/apk --arch "\$ARCH" --root "\$APKROOT" add --initdb/s/ --no-chown$//' \
     "$mkimage_script"
 
+# update-kernel otherwise always appends linux-firmware, which pulls the full
+# firmware catalog even when this profile explicitly requests linux-firmware-none.
+update_kernel=/usr/sbin/update-kernel
+update_kernel_firmware_line='PACKAGES="$PACKAGES linux-$FLAVOR linux-firmware"'
+if [ "$(grep -F -c "$update_kernel_firmware_line" "$update_kernel")" -ne 1 ]; then
+    echo "error: expected update-kernel firmware package line was not found" >&2
+    exit 1
+fi
+sed -i 's@^PACKAGES=.* linux-firmware"$@PACKAGES="$PACKAGES linux-$FLAVOR"; case " $PACKAGES " in *" linux-firmware-none "*) ;; *) PACKAGES="$PACKAGES linux-firmware";; esac@' \
+    "$update_kernel"
+
 key_name=cos-builder@example.invalid
 key_path=$(find "$HOME/.abuild" -maxdepth 1 -type f \
     -name "$key_name-*.rsa" -print | sort | tail -n 1)
