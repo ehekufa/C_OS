@@ -203,9 +203,9 @@ run_live_installer_sway() {
     chmod 0700 "/run/user/$uid"
 
     if [ "$renderer" = software ]; then
-        command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway -c \"$sway_config\""
+        command="export TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway -c \"$sway_config\""
     else
-        command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway -c \"$sway_config\""
+        command="export TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway -c \"$sway_config\""
     fi
     sway_log="/run/c-os-live-sway-$renderer.log"
     : > "$sway_log"
@@ -217,7 +217,9 @@ live_sway_error_details() {
     for renderer in auto software; do
         log_file="/run/c-os-live-sway-$renderer.log"
         [ -f "$log_file" ] || continue
-        details=$(tail -n 8 "$log_file" 2>/dev/null | \
+        messages=$(grep -Ei 'error|fail|unable|permission|not found|no such|backend|renderer' "$log_file" 2>/dev/null | tail -n 8)
+        [ -n "$messages" ] || messages=$(tail -n 8 "$log_file" 2>/dev/null)
+        details=$(printf '%s\n' "$messages" | \
             sed "s/${escape}\\[[0-9;?]*[ -/]*[@-~]//g" | \
             tr '\r\n' ' ' | tr -cd '[:print:]' | cut -c 1-600)
         [ -n "$details" ] || continue
