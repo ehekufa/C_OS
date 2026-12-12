@@ -189,6 +189,10 @@ start_desktop() {
 prepare_live_installer_user() {
     id "$LIVE_INSTALL_USER" >/dev/null 2>&1 || \
         adduser -D -h "/home/$LIVE_INSTALL_USER" -s /bin/ash "$LIVE_INSTALL_USER" || return 1
+    mkdir -p /home "/home/$LIVE_INSTALL_USER" || return 1
+    chmod 0755 /home || return 1
+    chown "$LIVE_INSTALL_USER:$LIVE_INSTALL_USER" "/home/$LIVE_INSTALL_USER" || return 1
+    chmod 0700 "/home/$LIVE_INSTALL_USER" || return 1
     for group in seat video input audio; do
         addgroup "$LIVE_INSTALL_USER" "$group" >/dev/null 2>&1 || true
     done
@@ -203,13 +207,13 @@ run_live_installer_sway() {
     chmod 0700 "/run/user/$uid"
 
     if [ "$renderer" = software ]; then
-        command="export TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway -c \"$sway_config\""
+        command="export HOME=/home/$LIVE_INSTALL_USER PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway -c \"$sway_config\""
     else
-        command="export TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway -c \"$sway_config\""
+        command="export HOME=/home/$LIVE_INSTALL_USER PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway -c \"$sway_config\""
     fi
     sway_log="/run/c-os-live-sway-$renderer.log"
     : > "$sway_log"
-    su -l "$LIVE_INSTALL_USER" -s /bin/ash -c "$command" > "$sway_log" 2>&1
+    su -s /bin/ash "$LIVE_INSTALL_USER" -c "$command" > "$sway_log" 2>&1
 }
 
 live_sway_error_details() {

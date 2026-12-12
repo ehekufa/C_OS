@@ -51,6 +51,8 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn("live_sway_error_log_b64()", launcher)
         self.assertIn('sway_log="/run/c-os-live-sway-$renderer.log"', launcher)
         self.assertIn("install_packages $SWAY_PACKAGES", launcher)
+        self.assertIn('mkdir -p /home "/home/$LIVE_INSTALL_USER"', launcher)
+        self.assertIn('su -s /bin/ash "$LIVE_INSTALL_USER" -c "$command"', launcher)
         sway_packages = re.search(r'SWAY_PACKAGES="([^"]+)"', launcher)
         self.assertIsNotNone(sway_packages)
         self.assertIn("zenity", sway_packages.group(1).split())
