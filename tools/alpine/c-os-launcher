@@ -9,7 +9,7 @@ APP_CENTER=/usr/local/bin/c-os-app-center
 APP_INSTALLER=/usr/local/bin/c-os-installer
 ROOT_HELPER=/usr/local/sbin/c-os-install-root
 LIVE_INSTALL_USER=c-os-live
-SWAY_PACKAGES="sway swaybg swayidle swaylock seatd seatd-openrc dbus dbus-openrc foot wofi waybar xwayland mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm mesa-vulkan-swrast vulkan-loader doas dialog"
+SWAY_PACKAGES="sway swaybg swayidle swaylock seatd seatd-openrc dbus dbus-openrc foot wofi waybar xwayland mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm mesa-vulkan-swrast vulkan-loader doas dialog zenity"
 
 is_root() {
     [ "$(id -u)" -eq 0 ]
