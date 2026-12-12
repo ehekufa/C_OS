@@ -12,6 +12,8 @@ class AlpinePrebuiltKernelTests(unittest.TestCase):
 
         self.assertIn('kernel_flavors="virt"', profile)
         self.assertIn("Using Alpine's prebuilt linux-virt kernel", build_script)
+        self.assertIn('--env "C_OS_BUILD_UID=$(id -u)"', build_script)
+        self.assertIn('chown -R "${C_OS_BUILD_UID:-0}:${C_OS_BUILD_GID:-0}" "$BUILD_ROOT"', build_script)
         self.assertNotIn("abuild -F", build_script)
         self.assertNotIn("ccache", build_script)
 

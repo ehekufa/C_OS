@@ -24,6 +24,8 @@ if [ "${C_OS_ALPINE_IN_CONTAINER:-0}" != 1 ]; then
             --env "ALPINE_VERSION=$ALPINE_VERSION" \
             --env "ALPINE_BRANCH=$ALPINE_BRANCH" \
             --env "ISO_MAX_BYTES=$ISO_MAX_BYTES" \
+            --env "C_OS_BUILD_UID=$(id -u)" \
+            --env "C_OS_BUILD_GID=$(id -g)" \
             --env "C_OS_ALPINE_BUILD_ROOT=/work/build/alpine-c-os-$ALPINE_VERSION" \
             "alpine:$ALPINE_VERSION" \
             /bin/sh -ec 'C_OS_ALPINE_IN_CONTAINER=1 /work/tools/alpine/build-image.sh'
@@ -174,3 +176,15 @@ if [ "$size" -gt "$ISO_MAX_BYTES" ]; then
     exit 1
 fi
 printf 'Built %s (%s bytes; limit %s bytes).\n' "$ISO" "$size" "$ISO_MAX_BYTES"
+
+# Docker builds as root on the host bind mount; return the cache/output tree to
+# the invoking user so later QEMU, upload, and cache-save steps can write/read it.
+if [ -n "${C_OS_BUILD_UID:-}" ] || [ -n "${C_OS_BUILD_GID:-}" ]; then
+    case "${C_OS_BUILD_UID:-}:${C_OS_BUILD_GID:-}" in
+        *[!0-9:]*|:|*:)
+            echo "error: invalid host build ownership: ${C_OS_BUILD_UID:-}:${C_OS_BUILD_GID:-}" >&2
+            exit 1
+            ;;
+    esac
+    chown -R "${C_OS_BUILD_UID:-0}:${C_OS_BUILD_GID:-0}" "$BUILD_ROOT"
+fi
