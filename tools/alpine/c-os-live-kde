@@ -3,13 +3,35 @@
 set -u
 
 TITLE="Загрузка KDE Plasma — C_OS"
+PROGRESS_TITLE="C_OS KDE download progress"
 ROOT_HELPER=/usr/local/sbin/c-os-install-root
 INSTALLER=/usr/local/bin/c-os-installer
 UI_TMP=$(mktemp -d "${TMPDIR:-/tmp}/c-os-live-kde.XXXXXX") || exit 1
 trap 'rm -rf "$UI_TMP"' EXIT HUP INT TERM
 
+report_serial_status() {
+    [ -c /dev/ttyS0 ] || return 0
+    printf '%s\n' "$1" > /dev/ttyS0
+}
+
 show_error() {
     zenity --error --no-markup --title="$TITLE" --width=620 --text="$1" 2>/dev/null || true
+}
+
+wait_for_progress_window() {
+    attempts=0
+    while [ "$attempts" -lt 30 ]; do
+        tree=$(swaymsg -t get_tree 2>/dev/null || true)
+        case "$tree" in
+            *"$PROGRESS_TITLE"*)
+                report_serial_status C_OS_KDE_DOWNLOAD_SESSION_READY
+                return 0
+                ;;
+        esac
+        sleep 0.5
+        attempts=$((attempts + 1))
+    done
+    return 1
 }
 
 run_with_progress() {
@@ -27,16 +49,33 @@ run_with_progress() {
         done
         printf '100\n'
     ) | zenity --progress --pulsate --no-cancel --auto-close \
-        --no-markup --title="$TITLE" --width=620 \
-        --text="Подключаемся к Alpine repositories, скачиваем KDE Plasma, SDDM и Discover. Это может занять время; не выключайте компьютер."
+        --no-markup --title="$PROGRESS_TITLE" --width=620 \
+        --text="Подключаемся к Alpine repositories, скачиваем KDE Plasma, SDDM и Discover. Это может занять время; не выключайте компьютер." &
+    progress_pid=$!
 
+    if ! wait_for_progress_window; then
+        details=$(tail -n 8 "$log_file" 2>/dev/null | tr '\r\n' ' ' | cut -c 1-1200)
+        report_serial_status "C_OS_GRAPHICS_ERROR=KDE_download_progress_window_not_visible details=$details"
+        kill "$command_pid" 2>/dev/null || true
+        kill "$progress_pid" 2>/dev/null || true
+        wait "$command_pid" 2>/dev/null || true
+        wait "$progress_pid" 2>/dev/null || true
+        show_error "Окно загрузки KDE не появилось.\n\n$details"
+        return 1
+    fi
+
+    wait "$progress_pid"
+    progress_status=$?
     wait "$command_pid"
     command_status=$?
     if [ "$command_status" -ne 0 ]; then
         details=$(tail -n 24 "$log_file" 2>/dev/null | tr '\r' '\n')
+        serial_details=$(printf '%s' "$details" | tr '\r\n' ' ' | cut -c 1-1200)
+        report_serial_status "C_OS_GRAPHICS_ERROR=KDE_download_failed details=$serial_details"
         show_error "Не удалось загрузить KDE Plasma.\n\nПоследние сообщения:\n$details"
         return 1
     fi
+    [ "$progress_status" -eq 0 ] || return 1
     return 0
 }
 

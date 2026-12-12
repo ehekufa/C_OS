@@ -49,12 +49,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso", required=True, type=pathlib.Path)
     parser.add_argument("--output-dir", required=True, type=pathlib.Path)
-    parser.add_argument("--seconds", type=int, default=20)
+    parser.add_argument("--seconds", type=int, default=90)
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     args = parser.parse_args()
 
-    if not 15 <= args.seconds <= 20:
-        parser.error("--seconds must be between 15 and 20")
+    if not 15 <= args.seconds <= 90:
+        parser.error("--seconds must be between 15 and 90")
     iso = args.iso.resolve()
     if not iso.is_file() or iso.stat().st_size == 0:
         parser.error(f"ISO is missing or empty: {iso}")
@@ -109,8 +109,23 @@ def main() -> int:
             monitor = None
             try:
                 monitor = connect_monitor(process, monitor_path, qemu_log)
-                print(f"QEMU started; waiting {args.seconds} seconds for Linux boot.", flush=True)
-                time.sleep(args.seconds)
+                print(
+                    f"QEMU started; waiting up to {args.seconds} seconds for the graphical KDE download window.",
+                    flush=True,
+                )
+                deadline = time.monotonic() + args.seconds
+                while time.monotonic() < deadline and process.poll() is None:
+                    try:
+                        serial = serial_log.read_bytes()
+                    except FileNotFoundError:
+                        serial = b""
+                    if (
+                        b"C_OS_KDE_DOWNLOAD_SESSION_READY" in serial
+                        or b"C_OS_GRAPHICS_MISSING=" in serial
+                        or b"C_OS_GRAPHICS_ERROR=" in serial
+                    ):
+                        break
+                    time.sleep(0.5)
                 monitor.sendall(f"screendump {screenshot}\n".encode("utf-8"))
                 response = read_monitor_prompt(monitor)
                 if b"Wrote" not in response and not screenshot.exists():
@@ -174,12 +189,25 @@ def main() -> int:
             line for line in serial.splitlines() if b"C_OS_GRAPHICS_MISSING=" in line
         )
         raise RuntimeError(
-            f"The live ISO is missing graphical bootstrap commands: "
+            f"The live ISO could not prepare its graphical bootstrap: "
             f"{missing.decode('utf-8', 'replace')}; see {serial_log}"
+        )
+    if b"C_OS_GRAPHICS_ERROR=" in serial:
+        error = next(
+            line for line in serial.splitlines() if b"C_OS_GRAPHICS_ERROR=" in line
+        )
+        raise RuntimeError(
+            f"The live graphical bootstrap failed: "
+            f"{error.decode('utf-8', 'replace')}; see {serial_log}"
         )
     if b"C_OS_GRAPHICS_READY" not in serial:
         raise RuntimeError(
             f"The live session did not report its graphical bootstrap commands "
+            f"within {args.seconds} seconds; see {serial_log} and {qemu_log}"
+        )
+    if b"C_OS_KDE_DOWNLOAD_SESSION_READY" not in serial:
+        raise RuntimeError(
+            f"The graphical KDE download session did not become visible in Sway "
             f"within {args.seconds} seconds; see {serial_log} and {qemu_log}"
         )
 

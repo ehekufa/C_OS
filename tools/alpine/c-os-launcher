@@ -277,17 +277,41 @@ EOF
         rc-service networking start >/dev/null 2>&1 || true
 }
 
+report_graphics_status() {
+    [ -c /dev/ttyS0 ] || return 0
+    printf '%s\n' "$1" > /dev/ttyS0
+}
+
+check_live_graphics() {
+    missing_graphics=
+    command -v zenity >/dev/null 2>&1 || missing_graphics="${missing_graphics}${missing_graphics:+,}zenity"
+    command -v sway >/dev/null 2>&1 || missing_graphics="${missing_graphics}${missing_graphics:+,}sway"
+    [ -z "$missing_graphics" ]
+}
+
 start_live_kde_desktop() {
     live_kde_marker=/run/c-os-live-kde-ready
 
-    missing_graphics=
-    command -v zenity >/dev/null 2>&1 || missing_graphics="$missing_graphics zenity"
-    command -v sway >/dev/null 2>&1 || missing_graphics="$missing_graphics sway"
-    if [ -n "$missing_graphics" ]; then
-        show_message "Не найдены графические компоненты:$missing_graphics. PATH=$PATH. Перезагрузитесь с последним ISO C_OS."
+    if ! check_live_graphics; then
+        bootstrap_log=/run/c-os-graphics-bootstrap.log
+        printf '%s\n' "Preparing the lightweight graphical session from the ISO repository..."
+        if ! install_packages $SWAY_PACKAGES > "$bootstrap_log" 2>&1; then
+            details=$(tail -n 10 "$bootstrap_log" 2>/dev/null | tr '\r\n' ' ' | cut -c 1-1200)
+            report_graphics_status "C_OS_GRAPHICS_MISSING=$missing_graphics PATH=$PATH APK_DETAILS=$details"
+            show_message "Не удалось подготовить графическую среду из локального репозитория ISO или Alpine repositories.\n\n$details"
+            return 1
+        fi
+        rm -f "$bootstrap_log"
+    fi
+    if ! check_live_graphics; then
+        report_graphics_status "C_OS_GRAPHICS_MISSING=$missing_graphics PATH=$PATH"
+        show_message "Не найдены графические компоненты:$missing_graphics. PATH=$PATH. Проверьте состав ISO и перезагрузитесь."
         return 1
     fi
+    report_graphics_status C_OS_GRAPHICS_READY
+
     if ! prepare_live_installer_user; then
+        report_graphics_status C_OS_GRAPHICS_ERROR=live_user_preparation_failed
         show_message "Could not create a temporary live desktop session."
         return 1
     fi
@@ -296,16 +320,23 @@ start_live_kde_desktop() {
     rc-update add seatd default >/dev/null 2>&1 || true
     rc-service dbus start >/dev/null 2>&1 || true
     rc-service seatd start || {
+        report_graphics_status C_OS_GRAPHICS_ERROR=seatd_start_failed
         show_message "seatd could not start. Check that the live desktop packages are installed."
         return 1
     }
 
     rm -f "$live_kde_marker"
     if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
-        run_live_installer_sway software /etc/sway/c-os-live-kde.conf || return 1
+        if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
+            report_graphics_status C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman
+            return 1
+        fi
     elif ! run_live_installer_sway auto /etc/sway/c-os-live-kde.conf; then
         show_message "The graphics driver did not start automatically; retrying with software rendering."
-        run_live_installer_sway software /etc/sway/c-os-live-kde.conf || return 1
+        if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
+            report_graphics_status C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman
+            return 1
+        fi
     fi
 
     [ -f "$live_kde_marker" ] || return 0

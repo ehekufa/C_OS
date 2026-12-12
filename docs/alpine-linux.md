@@ -25,7 +25,7 @@ ISO по умолчанию: `build/alpine-c-os-3.25/out/c_os-alpine.iso`.
 
 ## Загрузка и CI
 
-`.github/workflows/build-iso.yml` запускает helper tests, сборку образа, контроль размера и 20-секундный QEMU boot smoke с user-mode NAT. Smoke проверяет Linux kernel banner, запуск `/init` или `/sbin/init`, отсутствие kernel panic и получение гостем DHCP IPv4-адреса; он также сохраняет экран и serial log. Артефакты доступны в Actions run; ISO публикуется лишь после успешной сборки и size check.
+`.github/workflows/build-iso.yml` запускает helper tests, сборку образа, контроль размера и QEMU smoke с user-mode NAT (до 90 секунд, с завершением после появления окна загрузки KDE). Smoke проверяет Linux kernel banner, запуск `/init` или `/sbin/init`, отсутствие kernel panic, DHCP IPv4, успешный запуск Sway и видимое окно графической загрузки KDE; если bootstrap или окно не запустились, Actions выдаёт диагностику из serial log. Артефакты доступны в Actions run; ISO публикуется лишь после успешной сборки и size check.
 
 QEMU-тест подтверждает локальный DHCP от виртуального NAT, но **не** доказывает доступ к внешнему интернету/DNS, вход в Sway, установку optional APK или корректность конкретной видеокарты. Эти сценарии по-прежнему требуют отдельной проверки. Локальный QEMU smoke:
 
@@ -33,7 +33,7 @@ QEMU-тест подтверждает локальный DHCP от виртуа
 python3 tools/alpine/qemu_smoke.py \
   --iso build/alpine-c-os-3.25/out/c_os-alpine.iso \
   --output-dir build/alpine-c-os-3.25/qemu-smoke \
-  --seconds 20
+  --seconds 90
 ```
 
 ## Первый запуск

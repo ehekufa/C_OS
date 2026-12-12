@@ -131,7 +131,7 @@ jobs:
           python3 tools/alpine/qemu_smoke.py \
             --iso build/alpine-c-os-3.25/out/c_os-alpine.iso \
             --output-dir build/alpine-c-os-3.25/qemu-smoke \
-            --seconds 20
+            --seconds 90
 
       - name: Upload C_OS Linux ISO
         if: ${{ always() && steps.build_alpine.outcome == 'success' && steps.size_check.outcome == 'success' }}

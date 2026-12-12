@@ -44,10 +44,14 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', launcher)
         self.assertIn('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', live_session)
         self.assertIn("missing_graphics", launcher)
-        self.assertIn("C_OS_GRAPHICS_MISSING=", live_session)
-        self.assertIn("C_OS_GRAPHICS_READY", live_session)
+        self.assertIn("C_OS_GRAPHICS_MISSING=", launcher)
+        self.assertIn("C_OS_GRAPHICS_READY", launcher)
+        self.assertIn("install_packages $SWAY_PACKAGES", launcher)
         self.assertIn('doas "$ROOT_HELPER" --prepare-live-kde', live_loader)
         self.assertIn("zenity --progress --pulsate", live_loader)
+        self.assertIn("swaymsg -t get_tree", live_loader)
+        self.assertIn("C_OS_KDE_DOWNLOAD_SESSION_READY", live_loader)
+        self.assertIn("C_OS_GRAPHICS_ERROR=", live_loader)
         self.assertIn("swaymsg exit", live_loader)
         self.assertIn('Повторить загрузку', live_loader)
         self.assertIn('Открыть установщик', live_loader)
@@ -73,6 +77,14 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn('rc-service "$service" start', launcher)
         self.assertIn("restore_live_wired_networking()", launcher)
         self.assertIn("Restoring wired networking and opening the graphical disk installer", launcher)
+
+    def test_qemu_smoke_requires_the_visible_kde_download_session(self):
+        smoke = (ROOT / "tools/alpine/qemu_smoke.py").read_text()
+
+        self.assertIn("C_OS_KDE_DOWNLOAD_SESSION_READY", smoke)
+        self.assertIn("C_OS_GRAPHICS_MISSING=", smoke)
+        self.assertIn("C_OS_GRAPHICS_ERROR=", smoke)
+        self.assertIn("did not become visible in Sway", smoke)
 
     def test_launcher_offers_the_graphical_kde_install_before_legacy_setup(self):
         launcher = LAUNCHER.read_text()
