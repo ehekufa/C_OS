@@ -17,7 +17,9 @@ BUILD_DIR ?= $(if $(filter i386,$(ARCH)),build,build/$(ARCH))$(if $(filter 0,$(E
 ISO_STAGE := $(BUILD_DIR)/isodir
 KERNEL    := $(BUILD_DIR)/kernel.elf
 ISO       ?= $(if $(filter i386,$(ARCH)),c_os.iso,c_os-$(ARCH).iso)
-ISO_MAX_BYTES ?= 150000000
+ISO_MAX_BYTES ?= 300000000
+ALPINE_VERSION ?= 3.24
+ALPINE_BRANCH ?= $(ALPINE_VERSION)-stable
 PROCESS_BOOT_TEST ?= 0
 STORAGE_BOOT_TEST ?= 0
 VECTRAS_BOOT_TEST ?= 0
@@ -357,6 +359,14 @@ $(KERNEL): $(OBJS) $(ARCH_LINKER)
 	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(KERNEL_SUPPORT_LIBS)
 
 iso: $(ISO)
+
+# Alpine/Linux image build is intentionally separate from the legacy
+# freestanding C_OS ISO until the new boot path has passed image and QEMU tests.
+alpine-iso:
+	ALPINE_VERSION="$(ALPINE_VERSION)" ALPINE_BRANCH="$(ALPINE_BRANCH)" \
+		ISO_MAX_BYTES="$(ISO_MAX_BYTES)" tools/alpine/build-image.sh
+
+linux-iso: alpine-iso
 
 install-media:
 	@test "$$(grep -Fxc 'set default=0' iso/boot/grub/install-grub.cfg || true)" = 1 || { echo "error: install GRUB config must contain exactly one 'set default=0' line"; exit 1; }

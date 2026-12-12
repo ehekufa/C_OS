@@ -1,0 +1,220 @@
+#!/bin/sh
+set -u
+
+APP_CENTER=/usr/local/bin/c-os-app-center
+SWAY_PACKAGES="sway swaybg swayidle swaylock seatd seatd-openrc dbus dbus-openrc foot wofi waybar xwayland mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm mesa-vulkan-swrast vulkan-loader doas dialog"
+
+is_root() {
+    [ "$(id -u)" -eq 0 ]
+}
+
+run_apk() {
+    if is_root; then
+        apk "$@"
+    else
+        doas apk "$@"
+    fi
+}
+
+install_dialog_if_needed() {
+    command -v dialog >/dev/null 2>&1 && return 0
+    printf '%s\n' "Installing the C_OS text interface from Alpine repositories..."
+    install_packages dialog || return 1
+}
+
+show_message() {
+    if command -v dialog >/dev/null 2>&1; then
+        dialog --title "C_OS Launcher" --msgbox "$1" 10 74
+    else
+        printf '\n%s\n\n' "$1"
+        printf 'Press Enter to continue...'
+        IFS= read -r _ || true
+    fi
+}
+
+choose_action() {
+    if command -v dialog >/dev/null 2>&1; then
+        dialog --title "C_OS Launcher" \
+            --menu "Alpine Linux is running directly on the C_OS machine." \
+            17 76 6 \
+            desktop "Install or start the Wayland/Sway desktop" \
+            apps "Open C_OS App Center" \
+            network "Configure networking" \
+            setup "Install Alpine Linux to a disk" \
+            shell "Return to the shell" 2>"$1"
+        return $?
+    fi
+
+    printf '\nC_OS Launcher\n'
+    printf '  1) Install or start the Wayland/Sway desktop\n'
+    printf '  2) Open C_OS App Center\n'
+    printf '  3) Configure networking\n'
+    printf '  4) Install Alpine Linux to a disk\n'
+    printf '  0) Return to the shell\n'
+    printf 'Choose: '
+    IFS= read -r choice || return 1
+    case "$choice" in
+        1) printf '%s\n' desktop > "$1" ;;
+        2) printf '%s\n' apps > "$1" ;;
+        3) printf '%s\n' network > "$1" ;;
+        4) printf '%s\n' setup > "$1" ;;
+        *) printf '%s\n' shell > "$1" ;;
+    esac
+}
+
+find_iso_repo() {
+    arch=$(apk --print-arch 2>/dev/null || printf '%s' x86_64)
+    for mount in /media/cdrom /run/media/cdrom /media/usb /run/media/usb; do
+        if [ -f "$mount/apks/$arch/APKINDEX.tar.gz" ]; then
+            printf '%s\n' "$mount/apks/$arch"
+            return 0
+        fi
+    done
+    return 1
+}
+
+install_packages() {
+    local_repo=$(find_iso_repo || true)
+    if [ -n "$local_repo" ]; then
+        repos_file=$(mktemp)
+        printf '%s\n' "$local_repo" > "$repos_file"
+        run_apk --repositories-file "$repos_file" add --no-progress "$@"
+        result=$?
+        rm -f "$repos_file"
+        return "$result"
+    fi
+    run_apk add --no-progress "$@"
+}
+
+prepare_user() {
+    if ! is_root; then
+        return 0
+    fi
+
+    if ! id c-os >/dev/null 2>&1; then
+        adduser -D -h /home/c-os -s /bin/ash c-os || return 1
+    fi
+    for group in wheel seat video input; do
+        addgroup c-os "$group" >/dev/null 2>&1 || true
+    done
+
+    if [ ! -f /home/c-os/.c-os-password-set ]; then
+        printf '\nSet a password for the c-os desktop account.\n'
+        if ! passwd c-os; then
+            show_message "A password is required before starting the desktop. Run 'passwd c-os' and try again."
+            return 1
+        fi
+        touch /home/c-os/.c-os-password-set
+        chown c-os:c-os /home/c-os/.c-os-password-set
+    fi
+}
+
+run_sway() {
+    renderer=$1
+    if is_root; then
+        uid=$(id -u c-os)
+        if [ "$renderer" = software ]; then
+            command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway"
+        else
+            command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway"
+        fi
+        su -l c-os -s /bin/ash -c "$command"
+    elif [ "$renderer" = software ]; then
+        WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman \
+            LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 sway
+    else
+        unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE
+        WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3 sway
+    fi
+}
+
+start_desktop() {
+    if ! command -v sway >/dev/null 2>&1; then
+        show_message "The desktop packages will be installed from Alpine repositories. This needs a working network connection."
+        if ! install_packages $SWAY_PACKAGES; then
+            show_message "Could not install the Sway desktop. Check the network connection and Alpine repositories."
+            return 1
+        fi
+    fi
+
+    if ! prepare_user; then
+        return 1
+    fi
+
+    if is_root; then
+        rc-update add dbus default >/dev/null 2>&1 || true
+        rc-update add seatd default >/dev/null 2>&1 || true
+        rc-service dbus start >/dev/null 2>&1 || true
+        rc-service seatd start || {
+            show_message "seatd could not start. Check that the seatd package is installed."
+            return 1
+        }
+        uid=$(id -u c-os)
+        mkdir -p "/run/user/$uid"
+        chown c-os:c-os "/run/user/$uid"
+        chmod 0700 "/run/user/$uid"
+    else
+        doas rc-service dbus start >/dev/null 2>&1 || true
+        doas rc-service seatd start || return 1
+    fi
+
+    if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
+        run_sway software
+        return $?
+    fi
+    if run_sway auto; then
+        return 0
+    fi
+
+    show_message "Sway could not start with the automatic renderer; retrying with pixman software rendering."
+    run_sway software
+}
+
+configure_network() {
+    if is_root; then
+        rc-service networking restart || rc-service networking start
+        rc-service dhcpcd restart >/dev/null 2>&1 || true
+    else
+        doas rc-service networking restart || doas rc-service networking start
+        doas rc-service dhcpcd restart >/dev/null 2>&1 || true
+    fi
+    show_message "Wired DHCP was requested. Wi-Fi hardware may need a device-specific firmware package from the App Center."
+}
+
+run_system_setup() {
+    if ! command -v setup-alpine >/dev/null 2>&1; then
+        if ! install_packages alpine-conf; then
+            show_message "Could not install Alpine's setup tools. Check the network connection."
+            return 1
+        fi
+    fi
+    if is_root; then
+        setup-alpine
+    else
+        doas setup-alpine
+    fi
+}
+
+main() {
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+    while :; do
+        : > "$tmp/action"
+        if ! choose_action "$tmp/action"; then
+            return 0
+        fi
+        action=$(cat "$tmp/action")
+        case "$action" in
+            desktop) start_desktop ;;
+            apps)
+                install_dialog_if_needed && "$APP_CENTER" || \
+                    show_message "The App Center needs the dialog package and a working network connection."
+                ;;
+            network) configure_network ;;
+            setup) run_system_setup ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
+main "$@"

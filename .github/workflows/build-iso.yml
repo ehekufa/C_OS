@@ -325,3 +325,71 @@ jobs:
             c_os.iso
             c_os-x86_64.iso
             build/c_os-vectras.cvbi
+
+  build-alpine-iso:
+    name: Build Alpine Linux x86_64 ISO
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Docker is available for the Alpine build container
+        run: docker info --format 'Docker server {{.ServerVersion}}'
+
+      - name: Run Alpine Launcher and App Center unit tests
+        run: python3 -m unittest discover -s tests -p 'test_alpine_app_center.py' -v
+
+      - name: Build Alpine-based C_OS image in the official Alpine container (300 MB maximum)
+        id: build_alpine
+        run: make alpine-iso ALPINE_VERSION=3.24 ALPINE_BRANCH=3.24-stable
+
+      - name: Report and re-check the measured Alpine ISO size
+        id: size_check
+        shell: bash
+        run: |
+          iso=build/alpine-c-os-3.24/out/c_os-alpine.iso
+          bytes=$(stat --printf='%s' "$iso")
+          limit=300000000
+          printf 'Alpine ISO: %s bytes (limit %s bytes).\n' "$bytes" "$limit"
+          if (( bytes > limit )); then
+            echo "::error title=Alpine ISO exceeds size limit::$bytes > $limit bytes"
+            exit 1
+          fi
+          {
+            echo '## Alpine ISO size'
+            echo
+            echo "- File: $iso"
+            echo "- Measured size: **$bytes bytes**"
+            echo "- Maximum: **$limit bytes**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install QEMU for the boot smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+
+      - name: Boot the Alpine ISO for 20 seconds and capture screenshot/serial log
+        run: |
+          python3 tools/alpine/qemu_smoke.py \
+            --iso build/alpine-c-os-3.24/out/c_os-alpine.iso \
+            --output-dir build/alpine-c-os-3.24/qemu-smoke \
+            --seconds 20
+
+      - name: Upload Alpine Linux ISO
+        if: ${{ always() && steps.build_alpine.outcome == 'success' && steps.size_check.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: c_os-alpine-3.24-x86_64-iso
+          path: build/alpine-c-os-3.24/out/c_os-alpine.iso
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Alpine QEMU screenshot and serial log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c_os-alpine-3.24-qemu-smoke
+          path: build/alpine-c-os-3.24/qemu-smoke/
+          if-no-files-found: warn
+          retention-days: 30

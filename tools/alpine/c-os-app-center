@@ -1,0 +1,204 @@
+#!/bin/sh
+set -u
+
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+
+run_apk() {
+    if [ "$(id -u)" -eq 0 ]; then
+        apk "$@"
+    else
+        doas apk "$@"
+    fi
+}
+
+show_message() {
+    if command -v dialog >/dev/null 2>&1; then
+        dialog --title "C_OS App Center" --msgbox "$1" 10 76
+    else
+        printf '\n%s\n\n' "$1"
+        printf 'Press Enter to continue...'
+        IFS= read -r _ || true
+    fi
+}
+
+find_iso_repo() {
+    arch=$(apk --print-arch 2>/dev/null || printf '%s' x86_64)
+    for mount in /media/cdrom /run/media/cdrom /media/usb /run/media/usb; do
+        if [ -f "$mount/apks/$arch/APKINDEX.tar.gz" ]; then
+            printf '%s\n' "$mount/apks/$arch"
+            return 0
+        fi
+    done
+    return 1
+}
+
+install_packages() {
+    local_repo=$(find_iso_repo || true)
+    if [ -n "$local_repo" ]; then
+        repos_file=$(mktemp)
+        printf '%s\n' "$local_repo" > "$repos_file"
+        run_apk --repositories-file "$repos_file" add --no-progress "$@"
+        result=$?
+        rm -f "$repos_file"
+        return "$result"
+    fi
+    run_apk add --no-progress "$@"
+}
+
+ensure_dialog() {
+    command -v dialog >/dev/null 2>&1 && return 0
+    printf '%s\n' "Installing the App Center interface..."
+    if ! install_packages dialog; then
+        show_message "Could not install dialog. Check the network connection and try again."
+        return 1
+    fi
+}
+
+choose_packages() {
+    title=$1
+    description=$2
+    shift 2
+    : > "$tmp_dir/packages"
+    if ! dialog --title "$title" --separate-output \
+        --checklist "$description" 22 80 12 "$@" 2>"$tmp_dir/packages"; then
+        return 1
+    fi
+    return 0
+}
+
+install_selected() {
+    # The checklist values are fixed package IDs in this script, never free text.
+    set -- $(cat "$tmp_dir/packages")
+    if [ "$#" -eq 0 ]; then
+        show_message "No packages selected."
+        return 0
+    fi
+
+    local_repo=$(find_iso_repo || true)
+    if [ -n "$local_repo" ]; then
+        repos_file=$(mktemp)
+        printf '%s\n' "$local_repo" > "$repos_file"
+        if run_apk --repositories-file "$repos_file" add --no-progress "$@"; then
+            rm -f "$repos_file"
+            show_message "Installation complete from the boot repository. Start the applications from the Sway menu."
+            return 0
+        fi
+        rm -f "$repos_file"
+    fi
+
+    if ! run_apk update; then
+        show_message "Could not refresh Alpine repositories. Check the network connection."
+        return 1
+    fi
+    if run_apk add --no-progress "$@"; then
+        show_message "Installation complete. Start the applications from the Sway menu."
+        return 0
+    fi
+    show_message "Installation failed. Check repository availability and the package names."
+    return 1
+}
+
+main() {
+    ensure_dialog || return 1
+
+    while :; do
+        : > "$tmp_dir/category"
+        if ! dialog --title "C_OS App Center" \
+            --menu "Choose a category. Packages are downloaded and installed with Alpine apk." \
+            18 78 8 \
+            desktop "Wayland desktop components" \
+            internet "Web and email" \
+            messaging "Messengers and chat" \
+            video "Video and streaming" \
+            opengl "OpenGL renderer" \
+            graphics "Vulkan and GPU firmware" \
+            wifi "Wi-Fi tools and firmware" \
+            quit "Close" 2>"$tmp_dir/category"; then
+            return 0
+        fi
+
+        category=$(cat "$tmp_dir/category")
+        case "$category" in
+            desktop)
+                choose_packages "Wayland desktop" "Select Sway components to install:" \
+                    sway "Sway Wayland compositor" off \
+                    swaybg "Sway background utility" off \
+                    swayidle "Sway idle manager" off \
+                    swaylock "Sway screen locker" off \
+                    waybar "Wayland status bar" off \
+                    wofi "Wayland application menu" off \
+                    foot "Wayland terminal" off \
+                    xwayland "X11 compatibility for Wayland" off \
+                    seatd "Seat management daemon" off || continue
+                install_selected
+                ;;
+            internet)
+                choose_packages "Web and email" "Select applications to install:" \
+                    firefox "Firefox web browser" off \
+                    thunderbird "Thunderbird mail client" off || continue
+                install_selected
+                ;;
+            messaging)
+                choose_packages "Messengers and chat" "Select applications to install:" \
+                    telegram-desktop "Telegram Desktop" off \
+                    nheko "Matrix client" off \
+                    mumble "Voice chat" off \
+                    weechat "Terminal IRC client" off || continue
+                install_selected
+                ;;
+            video)
+                choose_packages "Video and streaming" "Select applications to install:" \
+                    obs-studio "OBS Studio" off || continue
+                install_selected
+                ;;
+            opengl)
+                choose_packages "OpenGL renderer" \
+                    "Select Mesa packages. Gallium includes llvmpipe software rendering; hardware performance depends on the GPU and firmware." \
+                    mesa-dri-gallium "Mesa Gallium drivers (Intel/AMD/Nouveau and llvmpipe)" off \
+                    mesa-egl "Mesa EGL" off \
+                    mesa-gl "OpenGL compatibility libraries" off \
+                    mesa-gles "OpenGL ES libraries" off \
+                    mesa-gbm "Generic Buffer Management for Wayland" off || continue
+                install_selected
+                ;;
+            graphics)
+                choose_packages "Vulkan and GPU firmware" \
+                    "Select packages matching your hardware. Firmware and vendor support vary by GPU; Nouveau is the open-source NVIDIA driver." \
+                    mesa-vulkan-ati "AMD Vulkan driver (RADV)" off \
+                    mesa-vulkan-intel "Intel Vulkan driver" off \
+                    mesa-vulkan-nouveau "Nouveau Vulkan driver" off \
+                    mesa-vulkan-virtio "Virtio Vulkan driver" off \
+                    mesa-vulkan-swrast "Software Vulkan (lavapipe)" off \
+                    vulkan-loader "Vulkan loader" off \
+                    vulkan-tools "Vulkan diagnostic tools" off \
+                    linux-firmware-amdgpu "AMD GPU firmware" off \
+                    linux-firmware-intel "Intel GPU firmware" off \
+                    linux-firmware-nvidia "NVIDIA GPU firmware" off || continue
+                install_selected
+                ;;
+            wifi)
+                choose_packages "Wi-Fi tools and firmware" \
+                    "Select your adapter's firmware. A wired connection is the safest way to bootstrap downloads." \
+                    iw "Wireless interface tools" off \
+                    wpa_supplicant "WPA/WPA2 network authentication" off \
+                    linux-firmware-intel "Intel Wi-Fi/GPU firmware" off \
+                    linux-firmware-realtek "Realtek firmware" off \
+                    linux-firmware-brcm "Broadcom firmware" off \
+                    linux-firmware-ath10k "Qualcomm Atheros ath10k firmware" off \
+                    linux-firmware-ath11k "Qualcomm Atheros ath11k firmware" off \
+                    linux-firmware-ath12k "Qualcomm Atheros ath12k firmware" off \
+                    linux-firmware-mediatek "MediaTek firmware" off || continue
+                install_selected
+                ;;
+            quit)
+                return 0
+                ;;
+            *)
+                continue
+                ;;
+        esac
+    done
+}
+
+main "$@"

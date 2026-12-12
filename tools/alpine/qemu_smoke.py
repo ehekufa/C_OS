@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Boot the generated Alpine ISO under QEMU and capture its display/serial output."""
+
+from __future__ import annotations
+
+import argparse
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def read_monitor_prompt(monitor: socket.socket, timeout: float = 8.0) -> bytes:
+    monitor.settimeout(timeout)
+    data = bytearray()
+    prompt = b"(qemu) "
+    while prompt not in data:
+        chunk = monitor.recv(4096)
+        if not chunk:
+            raise RuntimeError("QEMU monitor closed before returning a prompt")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def connect_monitor(
+    process: subprocess.Popen[bytes], socket_path: pathlib.Path, qemu_log: pathlib.Path
+) -> socket.socket:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"QEMU exited early with status {process.returncode}; see {qemu_log}"
+            )
+        monitor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            monitor.connect(str(socket_path))
+            read_monitor_prompt(monitor)
+            return monitor
+        except (FileNotFoundError, ConnectionRefusedError, TimeoutError):
+            monitor.close()
+            time.sleep(0.1)
+    raise RuntimeError(f"QEMU monitor did not become ready; see {qemu_log}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--iso", required=True, type=pathlib.Path)
+    parser.add_argument("--output-dir", required=True, type=pathlib.Path)
+    parser.add_argument("--seconds", type=int, default=20)
+    parser.add_argument("--qemu", default="qemu-system-x86_64")
+    args = parser.parse_args()
+
+    if not 15 <= args.seconds <= 20:
+        parser.error("--seconds must be between 15 and 20")
+    iso = args.iso.resolve()
+    if not iso.is_file() or iso.stat().st_size == 0:
+        parser.error(f"ISO is missing or empty: {iso}")
+    qemu = shutil.which(args.qemu)
+    if not qemu:
+        parser.error(f"QEMU executable not found: {args.qemu}")
+
+    output_dir = args.output_dir.resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    screenshot = output_dir / "screenshot.ppm"
+    serial_log = output_dir / "serial.log"
+    qemu_log = output_dir / "qemu.log"
+    for artifact in (screenshot, serial_log, qemu_log):
+        try:
+            artifact.unlink()
+        except FileNotFoundError:
+            pass
+
+    with tempfile.TemporaryDirectory(prefix="c-os-alpine-qemu-") as temp_dir:
+        monitor_path = pathlib.Path(temp_dir) / "monitor.sock"
+        command = [
+            qemu,
+            "-machine",
+            "pc",
+            "-accel",
+            "tcg",
+            "-m",
+            "2048",
+            "-smp",
+            "2",
+            "-vga",
+            "std",
+            "-cdrom",
+            str(iso),
+            "-boot",
+            "order=d",
+            "-display",
+            "vnc=127.0.0.1:99",
+            "-monitor",
+            f"unix:{monitor_path},server,nowait",
+            "-serial",
+            f"file:{serial_log}",
+            "-netdev",
+            "user,id=net0",
+            "-device",
+            "e1000,netdev=net0",
+            "-no-reboot",
+            "-no-shutdown",
+        ]
+        with qemu_log.open("wb") as log:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            monitor = None
+            try:
+                monitor = connect_monitor(process, monitor_path, qemu_log)
+                print(f"QEMU started; waiting {args.seconds} seconds for Linux boot.", flush=True)
+                time.sleep(args.seconds)
+                monitor.sendall(f"screendump {screenshot}\n".encode("utf-8"))
+                response = read_monitor_prompt(monitor)
+                if b"Wrote" not in response and not screenshot.exists():
+                    raise RuntimeError(
+                        "QEMU screendump failed: " + response.decode("utf-8", "replace")
+                    )
+                monitor.sendall(b"quit\n")
+                monitor.close()
+                monitor = None
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+            finally:
+                if monitor is not None:
+                    monitor.close()
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+
+    if not screenshot.is_file() or screenshot.stat().st_size < 100:
+        raise RuntimeError(f"QEMU did not create a valid screenshot: {screenshot}")
+    if screenshot.read_bytes()[:1] != b"P":
+        raise RuntimeError(f"Unexpected screenshot format: {screenshot}")
+    if not serial_log.is_file():
+        raise RuntimeError(f"QEMU did not create a serial log: {serial_log}")
+    serial = serial_log.read_bytes()
+    if b"Linux version" not in serial:
+        raise RuntimeError(
+            f"Linux kernel banner was not captured on serial; see {serial_log} and {qemu_log}"
+        )
+    if b"Kernel panic" in serial:
+        raise RuntimeError(f"Linux kernel panic detected; see {serial_log} and {qemu_log}")
+    if not any(
+        marker in serial
+        for marker in (b"Run /init as init process", b"Run /sbin/init as init process")
+    ):
+        raise RuntimeError(
+            f"Linux did not reach its init process within {args.seconds} seconds; "
+            f"see {serial_log} and {qemu_log}"
+        )
+
+    print(f"Screenshot: {screenshot}")
+    print(f"Serial log: {serial_log}")
+    print(f"QEMU log: {qemu_log}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, RuntimeError) as error:
+        print(f"QEMU smoke test failed: {error}", file=sys.stderr)
+        raise SystemExit(1)
