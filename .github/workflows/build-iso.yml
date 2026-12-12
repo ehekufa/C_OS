@@ -358,47 +358,21 @@ jobs:
             exit "$status"
           fi
 
-      - name: Emit the complete Alpine build log in diagnostic chunks
+      - name: Emit Alpine build log annotations (chunks 1-10)
         if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
-        shell: bash
-        run: |
-          python3 - "$RUNNER_TEMP/alpine-build.log" <<'PY'
-          from pathlib import Path
-          import sys
+        run: python3 tools/alpine/emit-build-log-annotations.py "$RUNNER_TEMP/alpine-build.log" --first-chunk 1 --count 10
 
-          log_path = Path(sys.argv[1])
-          if not log_path.is_file():
-              print("::error title=Alpine diagnostics missing::The saved build log was not found.")
-              raise SystemExit(0)
+      - name: Emit Alpine build log annotations (chunks 11-20)
+        if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
+        run: python3 tools/alpine/emit-build-log-annotations.py "$RUNNER_TEMP/alpine-build.log" --first-chunk 11 --count 10
 
-          text = log_path.read_bytes().decode("utf-8", errors="backslashreplace")
-          chunk_limit = 3500
-          chunks = []
-          current = ""
-          for line in text.splitlines(keepends=True):
-              while len(line) > chunk_limit:
-                  if current:
-                      chunks.append(current)
-                      current = ""
-                  chunks.append(line[:chunk_limit])
-                  line = line[chunk_limit:]
-              if current and len(current) + len(line) > chunk_limit:
-                  chunks.append(current)
-                  current = ""
-              current += line
-          if current:
-              chunks.append(current)
-          if not chunks:
-              chunks.append("[build log is empty]\n")
+      - name: Emit Alpine build log annotations (chunks 21-30)
+        if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
+        run: python3 tools/alpine/emit-build-log-annotations.py "$RUNNER_TEMP/alpine-build.log" --first-chunk 21 --count 10
 
-          def escape_command_data(value):
-              return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-
-          total = len(chunks)
-          for number, chunk in enumerate(chunks, 1):
-              message = escape_command_data(chunk)
-              print(f"::notice title=Alpine build log chunk {number}/{total}::{message}")
-          PY
+      - name: Emit Alpine build log annotations (chunks 31-40)
+        if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
+        run: python3 tools/alpine/emit-build-log-annotations.py "$RUNNER_TEMP/alpine-build.log" --first-chunk 31 --count 10
 
       - name: Report and re-check the measured Alpine ISO size
         id: size_check
