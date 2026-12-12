@@ -32,6 +32,28 @@ require_root() {
     [ "$(id -u)" -eq 0 ] || fail "this operation requires administrator privileges"
 }
 
+report_live_status() {
+    require_root
+    [ "$#" -ge 1 ] || fail "missing live graphics status"
+    status=$1
+    shift
+    case "$status" in
+        C_OS_KDE_DOWNLOAD_SCRIPT_STARTED|C_OS_KDE_DOWNLOAD_SESSION_READY|C_OS_GRAPHICS_ERROR=live_kde_root_helper_missing)
+            [ "$#" -eq 0 ] || fail "unexpected live status details"
+            ;;
+        C_OS_GRAPHICS_ERROR=KDE_download_progress_window_not_visible|C_OS_GRAPHICS_ERROR=KDE_download_failed)
+            [ "$#" -eq 1 ] || fail "expected one live status detail argument"
+            details=$(printf '%s' "$1" | tr -cd '[:print:]' | cut -c 1-1200)
+            [ -z "$details" ] || status="$status details=$details"
+            ;;
+        *)
+            fail "unrecognized live graphics status"
+            ;;
+    esac
+    [ -c /dev/ttyS0 ] || return 0
+    printf '%s\n' "$status" > /dev/ttyS0
+}
+
 has_global_ipv4() {
     ip -o -4 addr show scope global 2>/dev/null | grep -q .
 }
@@ -507,6 +529,11 @@ main() {
             [ "$#" -eq 1 ] || fail "unexpected live KDE arguments"
             prepare_live_kde
             ;;
+        --report-live-status)
+            [ "$#" -ge 2 ] || fail "expected a live status code"
+            shift
+            report_live_status "$@"
+            ;;
         --configure-network)
             [ "$#" -eq 1 ] || fail "unexpected network configuration arguments"
             configure_live_network
@@ -520,7 +547,7 @@ main() {
             reboot_after_install
             ;;
         *)
-            fail "use --preflight, --prepare-live-kde, --configure-network, --install FILE, or --reboot"
+            fail "use --preflight, --prepare-live-kde, --report-live-status CODE [DETAIL], --configure-network, --install FILE, or --reboot"
             ;;
     esac
 }

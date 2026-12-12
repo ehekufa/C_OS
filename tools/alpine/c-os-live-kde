@@ -10,8 +10,7 @@ UI_TMP=$(mktemp -d "${TMPDIR:-/tmp}/c-os-live-kde.XXXXXX") || exit 1
 trap 'rm -rf "$UI_TMP"' EXIT HUP INT TERM
 
 report_serial_status() {
-    [ -c /dev/ttyS0 ] || return 0
-    printf '%s\n' "$1" > /dev/ttyS0
+    doas "$ROOT_HELPER" --report-live-status "$@" >/dev/null 2>&1 || true
 }
 
 show_error() {
@@ -55,7 +54,7 @@ run_with_progress() {
 
     if ! wait_for_progress_window; then
         details=$(tail -n 8 "$log_file" 2>/dev/null | tr '\r\n' ' ' | cut -c 1-1200)
-        report_serial_status "C_OS_GRAPHICS_ERROR=KDE_download_progress_window_not_visible details=$details"
+        report_serial_status C_OS_GRAPHICS_ERROR=KDE_download_progress_window_not_visible "$details"
         kill "$command_pid" 2>/dev/null || true
         kill "$progress_pid" 2>/dev/null || true
         wait "$command_pid" 2>/dev/null || true
@@ -71,7 +70,7 @@ run_with_progress() {
     if [ "$command_status" -ne 0 ]; then
         details=$(tail -n 24 "$log_file" 2>/dev/null | tr '\r' '\n')
         serial_details=$(printf '%s' "$details" | tr '\r\n' ' ' | cut -c 1-1200)
-        report_serial_status "C_OS_GRAPHICS_ERROR=KDE_download_failed details=$serial_details"
+        report_serial_status C_OS_GRAPHICS_ERROR=KDE_download_failed "$serial_details"
         show_error "Не удалось загрузить KDE Plasma.\n\nПоследние сообщения:\n$details"
         return 1
     fi
@@ -80,7 +79,9 @@ run_with_progress() {
 }
 
 main() {
+    report_serial_status C_OS_KDE_DOWNLOAD_SCRIPT_STARTED
     if [ ! -x "$ROOT_HELPER" ]; then
+        report_serial_status C_OS_GRAPHICS_ERROR=live_kde_root_helper_missing
         show_error "Не найден системный компонент загрузки KDE. Перезагрузитесь с актуального C_OS ISO."
         return 1
     fi

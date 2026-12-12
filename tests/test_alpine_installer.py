@@ -54,7 +54,12 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn("zenity --progress --pulsate", live_loader)
         self.assertIn("swaymsg -t get_tree", live_loader)
         self.assertIn("C_OS_KDE_DOWNLOAD_SESSION_READY", live_loader)
+        self.assertIn("C_OS_KDE_DOWNLOAD_SCRIPT_STARTED", live_loader)
         self.assertIn("C_OS_GRAPHICS_ERROR=", live_loader)
+        self.assertIn('doas "$ROOT_HELPER" --report-live-status "$@"', live_loader)
+        self.assertIn("--report-live-status)", helper)
+        self.assertIn("C_OS_KDE_DOWNLOAD_SESSION_READY", helper)
+        self.assertIn("tr -cd '[:print:]'", helper)
         self.assertIn("swaymsg exit", live_loader)
         self.assertIn('Повторить загрузку', live_loader)
         self.assertIn('Открыть установщик', live_loader)
@@ -87,7 +92,8 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn("C_OS_KDE_DOWNLOAD_SESSION_READY", smoke)
         self.assertIn("C_OS_GRAPHICS_MISSING=", smoke)
         self.assertIn("C_OS_GRAPHICS_ERROR=", smoke)
-        self.assertIn("did not become visible in Sway", smoke)
+        self.assertIn("C_OS_KDE_DOWNLOAD_SCRIPT_STARTED", smoke)
+        self.assertIn("did not become visible", smoke)
 
     def test_launcher_offers_the_graphical_kde_install_before_legacy_setup(self):
         launcher = LAUNCHER.read_text()

@@ -206,9 +206,19 @@ def main() -> int:
             f"within {args.seconds} seconds; see {serial_log} and {qemu_log}"
         )
     if b"C_OS_KDE_DOWNLOAD_SESSION_READY" not in serial:
+        if b"C_OS_KDE_DOWNLOAD_SCRIPT_STARTED" in serial:
+            problem = (
+                "The KDE download UI script started, but its progress window "
+                "did not become visible"
+            )
+        else:
+            problem = "The live Sway session did not start the KDE download UI"
+        serial_tail = " | ".join(
+            line.decode("utf-8", "replace") for line in serial.splitlines()[-16:]
+        )
         raise RuntimeError(
-            f"The graphical KDE download session did not become visible in Sway "
-            f"within {args.seconds} seconds; see {serial_log} and {qemu_log}"
+            f"{problem} within {args.seconds} seconds. Recent guest serial output: "
+            f"{serial_tail}; see {serial_log} and {qemu_log}"
         )
 
     print(f"Screenshot: {screenshot}")
