@@ -333,7 +333,7 @@ jobs:
   build-alpine-iso:
     name: Build Alpine Linux x86_64 ISO
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -341,8 +341,8 @@ jobs:
       - name: Verify Docker is available for the Alpine build container
         run: docker info --format 'Docker server {{.ServerVersion}}'
 
-      - name: Run Alpine Launcher and App Center unit tests
-        run: python3 -m unittest discover -s tests -p 'test_alpine_app_center.py' -v
+      - name: Run Alpine helper unit tests
+        run: python3 -m unittest discover -s tests -p 'test_alpine_*.py' -v
 
       - name: Build Alpine-based C_OS image in the official Alpine container (300 MB maximum)
         id: build_alpine
@@ -354,7 +354,7 @@ jobs:
             :
           else
             status=$?
-            echo "::error title=Alpine build failed::Exit $status; the complete saved log follows in diagnostic chunks."
+            echo "::error title=Alpine build failed::Exit $status; annotated chunks and a complete build-log artifact follow."
             exit "$status"
           fi
 
@@ -373,6 +373,19 @@ jobs:
       - name: Emit Alpine build log annotations (chunks 31-40)
         if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
         run: python3 tools/alpine/emit-build-log-annotations.py "$RUNNER_TEMP/alpine-build.log" --first-chunk 31 --count 10
+
+      - name: Emit final Alpine build log chunks
+        if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
+        run: python3 tools/alpine/emit-build-log-annotations.py "$RUNNER_TEMP/alpine-build.log" --last-chunks 10
+
+      - name: Upload complete Alpine build log
+        if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: c_os-alpine-build-log
+          path: ${{ runner.temp }}/alpine-build.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Report and re-check the measured Alpine ISO size
         id: size_check

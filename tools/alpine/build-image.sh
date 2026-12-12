@@ -115,6 +115,38 @@ export PACKAGER="C_OS image builder <$key_name>"
 export PACKAGER_PRIVKEY=$key_path
 export PACKAGER_PUBKEY=$key_path.pub
 
+# Alpine's stock LTS modloop contains thousands of unrelated modules and
+# exceeds the complete ISO budget by itself. Build a compact package from
+# Alpine's virt baseline, adding common Intel/AMD/Nouveau graphics, Ethernet,
+# and Wi-Fi modules needed by a bare-metal desktop.
+kernel_aport_dir=$APORTS_DIR/main/linux-lts
+python3 "$ROOT_DIR/tools/alpine/prepare-kernel-config.py" \
+    --base "$kernel_aport_dir/virt.x86_64.config" \
+    --reference "$kernel_aport_dir/lts.x86_64.config" \
+    --output "$kernel_aport_dir/cos.x86_64.config"
+(
+    cd "$kernel_aport_dir"
+    FLAVOR=cos abuild -F checksum
+    FLAVOR=cos abuild -F -r
+)
+
+kernel_apk=$(find "$HOME/packages" -type f \
+    -name 'linux-cos-[0-9]*.apk' -print | sort | tail -n 1)
+[ -n "$kernel_apk" ] && [ -f "$kernel_apk" ] || {
+    echo "error: Alpine did not build the compact linux-cos package" >&2
+    exit 1
+}
+kernel_repository=$BUILD_ROOT/cos-kernel-repository
+mkdir -p "$kernel_repository"
+rm -f "$kernel_repository"/*.apk "$kernel_repository"/APKINDEX.tar.gz
+cp "$kernel_apk" "$kernel_repository/"
+apk index \
+    --description "C_OS compact Alpine kernel" \
+    --index "$kernel_repository/APKINDEX.tar.gz" \
+    --output "$kernel_repository/APKINDEX.tar.gz" \
+    "$kernel_repository"/*.apk
+abuild-sign "$kernel_repository/APKINDEX.tar.gz"
+
 (
     cd "$ROOT_DIR"
     "$APORTS_DIR/scripts/mkimage.sh" \
@@ -123,6 +155,7 @@ export PACKAGER_PUBKEY=$key_path.pub
         --tag "$ALPINE_VERSION" \
         --outdir "$OUT_DIR" \
         --workdir "$WORK_DIR" \
+        --repository "file://$kernel_repository" \
         --repository "$repo_base/main" \
         --repository "$repo_base/community"
 )

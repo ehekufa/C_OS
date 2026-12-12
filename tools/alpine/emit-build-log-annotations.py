@@ -25,9 +25,10 @@ def main() -> int:
     parser.add_argument("log_file", type=Path)
     parser.add_argument("--first-chunk", type=int, default=1)
     parser.add_argument("--count", type=int, default=10)
+    parser.add_argument("--last-chunks", type=int, default=0, help="emit only the final N chunks")
     args = parser.parse_args()
-    if args.first_chunk < 1 or args.count < 1:
-        parser.error("--first-chunk and --count must be positive integers")
+    if args.first_chunk < 1 or args.count < 1 or args.last_chunks < 0:
+        parser.error("--first-chunk and --count must be positive, and --last-chunks cannot be negative")
 
     if not args.log_file.is_file():
         if args.first_chunk == 1:
@@ -36,8 +37,12 @@ def main() -> int:
 
     text = args.log_file.read_bytes().decode("utf-8", errors="backslashreplace")
     chunks = chunk_log(text)
-    first = args.first_chunk - 1
-    end = min(first + args.count, len(chunks))
+    if args.last_chunks:
+        first = max(0, len(chunks) - args.last_chunks)
+        end = len(chunks)
+    else:
+        first = args.first_chunk - 1
+        end = min(first + args.count, len(chunks))
     for index in range(first, end):
         message = escape_command_data(chunks[index])
         print(f"::notice title=Alpine build log chunk {index + 1}/{len(chunks)}::{message}")

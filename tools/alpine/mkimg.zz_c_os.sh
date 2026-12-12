@@ -1,6 +1,9 @@
 # Custom Alpine mkimage profile for the C_OS live system.
 profile_c_os() {
 	profile_base
+	# The builder creates this compact flavor from Alpine's virt config plus
+	# common desktop GPU and network drivers.
+	kernel_flavors="cos"
 	title="C_OS Linux"
 	desc="Alpine Linux x86_64 with a Wayland/Sway desktop and C_OS launch tools."
 	profile_abbrev="cos"
