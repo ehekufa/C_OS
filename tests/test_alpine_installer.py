@@ -93,6 +93,7 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         smoke = (ROOT / "tools/alpine/qemu_smoke.py").read_text()
 
         self.assertIn("C_OS_KDE_DOWNLOAD_SESSION_READY", smoke)
+        self.assertIn('"virtio"', smoke)
         self.assertIn("C_OS_GRAPHICS_MISSING=", smoke)
         self.assertIn("C_OS_GRAPHICS_ERROR=", smoke)
         self.assertIn("C_OS_KDE_DOWNLOAD_SCRIPT_STARTED", smoke)

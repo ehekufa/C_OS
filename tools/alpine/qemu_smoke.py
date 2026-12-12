@@ -86,7 +86,7 @@ def main() -> int:
             "-smp",
             "2",
             "-vga",
-            "std",
+            "virtio",
             "-cdrom",
             str(iso),
             "-boot",
