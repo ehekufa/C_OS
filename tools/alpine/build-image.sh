@@ -76,6 +76,17 @@ fi
 install -m 0644 "$ROOT_DIR/tools/alpine/mkimg.zz_c_os.sh" \
     "$APORTS_DIR/scripts/mkimg.zz_c_os.sh"
 
+# apk-tools 3 maps --no-chown to --usermode and rejects it as root. The
+# container build owns APKROOT, so let apk create a normal root-owned database.
+mkimage_script=$APORTS_DIR/scripts/mkimage.sh
+mkimage_initdb='apk --arch "$ARCH" --root "$APKROOT" add --initdb --no-chown'
+if [ "$(grep -F -c "$mkimage_initdb" "$mkimage_script")" -ne 1 ]; then
+    echo "error: expected mkimage.sh APKROOT initialization command was not found" >&2
+    exit 1
+fi
+sed -i '/apk --arch "\$ARCH" --root "\$APKROOT" add --initdb/s/ --no-chown$//' \
+    "$mkimage_script"
+
 key_name=cos-builder@example.invalid
 key_path=$(find "$HOME/.abuild" -maxdepth 1 -type f \
     -name "$key_name-*.rsa" -print | sort | tail -n 1)

@@ -372,7 +372,7 @@ jobs:
               raise SystemExit(0)
 
           text = log_path.read_bytes().decode("utf-8", errors="backslashreplace")
-          chunk_limit = 12000
+          chunk_limit = 3500
           chunks = []
           current = ""
           for line in text.splitlines(keepends=True):
