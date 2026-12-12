@@ -19,7 +19,7 @@ make alpine-iso
 make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000 C_OS_KERNEL_JOBS=2
 ```
 
-Скрипт `tools/alpine/build-image.sh` проверяет репозитории, разрешает набор optional-пакетов App Center через `apk --simulate`, скачивает ветку `aports`, формирует compact kernel config и собирает локальный `linux-cos` APK. Для сборки используется `C_OS_KERNEL_JOBS=2`: Alpine `abuild` переводит `JOBS` в `MAKEFLAGS`, `SAMUFLAGS` и уровни параллелизма прочих build tools. Это ускоряет компиляцию относительно serial build, сохраняя ограниченный пик памяти. `USE_CCACHE=1` использует отдельный кэш компилятора; GitHub Actions сохраняет его между запусками (до 1 GiB). Первая холодная сборка кэш ещё не использует и всё ещё является самым медленным запуском.
+Скрипт `tools/alpine/build-image.sh` проверяет репозитории, разрешает набор optional-пакетов App Center через `apk --simulate`, скачивает ветку `aports`, формирует compact kernel config и собирает локальный `linux-cos` APK. Для сборки используется `C_OS_KERNEL_JOBS=2`: Alpine `abuild` переводит `JOBS` в `MAKEFLAGS`, `SAMUFLAGS` и уровни параллелизма прочих build tools. Это ускоряет компиляцию относительно serial build, сохраняя ограниченный пик памяти. `USE_CCACHE=1` использует отдельный кэш компилятора; GitHub Actions сохраняет его между запусками (до 2 GiB); кэш восстанавливается и при изменениях конфигурации ядра, поскольку `ccache` сам проверяет компилятор, параметры и исходники. Первая холодная сборка кэш ещё не использует и всё ещё является самым медленным запуском.
 
 ISO по умолчанию: `build/alpine-c-os-3.25/out/c_os-alpine.iso`.
 

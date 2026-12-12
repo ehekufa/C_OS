@@ -73,7 +73,7 @@ apk --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
 HOME=$BUILD_ROOT/home
 export HOME
 mkdir -p "$HOME/.abuild" "$HOME/.ccache"
-ccache --set-config=max_size=1G
+ccache --set-config=max_size=2G
 ccache --set-config=compression=true
 
 if [ ! -d "$APORTS_DIR/.git" ]; then

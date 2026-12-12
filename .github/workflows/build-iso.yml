@@ -20,11 +20,16 @@ on:
 permissions:
   contents: read
 
+# Push and pull_request events for the same commit should not compile the ISO twice.
+concurrency:
+  group: alpine-iso-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   build-linux-iso:
     name: Build Alpine Linux x86_64 ISO
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,8 +43,9 @@ jobs:
         with:
           path: build/alpine-c-os-3.25/home/.ccache
           key: alpine-3.25-ccache-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/prepare-kernel-config.py') }}-${{ github.sha }}
+          # ccache validates compiler, command-line, and source, so reuse is safe across config changes.
           restore-keys: |
-            alpine-3.25-ccache-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/prepare-kernel-config.py') }}-
+            alpine-3.25-ccache-${{ runner.os }}-
 
       - name: Initialize kernel compiler cache directory
         run: mkdir -p build/alpine-c-os-3.25/home/.ccache
@@ -49,6 +55,7 @@ jobs:
 
       - name: Build Alpine-based C_OS image (300 MB maximum)
         id: build_alpine
+        timeout-minutes: 30
         shell: bash
         run: |
           set -o pipefail

@@ -40,7 +40,7 @@ make alpine-test
 make alpine-iso
 ```
 
-Параметры по умолчанию: `ALPINE_VERSION=3.25`, `ALPINE_BRANCH=3.25-stable`, `ISO_MAX_BYTES=300000000`, `C_OS_KERNEL_JOBS=2`. GitHub Actions сохраняет до 1 GiB `ccache` между сборками; первая холодная kernel build не использует готовый кэш и может занять дольше.
+Параметры по умолчанию: `ALPINE_VERSION=3.25`, `ALPINE_BRANCH=3.25-stable`, `ISO_MAX_BYTES=300000000`, `C_OS_KERNEL_JOBS=2`. GitHub Actions сохраняет до 2 GiB `ccache` между сборками; первая холодная kernel build не использует готовый кэш и может занять дольше.
 
 ```sh
 make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000 C_OS_KERNEL_JOBS=2
