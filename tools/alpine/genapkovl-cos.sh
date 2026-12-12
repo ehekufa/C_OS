@@ -18,6 +18,7 @@ mkdir -p \
     "$tmp/etc/apk" \
     "$tmp/etc/network" \
     "$tmp/etc/sway" \
+    "$tmp/etc/init.d" \
     "$tmp/etc/runlevels" \
     "$tmp/root" \
     "$tmp/usr/local/bin" \
@@ -95,6 +96,42 @@ Terminal=false
 Categories=System;Settings;
 EOF
 
+# Emit a machine-readable DHCP result on serial when a serial console is
+# present. The QEMU smoke test uses this to verify the live network stack.
+cat > "$tmp/etc/init.d/c-os-network-status" <<'EOF'
+#!/sbin/openrc-run
+description="Report C_OS guest IPv4 status"
+
+depend() {
+    after networking
+}
+
+start() {
+    local addresses attempts
+    attempts=0
+    addresses=
+    while [ "$attempts" -lt 8 ]; do
+        addresses=$(ip -o -4 addr show scope global 2>/dev/null | \
+            awk '{printf "%s=%s ", $2, $4}' || true)
+        [ -n "$addresses" ] && break
+        attempts=$((attempts + 1))
+        sleep 1
+    done
+
+    if [ -n "$addresses" ]; then
+        status="C_OS_NETWORK_IPV4=$addresses"
+    else
+        status="C_OS_NETWORK_NO_IPV4"
+    fi
+    if [ -c /dev/ttyS0 ]; then
+        printf '%s\n' "$status" > /dev/ttyS0
+    fi
+    ebegin "$status"
+    eend 0
+}
+EOF
+chmod 0755 "$tmp/etc/init.d/c-os-network-status"
+
 cat > "$tmp/etc/doas.conf" <<'EOF'
 permit persist :wheel
 EOF
@@ -109,6 +146,7 @@ for service in hwclock modules sysctl hostname bootmisc syslog; do
     rc_add "$service" boot
 done
 rc_add networking default
+rc_add c-os-network-status default
 for service in mount-ro killprocs savecache; do
     rc_add "$service" shutdown
 done

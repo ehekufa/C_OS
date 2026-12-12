@@ -153,6 +153,14 @@ def main() -> int:
         )
     if b"Kernel panic" in serial:
         raise RuntimeError(f"Linux kernel panic detected; see {serial_log} and {qemu_log}")
+    if b"C_OS_NETWORK_NO_IPV4" in serial:
+        raise RuntimeError(
+            f"QEMU guest booted but did not receive a DHCP IPv4 address; see {serial_log}"
+        )
+    if b"C_OS_NETWORK_IPV4=" not in serial:
+        raise RuntimeError(
+            f"C_OS DHCP status was not reported on serial; see {serial_log} and {qemu_log}"
+        )
     if not any(
         marker in serial
         for marker in (b"Run /init as init process", b"Run /sbin/init as init process")

@@ -26,6 +26,14 @@ class AlpineNetworkingTests(unittest.TestCase):
         self.assertIn("auto eth0", overlay)
         self.assertIn("iface eth0 inet dhcp", overlay)
         self.assertIn("rc_add networking default", overlay)
+        self.assertIn("rc_add c-os-network-status default", overlay)
+        self.assertIn("C_OS_NETWORK_IPV4=", overlay)
+
+    def test_qemu_smoke_requires_the_guest_to_receive_a_dhcp_lease(self):
+        smoke_test = (ROOT / "tools/alpine/qemu_smoke.py").read_text()
+
+        self.assertIn("C_OS_NETWORK_NO_IPV4", smoke_test)
+        self.assertIn("C_OS_NETWORK_IPV4=", smoke_test)
 
     def test_launcher_reports_whether_dhcp_really_assigned_an_address(self):
         launcher = (ROOT / "tools/alpine/c-os-launcher").read_text()
