@@ -141,7 +141,7 @@ main() {
                 ;;
             messaging)
                 choose_packages "Messengers and chat" "Select applications to install:" \
-                    telegram-desktop "Telegram Desktop" off \
+                    dino "Jabber/XMPP client" off \
                     nheko "Matrix client" off \
                     mumble "Voice chat" off \
                     weechat "Terminal IRC client" off || continue

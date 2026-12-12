@@ -354,13 +354,51 @@ jobs:
             :
           else
             status=$?
-            diagnostics="$(tail -n 20 "$log" | paste -sd ' ' -)"
-            diagnostics="${diagnostics//%/%25}"
-            diagnostics="${diagnostics//$'\r'/%0D}"
-            diagnostics="${diagnostics//$'\n'/%0A}"
-            echo "::error title=Alpine build failed::Exit $status; $diagnostics"
+            echo "::error title=Alpine build failed::Exit $status; the complete saved log follows in diagnostic chunks."
             exit "$status"
           fi
+
+      - name: Emit the complete Alpine build log in diagnostic chunks
+        if: ${{ always() && steps.build_alpine.outcome == 'failure' }}
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/alpine-build.log" <<'PY'
+          from pathlib import Path
+          import sys
+
+          log_path = Path(sys.argv[1])
+          if not log_path.is_file():
+              print("::error title=Alpine diagnostics missing::The saved build log was not found.")
+              raise SystemExit(0)
+
+          text = log_path.read_bytes().decode("utf-8", errors="backslashreplace")
+          chunk_limit = 12000
+          chunks = []
+          current = ""
+          for line in text.splitlines(keepends=True):
+              while len(line) > chunk_limit:
+                  if current:
+                      chunks.append(current)
+                      current = ""
+                  chunks.append(line[:chunk_limit])
+                  line = line[chunk_limit:]
+              if current and len(current) + len(line) > chunk_limit:
+                  chunks.append(current)
+                  current = ""
+              current += line
+          if current:
+              chunks.append(current)
+          if not chunks:
+              chunks.append("[build log is empty]\n")
+
+          def escape_command_data(value):
+              return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          total = len(chunks)
+          for number, chunk in enumerate(chunks, 1):
+              message = escape_command_data(chunk)
+              print(f"::notice title=Alpine build log chunk {number}/{total}::{message}")
+          PY
 
       - name: Report and re-check the measured Alpine ISO size
         id: size_check

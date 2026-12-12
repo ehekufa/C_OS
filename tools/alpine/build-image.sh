@@ -52,7 +52,7 @@ apk --repositories-file "$APK_REPOSITORIES" add --no-cache \
 # Resolve the packages exposed by App Center against the real selected
 # repositories without installing the large desktop/video/GPU catalog.
 apk --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
-    firefox thunderbird obs-studio telegram-desktop nheko mumble weechat \
+    firefox thunderbird obs-studio dino nheko mumble weechat \
     mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm \
     mesa-vulkan-swrast mesa-vulkan-ati mesa-vulkan-intel \
     mesa-vulkan-nouveau mesa-vulkan-virtio vulkan-loader vulkan-tools \

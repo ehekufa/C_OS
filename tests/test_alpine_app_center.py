@@ -10,7 +10,7 @@ APP_CENTER = REPO_ROOT / "tools" / "alpine" / "c-os-app-center"
 
 
 class AlpineAppCenterTests(unittest.TestCase):
-    def test_selected_messenger_is_installed_with_apk(self):
+    def test_four_messenger_choices_are_installed_with_apk(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp = pathlib.Path(temp_dir)
             bin_dir = temp / "bin"
@@ -28,7 +28,7 @@ class AlpineAppCenterTests(unittest.TestCase):
                 "    if [ \"$n\" -eq 1 ]; then printf '%s\\n' messaging >&2; "
                 "else printf '%s\\n' quit >&2; fi\n"
                 "    ;;\n"
-                "  *\" --checklist \"*) printf '%s\\n' telegram-desktop >&2 ;;\n"
+                "  *\" --checklist \"*) printf '%s\\n' dino nheko mumble weechat >&2 ;;\n"
                 "  *\" --msgbox \"*) : ;;\n"
                 "esac\n"
                 "exit 0\n",
@@ -74,8 +74,11 @@ class AlpineAppCenterTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             calls = apk_log.read_text(encoding="utf-8").splitlines()
             self.assertIn("update", calls)
-            self.assertIn("add --no-progress telegram-desktop", calls)
-            self.assertNotIn("steam", " ".join(calls))
+            self.assertIn("add --no-progress dino nheko mumble weechat", calls)
+            app_center = APP_CENTER.read_text(encoding="utf-8")
+            self.assertNotIn("telegram-desktop", app_center)
+            for package in ("dino", "nheko", "mumble", "weechat"):
+                self.assertIn(package, app_center)
 
     def test_launcher_retries_sway_with_software_renderer(self):
         launcher = REPO_ROOT / "tools" / "alpine" / "c-os-launcher"
