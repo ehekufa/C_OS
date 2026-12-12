@@ -1,4 +1,20 @@
 #!/bin/sh
 # Download KDE into the diskless live session, then keep a recovery shell.
+PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
+
+missing_graphics=
+for app in zenity sway; do
+    command -v "$app" >/dev/null 2>&1 || \
+        missing_graphics="${missing_graphics}${missing_graphics:+,}$app"
+done
+if [ -c /dev/ttyS0 ]; then
+    if [ -n "$missing_graphics" ]; then
+        printf 'C_OS_GRAPHICS_MISSING=%s PATH=%s\n' "$missing_graphics" "$PATH" > /dev/ttyS0
+    else
+        printf '%s\n' C_OS_GRAPHICS_READY > /dev/ttyS0
+    fi
+fi
+
 /usr/local/bin/c-os-launcher --live-desktop
 exec /bin/ash -l

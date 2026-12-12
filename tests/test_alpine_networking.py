@@ -34,6 +34,8 @@ class AlpineNetworkingTests(unittest.TestCase):
 
         self.assertIn("C_OS_NETWORK_NO_IPV4", smoke_test)
         self.assertIn("C_OS_NETWORK_IPV4=", smoke_test)
+        self.assertIn("C_OS_GRAPHICS_MISSING=", smoke_test)
+        self.assertIn("C_OS_GRAPHICS_READY", smoke_test)
 
     def test_local_apk_repository_root_does_not_duplicate_the_architecture(self):
         for relative_path in (

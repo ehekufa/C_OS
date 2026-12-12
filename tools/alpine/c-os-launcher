@@ -1,6 +1,10 @@
 #!/bin/sh
 set -u
 
+# BusyBox init/getty may start this script without the login-shell PATH.
+PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
+
 APP_CENTER=/usr/local/bin/c-os-app-center
 APP_INSTALLER=/usr/local/bin/c-os-installer
 ROOT_HELPER=/usr/local/sbin/c-os-install-root
@@ -276,8 +280,11 @@ EOF
 start_live_kde_desktop() {
     live_kde_marker=/run/c-os-live-kde-ready
 
-    if ! command -v zenity >/dev/null 2>&1 || ! command -v sway >/dev/null 2>&1; then
-        show_message "The compact ISO is missing its graphical KDE download session. Use an up-to-date C_OS ISO."
+    missing_graphics=
+    command -v zenity >/dev/null 2>&1 || missing_graphics="$missing_graphics zenity"
+    command -v sway >/dev/null 2>&1 || missing_graphics="$missing_graphics sway"
+    if [ -n "$missing_graphics" ]; then
+        show_message "Не найдены графические компоненты:$missing_graphics. PATH=$PATH. Перезагрузитесь с последним ISO C_OS."
         return 1
     fi
     if ! prepare_live_installer_user; then

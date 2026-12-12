@@ -39,7 +39,13 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         live_loader = (ROOT / "tools/alpine/c-os-live-kde").read_text()
         helper = ROOT_HELPER.read_text()
         launcher = LAUNCHER.read_text()
+        live_session = (ROOT / "tools/alpine/c-os-live-session").read_text()
 
+        self.assertIn('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', launcher)
+        self.assertIn('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', live_session)
+        self.assertIn("missing_graphics", launcher)
+        self.assertIn("C_OS_GRAPHICS_MISSING=", live_session)
+        self.assertIn("C_OS_GRAPHICS_READY", live_session)
         self.assertIn('doas "$ROOT_HELPER" --prepare-live-kde', live_loader)
         self.assertIn("zenity --progress --pulsate", live_loader)
         self.assertIn("swaymsg exit", live_loader)

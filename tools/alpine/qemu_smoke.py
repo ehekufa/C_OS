@@ -169,6 +169,19 @@ def main() -> int:
             f"Linux did not reach its init process within {args.seconds} seconds; "
             f"see {serial_log} and {qemu_log}"
         )
+    if b"C_OS_GRAPHICS_MISSING=" in serial:
+        missing = next(
+            line for line in serial.splitlines() if b"C_OS_GRAPHICS_MISSING=" in line
+        )
+        raise RuntimeError(
+            f"The live ISO is missing graphical bootstrap commands: "
+            f"{missing.decode('utf-8', 'replace')}; see {serial_log}"
+        )
+    if b"C_OS_GRAPHICS_READY" not in serial:
+        raise RuntimeError(
+            f"The live session did not report its graphical bootstrap commands "
+            f"within {args.seconds} seconds; see {serial_log} and {qemu_log}"
+        )
 
     print(f"Screenshot: {screenshot}")
     print(f"Serial log: {serial_log}")
