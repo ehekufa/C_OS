@@ -190,7 +190,7 @@ prepare_live_installer_user() {
     id "$LIVE_INSTALL_USER" >/dev/null 2>&1 || \
         adduser -D -h "/home/$LIVE_INSTALL_USER" -s /bin/ash "$LIVE_INSTALL_USER" || return 1
     mkdir -p /home "/home/$LIVE_INSTALL_USER" || return 1
-    chmod 0755 /home || return 1
+    chmod 0755 / /bin /bin/ash /bin/busybox /usr /usr/bin /usr/local /usr/local/bin /home || return 1
     chown "$LIVE_INSTALL_USER:$LIVE_INSTALL_USER" "/home/$LIVE_INSTALL_USER" || return 1
     chmod 0700 "/home/$LIVE_INSTALL_USER" || return 1
     for group in seat video input audio; do
