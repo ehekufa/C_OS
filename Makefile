@@ -1,0 +1,42 @@
+# C_OS Linux build helpers. The bootable system is Alpine Linux x86_64.
+.DEFAULT_GOAL := help
+
+ALPINE_VERSION ?= 3.25
+ALPINE_BRANCH ?= $(ALPINE_VERSION)-stable
+ISO_MAX_BYTES ?= 300000000
+PYTHON ?= python3
+
+.PHONY: help alpine-test test alpine-iso
+
+help:
+	@printf '%s\n' \
+	  'C_OS Linux — Alpine x86_64' \
+	  '  make alpine-test  Run Alpine helper tests and syntax checks' \
+	  '  make alpine-iso   Build the bootable Alpine ISO (requires Alpine root or Docker)' \
+	  '' \
+	  'Variables: ALPINE_VERSION=$(ALPINE_VERSION) ALPINE_BRANCH=$(ALPINE_BRANCH) ISO_MAX_BYTES=$(ISO_MAX_BYTES)'
+
+alpine-test:
+	$(PYTHON) -m unittest discover -s tests -p 'test_alpine_*.py' -v
+	$(PYTHON) -m py_compile \
+		tools/alpine/prepare-kernel-config.py \
+		tools/alpine/emit-build-log-annotations.py \
+		tools/alpine/qemu_smoke.py
+	sh -n \
+		tools/alpine/build-image.sh \
+		tools/alpine/c-os-app-center \
+		tools/alpine/c-os-install-root \
+		tools/alpine/c-os-installer \
+		tools/alpine/c-os-live-session \
+		tools/alpine/c-os-live-kde \
+		tools/alpine/c-os-launcher \
+		tools/alpine/genapkovl-cos.sh \
+		tools/alpine/mkimg.zz_c_os.sh
+
+test: alpine-test
+
+alpine-iso:
+	ALPINE_VERSION='$(ALPINE_VERSION)' \
+	ALPINE_BRANCH='$(ALPINE_BRANCH)' \
+	ISO_MAX_BYTES='$(ISO_MAX_BYTES)' \
+	./tools/alpine/build-image.sh

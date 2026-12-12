@@ -1,0 +1,482 @@
+#!/bin/sh
+set -u
+
+# BusyBox init/getty may start this script without the login-shell PATH.
+PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
+
+APP_CENTER=/usr/local/bin/c-os-app-center
+APP_INSTALLER=/usr/local/bin/c-os-installer
+ROOT_HELPER=/usr/local/sbin/c-os-install-root
+LIVE_INSTALL_USER=c-os-live
+SWAY_PACKAGES="sway swaybg swayidle swaylock seatd seatd-openrc dbus dbus-openrc foot wofi waybar xwayland mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm mesa-vulkan-swrast vulkan-loader doas dialog zenity"
+
+is_root() {
+    [ "$(id -u)" -eq 0 ]
+}
+
+run_apk() {
+    if is_root; then
+        apk "$@"
+    else
+        doas apk "$@"
+    fi
+}
+
+install_dialog_if_needed() {
+    command -v dialog >/dev/null 2>&1 && return 0
+    printf '%s\n' "Installing the C_OS text interface from Alpine repositories..."
+    install_packages dialog || return 1
+}
+
+show_message() {
+    if command -v dialog >/dev/null 2>&1; then
+        dialog --title "C_OS Launcher" --msgbox "$1" 10 74
+    else
+        printf '\n%s\n\n' "$1"
+        printf 'Press Enter to continue...'
+        IFS= read -r _ || true
+    fi
+}
+
+choose_action() {
+    if command -v dialog >/dev/null 2>&1; then
+        dialog --title "C_OS Launcher" \
+            --menu "Choose how to start C_OS." \
+            20 80 8 \
+            install "Install C_OS with KDE (graphical installer)" \
+            desktop "Try the Wayland/Sway live desktop" \
+            apps "Open the live C_OS App Center" \
+            network "Configure networking" \
+            setup "Advanced Alpine setup (text)" \
+            shell "Return to the shell" 2>"$1"
+        return $?
+    fi
+
+    printf '\nC_OS Launcher\n'
+    printf '  1) Install C_OS with KDE (graphical installer)\n'
+    printf '  2) Try the Wayland/Sway live desktop\n'
+    printf '  3) Open the live C_OS App Center\n'
+    printf '  4) Configure networking\n'
+    printf '  5) Advanced Alpine setup (text)\n'
+    printf '  0) Return to the shell\n'
+    printf 'Choose: '
+    IFS= read -r choice || return 1
+    case "$choice" in
+        1) printf '%s\n' install > "$1" ;;
+        2) printf '%s\n' desktop > "$1" ;;
+        3) printf '%s\n' apps > "$1" ;;
+        4) printf '%s\n' network > "$1" ;;
+        5) printf '%s\n' setup > "$1" ;;
+        *) printf '%s\n' shell > "$1" ;;
+    esac
+}
+
+find_iso_repo() {
+    arch=$(apk --print-arch 2>/dev/null || printf '%s' x86_64)
+    for mount in /media/cdrom /run/media/cdrom /media/usb /run/media/usb; do
+        if [ -f "$mount/apks/$arch/APKINDEX.tar.gz" ]; then
+            # apk appends the architecture subdirectory to local repository roots.
+            printf '%s\n' "$mount/apks"
+            return 0
+        fi
+    done
+    return 1
+}
+
+install_packages() {
+    local_repo=$(find_iso_repo || true)
+    if [ -n "$local_repo" ]; then
+        repos_file=$(mktemp)
+        printf '%s\n' "$local_repo" > "$repos_file"
+        if run_apk --repositories-file "$repos_file" add --no-progress "$@"; then
+            rm -f "$repos_file"
+            return 0
+        fi
+        rm -f "$repos_file"
+    fi
+
+    # Some optional packages may not be bundled on the boot medium; fall back
+    # to the configured online Alpine repositories when available.
+    run_apk update || return 1
+    run_apk add --no-progress "$@"
+}
+
+prepare_user() {
+    if ! is_root; then
+        return 0
+    fi
+
+    if ! id c-os >/dev/null 2>&1; then
+        adduser -D -h /home/c-os -s /bin/ash c-os || return 1
+    fi
+    for group in wheel seat video input; do
+        addgroup c-os "$group" >/dev/null 2>&1 || true
+    done
+
+    if [ ! -f /home/c-os/.c-os-password-set ]; then
+        printf '\nSet a password for the c-os desktop account.\n'
+        if ! passwd c-os; then
+            show_message "A password is required before starting the desktop. Run 'passwd c-os' and try again."
+            return 1
+        fi
+        touch /home/c-os/.c-os-password-set
+        chown c-os:c-os /home/c-os/.c-os-password-set
+    fi
+}
+
+run_sway() {
+    renderer=$1
+    if is_root; then
+        uid=$(id -u c-os)
+        if [ "$renderer" = software ]; then
+            command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway"
+        else
+            command="export XDG_RUNTIME_DIR=/run/user/$uid WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway"
+        fi
+        su -l c-os -s /bin/ash -c "$command"
+    elif [ "$renderer" = software ]; then
+        WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman \
+            LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 sway
+    else
+        unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE
+        WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3 sway
+    fi
+}
+
+start_desktop() {
+    if ! command -v sway >/dev/null 2>&1; then
+        show_message "The desktop packages will be installed from the ISO's local repository when available; Internet access is only needed for packages not bundled in the image."
+        if ! install_packages $SWAY_PACKAGES; then
+            show_message "Could not install the Sway desktop. Check the network connection and Alpine repositories."
+            return 1
+        fi
+    fi
+
+    if ! prepare_user; then
+        return 1
+    fi
+
+    if is_root; then
+        rc-update add dbus default >/dev/null 2>&1 || true
+        rc-update add seatd default >/dev/null 2>&1 || true
+        rc-service dbus start >/dev/null 2>&1 || true
+        rc-service seatd start || {
+            show_message "seatd could not start. Check that the seatd package is installed."
+            return 1
+        }
+        uid=$(id -u c-os)
+        mkdir -p "/run/user/$uid"
+        chown c-os:c-os "/run/user/$uid"
+        chmod 0700 "/run/user/$uid"
+    else
+        doas rc-service dbus start >/dev/null 2>&1 || true
+        doas rc-service seatd start || return 1
+    fi
+
+    if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
+        run_sway software
+        return $?
+    fi
+    if run_sway auto; then
+        return 0
+    fi
+
+    show_message "Sway could not start with the automatic renderer; retrying with pixman software rendering."
+    run_sway software
+}
+
+prepare_live_installer_user() {
+    id "$LIVE_INSTALL_USER" >/dev/null 2>&1 || \
+        adduser -D -h "/home/$LIVE_INSTALL_USER" -s /bin/ash "$LIVE_INSTALL_USER" || return 1
+    mkdir -p /home "/home/$LIVE_INSTALL_USER" || return 1
+    chmod 0755 / /bin /bin/ash /bin/busybox /usr /usr/bin /usr/local /usr/local/bin /home || return 1
+    chown "$LIVE_INSTALL_USER:$LIVE_INSTALL_USER" "/home/$LIVE_INSTALL_USER" || return 1
+    chmod 0700 "/home/$LIVE_INSTALL_USER" || return 1
+    for group in seat video input audio; do
+        addgroup "$LIVE_INSTALL_USER" "$group" >/dev/null 2>&1 || true
+    done
+}
+
+run_live_installer_sway() {
+    renderer=$1
+    sway_config=${2:-/etc/sway/c-os-installer.conf}
+    uid=$(id -u "$LIVE_INSTALL_USER")
+    mkdir -p "/run/user/$uid"
+    chown "$LIVE_INSTALL_USER:$LIVE_INSTALL_USER" "/run/user/$uid"
+    chmod 0700 "/run/user/$uid"
+
+    if [ "$renderer" = software ]; then
+        command="export HOME=/home/$LIVE_INSTALL_USER PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_LIBINPUT_NO_DEVICES=1 WLR_NO_HARDWARE_CURSORS=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3; exec sway -c \"$sway_config\""
+    else
+        command="export HOME=/home/$LIVE_INSTALL_USER PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb XDG_RUNTIME_DIR=/run/user/$uid WLR_LIBINPUT_NO_DEVICES=1 WLR_NO_HARDWARE_CURSORS=1 MESA_GL_VERSION_OVERRIDE=3.3; unset WLR_RENDERER LIBGL_ALWAYS_SOFTWARE; exec sway -c \"$sway_config\""
+    fi
+    sway_log="/run/c-os-live-sway-$renderer.log"
+    : > "$sway_log"
+    su -s /bin/ash "$LIVE_INSTALL_USER" -c "$command" > "$sway_log" 2>&1
+}
+
+live_sway_error_details() {
+    escape=$(printf '\033')
+    for renderer in auto software; do
+        log_file="/run/c-os-live-sway-$renderer.log"
+        [ -f "$log_file" ] || continue
+        messages=$(grep -Ei 'error|fail|unable|permission|not found|no such|backend|renderer' "$log_file" 2>/dev/null | tail -n 8)
+        [ -n "$messages" ] || messages=$(tail -n 8 "$log_file" 2>/dev/null)
+        details=$(printf '%s\n' "$messages" | \
+            sed "s/${escape}\\[[0-9;?]*[ -/]*[@-~]//g" | \
+            tr '\r\n' ' ' | tr -cd '[:print:]' | cut -c 1-600)
+        [ -n "$details" ] || continue
+        printf '%s: %s\n' "$renderer" "$details"
+    done | tr '\r\n' ' ' | cut -c 1-1200
+}
+
+live_sway_error_log_b64() {
+    {
+        for renderer in auto software; do
+            log_file="/run/c-os-live-sway-$renderer.log"
+            [ -f "$log_file" ] || continue
+            printf '%s renderer log:\n' "$renderer"
+            tail -n 12 "$log_file" 2>/dev/null
+        done
+    } | base64 | tr -d '\r\n' | cut -c 1-4000
+}
+
+start_graphical_installer() {
+    if ! is_root; then
+        if [ "$(id -un 2>/dev/null || true)" != "$LIVE_INSTALL_USER" ]; then
+            show_message "For disk installation, exit the desktop and choose the first option in the root C_OS Launcher."
+            return 1
+        fi
+        if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
+            show_message "Open the graphical installer from a Sway desktop session."
+            return 1
+        fi
+        "$APP_INSTALLER"
+        return $?
+    fi
+
+    if ! command -v zenity >/dev/null 2>&1; then
+        if ! install_packages zenity; then
+            show_message "Could not install the graphical installer interface. Check Internet access and Alpine repositories."
+            return 1
+        fi
+    fi
+    if ! command -v sway >/dev/null 2>&1; then
+        if ! install_packages $SWAY_PACKAGES; then
+            show_message "Could not prepare the live graphics session. Check Internet access and Alpine repositories."
+            return 1
+        fi
+    fi
+
+    if ! prepare_live_installer_user; then
+        show_message "Could not create a temporary live desktop session."
+        return 1
+    fi
+
+    rc-update add dbus default >/dev/null 2>&1 || true
+    rc-update add seatd default >/dev/null 2>&1 || true
+    rc-service dbus start >/dev/null 2>&1 || true
+    rc-service seatd start || {
+        show_message "seatd could not start. Check that the live desktop packages are installed."
+        return 1
+    }
+
+    if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
+        run_live_installer_sway software
+        return $?
+    fi
+    if run_live_installer_sway auto; then
+        return 0
+    fi
+    show_message "The graphics driver did not start automatically; retrying with software rendering."
+    run_live_installer_sway software
+}
+
+restore_live_wired_networking() {
+    rc-service sddm stop >/dev/null 2>&1 || true
+    rc-service networkmanager stop >/dev/null 2>&1 || true
+    rc-update del networkmanager default >/dev/null 2>&1 || true
+    cat > /etc/network/interfaces <<'EOF'
+auto lo
+iface lo inet loopback
+
+auto eth0
+iface eth0 inet dhcp
+EOF
+    rc-update add networking default >/dev/null 2>&1 || true
+    rc-service networking restart >/dev/null 2>&1 || \
+        rc-service networking start >/dev/null 2>&1 || true
+}
+
+report_graphics_status() {
+    [ -c /dev/ttyS0 ] || return 0
+    printf '%s\n' "$1" > /dev/ttyS0
+}
+
+check_live_graphics() {
+    missing_graphics=
+    command -v zenity >/dev/null 2>&1 || missing_graphics="${missing_graphics}${missing_graphics:+,}zenity"
+    command -v sway >/dev/null 2>&1 || missing_graphics="${missing_graphics}${missing_graphics:+,}sway"
+    [ -z "$missing_graphics" ]
+}
+
+start_live_kde_desktop() {
+    live_kde_marker=/run/c-os-live-kde-ready
+
+    if ! check_live_graphics; then
+        bootstrap_log=/run/c-os-graphics-bootstrap.log
+        printf '%s\n' "Preparing the lightweight graphical session from the ISO repository..."
+        if ! install_packages $SWAY_PACKAGES > "$bootstrap_log" 2>&1; then
+            details=$(tail -n 10 "$bootstrap_log" 2>/dev/null | tr '\r\n' ' ' | cut -c 1-1200)
+            report_graphics_status "C_OS_GRAPHICS_MISSING=$missing_graphics PATH=$PATH APK_DETAILS=$details"
+            show_message "Не удалось подготовить графическую среду из локального репозитория ISO или Alpine repositories.\n\n$details"
+            return 1
+        fi
+        rm -f "$bootstrap_log"
+    fi
+    if ! check_live_graphics; then
+        report_graphics_status "C_OS_GRAPHICS_MISSING=$missing_graphics PATH=$PATH"
+        show_message "Не найдены графические компоненты:$missing_graphics. PATH=$PATH. Проверьте состав ISO и перезагрузитесь."
+        return 1
+    fi
+    report_graphics_status C_OS_GRAPHICS_READY
+
+    if ! prepare_live_installer_user; then
+        report_graphics_status C_OS_GRAPHICS_ERROR=live_user_preparation_failed
+        show_message "Could not create a temporary live desktop session."
+        return 1
+    fi
+
+    rc-update add dbus default >/dev/null 2>&1 || true
+    rc-update add seatd default >/dev/null 2>&1 || true
+    rc-service dbus start >/dev/null 2>&1 || true
+    rc-service seatd start || {
+        report_graphics_status C_OS_GRAPHICS_ERROR=seatd_start_failed
+        show_message "seatd could not start. Check that the live desktop packages are installed."
+        return 1
+    }
+
+    rm -f "$live_kde_marker"
+    if [ "${C_OS_FORCE_SOFTWARE_RENDERER:-0}" = 1 ]; then
+        if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
+            details=$(live_sway_error_details)
+            log_b64=$(live_sway_error_log_b64)
+            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details LOG_B64=$log_b64"
+            show_message "Could not start Sway with the software renderer. $details"
+            return 1
+        fi
+    elif ! run_live_installer_sway auto /etc/sway/c-os-live-kde.conf; then
+        report_graphics_status C_OS_GRAPHICS_RENDERER_RETRY=software
+        printf '%s\n' "The graphics driver did not start automatically; retrying with software rendering." >&2
+        if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
+            details=$(live_sway_error_details)
+            log_b64=$(live_sway_error_log_b64)
+            report_graphics_status "C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman details=$details LOG_B64=$log_b64"
+            show_message "Could not start Sway with the software renderer. $details"
+            return 1
+        fi
+    fi
+
+    [ -f "$live_kde_marker" ] || return 0
+    rm -f "$live_kde_marker"
+
+    rc-service dbus start >/dev/null 2>&1 || true
+    for service in elogind networkmanager; do
+        rc-service "$service" start || {
+            show_message "Could not start $service for the KDE live desktop. Restoring wired networking and opening the graphical disk installer."
+            restore_live_wired_networking
+            run_live_installer_sway auto /etc/sway/c-os-installer.conf || \
+                run_live_installer_sway software /etc/sway/c-os-installer.conf
+            return 1
+        }
+    done
+    rc-service sddm start || {
+        show_message "KDE's graphical login did not start. Restoring wired networking and opening the graphical disk installer."
+        restore_live_wired_networking
+        run_live_installer_sway auto /etc/sway/c-os-installer.conf || \
+            run_live_installer_sway software /etc/sway/c-os-installer.conf
+        return 1
+    }
+}
+
+current_ipv4_addresses() {
+    ip -o -4 addr show scope global 2>/dev/null | \
+        awk '{printf "%s: %s\n", $2, $4}'
+}
+
+configure_network() {
+    addresses=$(current_ipv4_addresses || true)
+    if [ -n "$addresses" ]; then
+        show_message "$(printf 'Wired networking already has an IPv4 address:\n%s\n\nNo network restart is needed.' "$addresses")"
+        return 0
+    fi
+
+    if is_root; then
+        "$ROOT_HELPER" --configure-network || {
+            show_message "Could not obtain an IPv4 connection. Check the virtual adapter, DHCP/NAT settings, then retry."
+            return 1
+        }
+    else
+        doas "$ROOT_HELPER" --configure-network || {
+            show_message "Could not obtain an IPv4 connection. Check the virtual adapter, DHCP/NAT settings, then retry."
+            return 1
+        }
+    fi
+
+    addresses=$(current_ipv4_addresses || true)
+    if [ -n "$addresses" ]; then
+        show_message "$(printf 'Wired networking obtained an IPv4 address:\n%s\n\nWi-Fi hardware may need a device-specific kernel driver and firmware.' "$addresses")"
+    else
+        show_message "The network helper completed, but no IPv4 address is visible. Check the virtual adapter and DHCP/NAT settings, then retry."
+        return 1
+    fi
+}
+
+run_system_setup() {
+    if ! command -v setup-alpine >/dev/null 2>&1; then
+        if ! install_packages alpine-conf; then
+            show_message "Could not install Alpine's setup tools. Check the network connection."
+            return 1
+        fi
+    fi
+    if is_root; then
+        setup-alpine
+    else
+        doas setup-alpine
+    fi
+}
+
+main() {
+    if [ "${1:-}" = --live-desktop ]; then
+        start_live_kde_desktop
+        return $?
+    fi
+    if [ "${1:-}" = --installer ]; then
+        start_graphical_installer
+        return $?
+    fi
+
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+    while :; do
+        : > "$tmp/action"
+        if ! choose_action "$tmp/action"; then
+            return 0
+        fi
+        action=$(cat "$tmp/action")
+        case "$action" in
+            install) start_graphical_installer ;;
+            desktop) start_desktop ;;
+            apps)
+                install_dialog_if_needed && "$APP_CENTER" || \
+                    show_message "The App Center needs the dialog package and a working network connection."
+                ;;
+            network) configure_network ;;
+            setup) run_system_setup ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
+main "$@"
