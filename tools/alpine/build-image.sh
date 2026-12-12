@@ -127,8 +127,8 @@ python3 "$ROOT_DIR/tools/alpine/prepare-kernel-config.py" \
     --output "$kernel_aport_dir/cos.x86_64.config"
 (
     cd "$kernel_aport_dir"
-    FLAVOR=cos abuild -F checksum
-    FLAVOR=cos abuild -F -r
+    JOBS=1 FLAVOR=cos abuild -F checksum
+    JOBS=1 FLAVOR=cos abuild -F -r
 )
 
 kernel_apk=$(find "$HOME/packages" -type f \
