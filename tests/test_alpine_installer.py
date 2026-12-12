@@ -46,6 +46,7 @@ class AlpineGraphicalInstallerTests(unittest.TestCase):
         self.assertIn("missing_graphics", launcher)
         self.assertIn("C_OS_GRAPHICS_MISSING=", launcher)
         self.assertIn("C_OS_GRAPHICS_READY", launcher)
+        self.assertIn("C_OS_GRAPHICS_RENDERER_RETRY=software", launcher)
         self.assertIn("install_packages $SWAY_PACKAGES", launcher)
         sway_packages = re.search(r'SWAY_PACKAGES="([^"]+)"', launcher)
         self.assertIsNotNone(sway_packages)

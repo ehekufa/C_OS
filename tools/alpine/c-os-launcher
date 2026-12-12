@@ -332,7 +332,8 @@ start_live_kde_desktop() {
             return 1
         fi
     elif ! run_live_installer_sway auto /etc/sway/c-os-live-kde.conf; then
-        show_message "The graphics driver did not start automatically; retrying with software rendering."
+        report_graphics_status C_OS_GRAPHICS_RENDERER_RETRY=software
+        printf '%s\n' "The graphics driver did not start automatically; retrying with software rendering." >&2
         if ! run_live_installer_sway software /etc/sway/c-os-live-kde.conf; then
             report_graphics_status C_OS_GRAPHICS_ERROR=sway_session_failed_renderer_pixman
             return 1
