@@ -24,9 +24,11 @@ profile_c_os() {
 	# optional Vulkan ICDs, or the full linux-firmware bundle. Mesa's Gallium
 	# stack includes llvmpipe; hardware acceleration requires a kernel with
 	# matching physical-device drivers, which this virt flavor omits.
+	# Keep the real ifupdown-ng/DHCP stack; network-extras pulls vlan, which
+	# conflicts with Alpine's ifupdown-ng provider.
 	apks="
 		alpine-base alpine-conf ca-certificates
-		dhcpcd dhcpcd-openrc network-extras
+		dhcpcd ifupdown-ng iproute2-minimal
 		dbus dbus-openrc doas dialog
 		foot wofi waybar xwayland
 		mesa-dri-gallium mesa-egl mesa-gl mesa-gles mesa-gbm

@@ -172,13 +172,30 @@ start_desktop() {
 
 configure_network() {
     if is_root; then
-        rc-service networking restart || rc-service networking start
-        rc-service dhcpcd restart >/dev/null 2>&1 || true
+        rc-update add networking default >/dev/null 2>&1 || true
+        if ! rc-service networking restart && ! rc-service networking start; then
+            show_message "The wired networking service could not start. Check its status from the shell and confirm that a virtual Ethernet adapter is present."
+            return 1
+        fi
     else
-        doas rc-service networking restart || doas rc-service networking start
-        doas rc-service dhcpcd restart >/dev/null 2>&1 || true
+        doas rc-update add networking default >/dev/null 2>&1 || true
+        if ! doas rc-service networking restart && ! doas rc-service networking start; then
+            show_message "The wired networking service could not start. Check its status from the shell and confirm that a virtual Ethernet adapter is present."
+            return 1
+        fi
     fi
-    show_message "Wired DHCP was requested. Wi-Fi hardware may need a device-specific firmware package from the App Center."
+
+    # Give DHCP a moment to finish, then report the actual guest-side result
+    # instead of claiming success when networking failed silently.
+    sleep 3
+    addresses=$(ip -o -4 addr show scope global 2>/dev/null | \
+        awk '{printf "%s: %s\n", $2, $4}' || true)
+    if [ -n "$addresses" ]; then
+        show_message "$(printf 'Wired networking obtained an IPv4 address:\n%s\n\nWi-Fi hardware may need a device-specific kernel driver and firmware.' "$addresses")"
+    else
+        show_message "The network service started, but DHCP did not provide an IPv4 address. Check the virtual adapter and DHCP/NAT settings, then choose Configure networking to retry."
+        return 1
+    fi
 }
 
 run_system_setup() {

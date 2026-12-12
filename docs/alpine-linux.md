@@ -38,7 +38,7 @@ python3 tools/alpine/qemu_smoke.py \
 
 ## Первый запуск
 
-На live-системе Launcher позволяет установить/запустить Sway, открыть App Center, запросить настройку проводной сети или запустить `setup-alpine`. Live overlay настраивает DHCP для `eth0`. Штатный `linux-virt` не содержит физических Wi-Fi-драйверов; `iw`, `wpa_supplicant` и firmware сами по себе не добавят отсутствующий в kernel driver.
+На live-системе Launcher позволяет установить/запустить Sway, открыть App Center, настроить проводную сеть или запустить `setup-alpine`. Образ явно включает Alpine `ifupdown-ng`, `iproute2-minimal` и DHCP-клиент; live overlay включает `networking` в default runlevel и запрашивает DHCP на `eth0`. Пункт «Configure networking» перезапускает службу и сообщает, получен ли IPv4-адрес. В VirtualBox для гостевой сети используйте включённый адаптер с NAT и подключённым виртуальным кабелем; проброс портов для исходящего интернета не нужен. `network-extras` намеренно не включён: он подтягивает `vlan`, конфликтующий с Alpine `ifupdown-ng`. Штатный `linux-virt` не содержит физических Wi-Fi-драйверов; `iw`, `wpa_supplicant` и firmware сами по себе не добавят отсутствующий в kernel driver.
 
 При запуске Sway сначала используется автоматический рендерер с `WLR_NO_HARDWARE_CURSORS=1`. Если compositor завершился с ошибкой, Launcher повторяет запуск с `WLR_RENDERER=pixman`, `LIBGL_ALWAYS_SOFTWARE=1` и `MESA_GL_VERSION_OVERRIDE=3.3`. Для принудительной software-попытки можно задать `C_OS_FORCE_SOFTWARE_RENDERER=1` перед запуском Launcher. Наличие llvmpipe/Pixman позволяет иметь fallback, но не обещает аппаратное ускорение или поддержку каждой GPU.
 
