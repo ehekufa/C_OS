@@ -5,6 +5,13 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 ALPINE_VERSION=${ALPINE_VERSION:-3.25}
 ALPINE_BRANCH=${ALPINE_BRANCH:-${ALPINE_VERSION}-stable}
 ISO_MAX_BYTES=${ISO_MAX_BYTES:-300000000}
+C_OS_KERNEL_JOBS=${C_OS_KERNEL_JOBS:-2}
+case "$C_OS_KERNEL_JOBS" in
+    ''|*[!0-9]*|0)
+        echo "error: C_OS_KERNEL_JOBS must be a positive integer" >&2
+        exit 2
+        ;;
+esac
 BUILD_ROOT=${C_OS_ALPINE_BUILD_ROOT:-$ROOT_DIR/build/alpine-c-os-$ALPINE_VERSION}
 export ALPINE_VERSION
 APORTS_DIR=$BUILD_ROOT/aports
@@ -23,6 +30,7 @@ if [ "${C_OS_ALPINE_IN_CONTAINER:-0}" != 1 ]; then
             --env "ALPINE_VERSION=$ALPINE_VERSION" \
             --env "ALPINE_BRANCH=$ALPINE_BRANCH" \
             --env "ISO_MAX_BYTES=$ISO_MAX_BYTES" \
+            --env "C_OS_KERNEL_JOBS=$C_OS_KERNEL_JOBS" \
             --env "C_OS_ALPINE_BUILD_ROOT=/work/build/alpine-c-os-$ALPINE_VERSION" \
             "alpine:$ALPINE_VERSION" \
             /bin/sh -ec 'C_OS_ALPINE_IN_CONTAINER=1 /work/tools/alpine/build-image.sh'
@@ -46,7 +54,7 @@ printf '%s\n' "$repo_base/main" "$repo_base/community" > "$APK_REPOSITORIES"
 # branch) before installing tools or attempting the image build.
 apk --repositories-file "$APK_REPOSITORIES" update
 apk --repositories-file "$APK_REPOSITORIES" add --no-cache \
-    alpine-conf alpine-sdk apk-tools git python3 \
+    alpine-conf alpine-sdk apk-tools ccache git python3 \
     fakeroot grub-efi mtools mkinitfs squashfs-tools xorriso
 
 # Resolve the packages exposed by App Center against the real selected
@@ -64,7 +72,9 @@ apk --repositories-file "$APK_REPOSITORIES" add --simulate --no-progress \
 
 HOME=$BUILD_ROOT/home
 export HOME
-mkdir -p "$HOME/.abuild"
+mkdir -p "$HOME/.abuild" "$HOME/.ccache"
+ccache --set-config=max_size=1G
+ccache --set-config=compression=true
 
 if [ ! -d "$APORTS_DIR/.git" ]; then
     git clone --depth 1 --branch "$ALPINE_BRANCH" \
@@ -127,9 +137,12 @@ python3 "$ROOT_DIR/tools/alpine/prepare-kernel-config.py" \
     --output "$kernel_aport_dir/cos.x86_64.config"
 (
     cd "$kernel_aport_dir"
-    JOBS=1 FLAVOR=cos abuild -F checksum
-    JOBS=1 FLAVOR=cos abuild -F -r
+    # Two jobs are a compromise: faster than serial builds while avoiding the
+    # peak memory use that made objtool fail at the runner's default parallelism.
+    JOBS="$C_OS_KERNEL_JOBS" FLAVOR=cos abuild -F checksum
+    JOBS="$C_OS_KERNEL_JOBS" USE_CCACHE=1 FLAVOR=cos abuild -F -r
 )
+ccache --show-stats
 
 kernel_apk=$(find "$HOME/packages" -type f \
     -name 'linux-cos-[0-9]*.apk' -print | sort | tail -n 1)

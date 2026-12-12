@@ -4,7 +4,17 @@ on:
   push:
     branches:
       - "**"
+    paths:
+      - ".github/workflows/build-iso.yml"
+      - "Makefile"
+      - "tools/alpine/**"
+      - "tests/test_alpine_*.py"
   pull_request:
+    paths:
+      - ".github/workflows/build-iso.yml"
+      - "Makefile"
+      - "tools/alpine/**"
+      - "tests/test_alpine_*.py"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +31,18 @@ jobs:
 
       - name: Verify Docker is available for the Alpine build container
         run: docker info --format 'Docker server {{.ServerVersion}}'
+
+      - name: Restore Alpine kernel compiler cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/alpine-c-os-3.25/home/.ccache
+          key: alpine-3.25-ccache-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/prepare-kernel-config.py') }}-${{ github.sha }}
+          restore-keys: |
+            alpine-3.25-ccache-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/prepare-kernel-config.py') }}-
+
+      - name: Initialize kernel compiler cache directory
+        run: mkdir -p build/alpine-c-os-3.25/home/.ccache
 
       - name: Run Alpine helper tests
         run: make alpine-test
@@ -117,3 +139,10 @@ jobs:
           path: build/alpine-c-os-3.25/qemu-smoke/
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Save Alpine kernel compiler cache
+        if: ${{ always() && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: build/alpine-c-os-3.25/home/.ccache
+          key: alpine-3.25-ccache-${{ runner.os }}-${{ hashFiles('tools/alpine/build-image.sh', 'tools/alpine/prepare-kernel-config.py') }}-${{ github.sha }}
