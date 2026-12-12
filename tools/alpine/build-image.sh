@@ -5,7 +5,7 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 ALPINE_VERSION=${ALPINE_VERSION:-3.25}
 ALPINE_BRANCH=${ALPINE_BRANCH:-${ALPINE_VERSION}-stable}
 ISO_MAX_BYTES=${ISO_MAX_BYTES:-300000000}
-C_OS_KERNEL_JOBS=${C_OS_KERNEL_JOBS:-2}
+C_OS_KERNEL_JOBS=${C_OS_KERNEL_JOBS:-1}
 case "$C_OS_KERNEL_JOBS" in
     ''|*[!0-9]*|0)
         echo "error: C_OS_KERNEL_JOBS must be a positive integer" >&2
@@ -137,8 +137,8 @@ python3 "$ROOT_DIR/tools/alpine/prepare-kernel-config.py" \
     --output "$kernel_aport_dir/cos.x86_64.config"
 (
     cd "$kernel_aport_dir"
-    # Two jobs are a compromise: faster than serial builds while avoiding the
-    # peak memory use that made objtool fail at the runner's default parallelism.
+    # Keep one job by default: even two jobs can exhaust hosted-runner memory
+    # in objtool. ccache accelerates repeat builds without increasing peak RAM.
     JOBS="$C_OS_KERNEL_JOBS" FLAVOR=cos abuild -F checksum
     JOBS="$C_OS_KERNEL_JOBS" USE_CCACHE=1 FLAVOR=cos abuild -F -r
 )

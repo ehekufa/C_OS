@@ -4,7 +4,7 @@
 ALPINE_VERSION ?= 3.25
 ALPINE_BRANCH ?= $(ALPINE_VERSION)-stable
 ISO_MAX_BYTES ?= 300000000
-C_OS_KERNEL_JOBS ?= 2
+C_OS_KERNEL_JOBS ?= 1
 PYTHON ?= python3
 
 .PHONY: help alpine-test test alpine-iso

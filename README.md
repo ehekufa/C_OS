@@ -22,7 +22,7 @@ C_OS — экспериментальная desktop-система на **Alpine
 GitHub Actions в `.github/workflows/build-iso.yml` выполняет только Linux-сборку:
 
 1. запускает тесты Linux helper-скриптов;
-2. собирает выбранный `linux-cos` kernel flavor с ограничением `C_OS_KERNEL_JOBS=2` и `ccache`, сохраняя компромисс между временем и пиковым потреблением памяти;
+2. собирает выбранный `linux-cos` kernel flavor с безопасным для CI значением `C_OS_KERNEL_JOBS=1` и `ccache`; при наличии дополнительной памяти число заданий можно увеличить;
 3. собирает Alpine ISO и проверяет точный размер, максимум — **300 000 000 байт**;
 4. загружает ISO в QEMU, проверяет Linux kernel banner и достижение init-процесса, сохраняет скриншот и serial log;
 5. публикует ISO как Actions artifact только после успешной сборки и проверки размера.
@@ -40,10 +40,10 @@ make alpine-test
 make alpine-iso
 ```
 
-Параметры по умолчанию: `ALPINE_VERSION=3.25`, `ALPINE_BRANCH=3.25-stable`, `ISO_MAX_BYTES=300000000`, `C_OS_KERNEL_JOBS=2`. GitHub Actions сохраняет до 2 GiB `ccache` между сборками; первая холодная kernel build не использует готовый кэш и может занять дольше.
+Параметры по умолчанию: `ALPINE_VERSION=3.25`, `ALPINE_BRANCH=3.25-stable`, `ISO_MAX_BYTES=300000000`, `C_OS_KERNEL_JOBS=1`. GitHub Actions сохраняет до 2 GiB `ccache` между сборками и восстанавливает его при изменениях сборочного скрипта; без готового кэша первый запуск дольше.
 
 ```sh
-make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000 C_OS_KERNEL_JOBS=2
+make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable ISO_MAX_BYTES=300000000 C_OS_KERNEL_JOBS=1
 ```
 
 При сборке через Docker ISO появляется в `build/alpine-c-os-3.25/out/c_os-alpine.iso`. Для локального QEMU smoke-теста нужны `qemu-system-x86_64` и доступный VNC display:
