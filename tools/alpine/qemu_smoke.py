@@ -193,5 +193,12 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (OSError, RuntimeError) as error:
-        print(f"QEMU smoke test failed: {error}", file=sys.stderr)
+        message = f"QEMU smoke test failed: {error}"
+        print(message, file=sys.stderr)
+        annotation = (
+            message.replace("%", "%25")
+            .replace("\r", "%0D")
+            .replace("\n", "%0A")
+        )
+        print(f"::error title=QEMU smoke test::{annotation}", file=sys.stderr)
         raise SystemExit(1)
