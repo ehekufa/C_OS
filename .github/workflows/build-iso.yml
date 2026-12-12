@@ -236,6 +236,10 @@ jobs:
         if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
         run: make vectras-boot-test
 
+      - name: Exercise VirtualBox-compatible PCnet networking in QEMU
+        if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
+        run: make pcnet-boot-test
+
       - name: Run CPL3 process-boundary smoke tests in QEMU
         if: ${{ env.BUILD_ARCH == 'i386' || env.BUILD_ARCH == 'both' }}
         shell: bash
@@ -346,12 +350,14 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/alpine-build.log"
-          if make alpine-iso ALPINE_VERSION=3.24 ALPINE_BRANCH=3.24-stable 2>&1 | tee "$log"; then
+          if make alpine-iso ALPINE_VERSION=3.25 ALPINE_BRANCH=3.25-stable 2>&1 | tee "$log"; then
             :
           else
             status=$?
             diagnostics="$(tail -n 20 "$log" | paste -sd ' ' -)"
             diagnostics="${diagnostics//%/%25}"
+            diagnostics="${diagnostics//$'\r'/%0D}"
+            diagnostics="${diagnostics//$'\n'/%0A}"
             echo "::error title=Alpine build failed::Exit $status; $diagnostics"
             exit "$status"
           fi
@@ -360,7 +366,7 @@ jobs:
         id: size_check
         shell: bash
         run: |
-          iso=build/alpine-c-os-3.24/out/c_os-alpine.iso
+          iso=build/alpine-c-os-3.25/out/c_os-alpine.iso
           bytes=$(stat --printf='%s' "$iso")
           limit=300000000
           printf 'Alpine ISO: %s bytes (limit %s bytes).\n' "$bytes" "$limit"
@@ -384,16 +390,16 @@ jobs:
       - name: Boot the Alpine ISO for 20 seconds and capture screenshot/serial log
         run: |
           python3 tools/alpine/qemu_smoke.py \
-            --iso build/alpine-c-os-3.24/out/c_os-alpine.iso \
-            --output-dir build/alpine-c-os-3.24/qemu-smoke \
+            --iso build/alpine-c-os-3.25/out/c_os-alpine.iso \
+            --output-dir build/alpine-c-os-3.25/qemu-smoke \
             --seconds 20
 
       - name: Upload Alpine Linux ISO
         if: ${{ always() && steps.build_alpine.outcome == 'success' && steps.size_check.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-alpine-3.24-x86_64-iso
-          path: build/alpine-c-os-3.24/out/c_os-alpine.iso
+          name: c_os-alpine-3.25-x86_64-iso
+          path: build/alpine-c-os-3.25/out/c_os-alpine.iso
           if-no-files-found: error
           retention-days: 30
 
@@ -401,7 +407,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: c_os-alpine-3.24-qemu-smoke
-          path: build/alpine-c-os-3.24/qemu-smoke/
+          name: c_os-alpine-3.25-qemu-smoke
+          path: build/alpine-c-os-3.25/qemu-smoke/
           if-no-files-found: warn
           retention-days: 30

@@ -3,7 +3,7 @@
 set -eu
 
 HOSTNAME=${1:?usage: genapkovl-cos.sh hostname}
-ALPINE_VERSION=${ALPINE_VERSION:-3.24}
+ALPINE_VERSION=${ALPINE_VERSION:-3.25}
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 tmp=$(mktemp -d)
